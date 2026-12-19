@@ -165,8 +165,10 @@ export const BUILTIN_CARD_PRESETS = Object.freeze({
       { id: 'notes', label: '私人手记', icon: '记', order: 4 },
     ],
     metrics: [
-      { id: 'place', label: '所在场所', path: ['地点', 'scene.placeName'], kind: 'badge', priority: 'pin' },
-      { id: 'time', label: '时刻', path: ['时间', 'scene.time'], kind: 'badge', priority: 'pin' },
+      { id: 'place', label: '所在场所', path: ['地点', 'scene.location_name', 'scene.placeName'], kind: 'badge', priority: 'pin' },
+      { id: 'time', label: '时刻', path: ['时间', 'scene.time_slot', 'scene.time'], kind: 'badge', priority: 'pin' },
+      { id: 'cash', label: '手头资金', path: ['player.cash', '资产.现金'], kind: 'counter', priority: 'pin' },
+      { id: 'rep', label: '会所声望', path: ['club.reputation', '声望'], kind: 'meter', max: 100, priority: 'normal' },
     ],
     slots: [],
   },
@@ -524,7 +526,7 @@ function buildRoundNotices(before, now, cardId, cast, story) {
   const prose = typeof story === 'string' ? story.replace(/<(think|thinking|details|private|JH|UpdateVariable|JSONPatch|script|summary)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,'')
     .replace(/<[^>]*>|\x60{3}[\s\S]*?(?:\x60{3}|$)/g,'') : '';
   const arrivals = new Set();
-  const pool = cardId === 'jinhe.modern.county' ? 'active_girls' : '角色';
+  const pool = (cardId === 'jinhe.modern.county' || cardId === 'jinhe.modern.carnation') ? 'active_girls' : '角色';
   for (const actor of cast) {
     const key = actor.sourceKey;
     const person = now[pool]?.[key];
@@ -688,8 +690,8 @@ export function buildWanxiangSnapshot({
     if (!a || !a.actorId) continue;
     if (seenActorIds.has(a.actorId)) continue;
     let rawObj = roleMap[a.sourceKey] || roleMap[a.name] || null;
-    if (cardId === 'jinhe.modern.county') {
-      // 县城人物的在场标记和可见性都在 active_girls，不能只检查通用角色表。
+    if (cardId === 'jinhe.modern.county' || cardId === 'jinhe.modern.carnation') {
+      // 现代县城与康乃馨人物的在场标记和可见性都在 active_girls，不能只检查通用角色表。
       const person = activeStat.active_girls?.[a.sourceKey];
       if (!visibleRecord(activeStat.active_girls) || !visibleRecord(person) ||
           !isPhysicallyPresentActor(person, { cardId }) ||
@@ -757,7 +759,7 @@ export function buildWanxiangSnapshot({
     pushOffStage(k, rawObj);
     if (offStageCast.length >= 6) break;
   }
-  if (cardId === 'jinhe.modern.county' && visibleRecord(activeStat.active_girls) && offStageCast.length < 6) {
+  if ((cardId === 'jinhe.modern.county' || cardId === 'jinhe.modern.carnation') && visibleRecord(activeStat.active_girls) && offStageCast.length < 6) {
     for (const [k, rawObj] of Object.entries(activeStat.active_girls)) {
       pushOffStage(k, rawObj, { requireCleanName: true });
       if (offStageCast.length >= 6) break;

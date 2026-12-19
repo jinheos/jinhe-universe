@@ -980,6 +980,8 @@ async function bootstrap() {
     });
     if (globalThis.__jinheOS) {
       globalThis.__jinheOS.pushAchievementToasts = (items) => achievementToasts?.pushUnlocks(items);
+      globalThis.__jinheOS.openDrawer = (tabId) => drawer?.open?.(tabId || 'overview');
+      globalThis.__jinheOS.openCompanion = (tabId) => companionPanel?.open?.(tabId || 'overview');
     }
     syncSideCompanion();
   }

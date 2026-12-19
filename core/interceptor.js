@@ -397,7 +397,7 @@ export function isPhoneOnlyOrRemoteActor(record) {
 export function isPhysicallyPresentActor(record, { cardId = null } = {}) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return false;
   if (isPhoneOnlyOrRemoteActor(record)) return false;
-  if (cardId === 'jinhe.modern.county') {
+  if (cardId === 'jinhe.modern.county' || cardId === 'jinhe.modern.carnation') {
     return record.present === true;
   }
   if (cardId === 'jinhe.wasteland.torch') {
@@ -499,7 +499,7 @@ export function sniffSessionStateFromChat(cardId, messages = []) {
   result.statData = stat || null;
   if (!stat) return result;
 
-  if (cardId === 'jinhe.modern.county') {
+  if (cardId === 'jinhe.modern.county' || cardId === 'jinhe.modern.carnation') {
     if (stat.scene && typeof stat.scene === 'object') {
       result.placeId = String(stat.scene.location_id || '').trim();
       result.placeName = String(stat.scene.location_name || '').trim();

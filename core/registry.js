@@ -1,0 +1,736 @@
+/**
+ * 金河宇宙 · 世界树注册表、卡片身份证与空间锚点目录
+ *
+ * 二维坐标：axis（世界线轴） × epoch（轴内纪元）
+ * 同轴按白名单顺序传承；跨轴默认静默，仅在玩家开启平行异闻后按主题转换。
+ */
+
+export const CARD_REGISTRY = {
+  'jinhe.ancient.family': {
+    cardId: 'jinhe.ancient.family',
+    title: '古代 · 祖宗在上',
+    era: 'ancient',
+    axis: 'history',
+    epoch: 100,
+    skin: 'ancient',
+    atlasWorldKey: 'ancient',
+    defaultAtlasLayer: 'county',
+    canPublish: true,
+    canBindHistory: false, // 初版只发碑不读未来
+    acceptsFromEras: [],
+    legacyTakeover: false,
+    nameHints: ['祖宗在上', '金河旧谱', '金河·祖宗在上'],
+  },
+  'jinhe.modern.county': {
+    cardId: 'jinhe.modern.county',
+    title: '现代 · 金河县的精神小妹们',
+    era: 'modern',
+    axis: 'history',
+    epoch: 200,
+    skin: 'modern',
+    atlasWorldKey: 'county',
+    defaultAtlasLayer: 'county',
+    canPublish: true,
+    canBindHistory: true,
+    acceptsFromEras: ['ancient'],
+    legacyTakeover: true, // 支持无缝接管《金河县的精神小妹们》旧控制台与配置
+    nameHints: ['金河县的精神小妹们', '精神小妹', '金河夜市'],
+  },
+  'jinhe.modern.campus': {
+    cardId: 'jinhe.modern.campus',
+    title: '现代 · 金河大学',
+    era: 'modern',
+    axis: 'history',
+    epoch: 205,
+    skin: 'modern',
+    atlasWorldKey: 'campus',
+    defaultAtlasLayer: 'county',
+    canPublish: false,
+    canBindHistory: true,
+    acceptsFromEras: ['ancient'],
+    legacyTakeover: false,
+    protectedUniPhone: true, // 严禁改动 UniPhone 六个受保护官方脚本
+    luanhongStrictGate: true, // 0 阶段严禁泄密乱红真名
+    nameHints: ['金河大学', '浮世绘', '天意欲网'],
+  },
+  'jinhe.modern.carnation': {
+    cardId: 'jinhe.modern.carnation',
+    title: '现代 · 康乃馨俱乐部',
+    era: 'modern',
+    axis: 'history',
+    epoch: 206,
+    skin: 'modern',
+    atlasWorldKey: 'carnation',
+    defaultAtlasLayer: 'county',
+    canPublish: false, // 隐私与会员名单永不导出
+    canBindHistory: true,
+    acceptsFromEras: ['ancient'],
+    legacyTakeover: false,
+    nameHints: ['康乃馨俱乐部', '缘染之京', '康乃馨'],
+  },
+  'jinhe.wasteland.torch': {
+    cardId: 'jinhe.wasteland.torch',
+    title: '废土 · 执火者',
+    era: 'wasteland',
+    axis: 'history',
+    epoch: 300,
+    skin: 'wasteland',
+    atlasWorldKey: 'torch',
+    defaultAtlasLayer: 'surface',
+    canPublish: true,
+    canBindHistory: true,
+    acceptsFromEras: ['ancient', 'modern'],
+    legacyTakeover: false,
+    preserveFeiyuanKey: true, // 绝不篡改 stat_data.角色.绯鸢
+    nameHints: ['执火者', '金河锈镇', '第99任镇长', '后启示录'],
+  },
+  // 未来七大主企划预留坐标
+  'jinhe.history.dynasty': {
+    cardId: 'jinhe.history.dynasty',
+    title: '金河皇朝',
+    era: 'ancient',
+    axis: 'history',
+    epoch: 150,
+    skin: 'ancient',
+    atlasWorldKey: 'dynasty',
+    defaultAtlasLayer: 'world',
+    canPublish: true,
+    canBindHistory: true,
+    acceptsFromEras: ['ancient'],
+    planned: true,
+    nameHints: ['金河皇朝'],
+  },
+  'jinhe.wuxia.jianghu': {
+    cardId: 'jinhe.wuxia.jianghu',
+    title: '金河武侠',
+    era: 'ancient',
+    axis: 'wuxia_xianxia',
+    epoch: 120,
+    skin: 'ancient',
+    atlasWorldKey: 'wuxia',
+    defaultAtlasLayer: 'world',
+    canPublish: true,
+    canBindHistory: true,
+    acceptsFromEras: ['ancient'],
+    planned: true,
+    nameHints: ['金河武侠'],
+  },
+  'jinhe.xianxia.cultivation': {
+    cardId: 'jinhe.xianxia.cultivation',
+    title: '金河修真界',
+    era: 'ancient',
+    axis: 'wuxia_xianxia',
+    epoch: 200,
+    skin: 'ancient',
+    atlasWorldKey: 'xianxia',
+    defaultAtlasLayer: 'world',
+    canPublish: true,
+    canBindHistory: true,
+    acceptsFromEras: ['ancient'],
+    planned: true,
+    nameHints: ['金河修真界'],
+  },
+  'jinhe.maritime.voyage': {
+    cardId: 'jinhe.maritime.voyage',
+    title: '金河航海时代',
+    era: 'ancient',
+    axis: 'maritime',
+    epoch: 140,
+    skin: 'ancient',
+    atlasWorldKey: 'voyage',
+    defaultAtlasLayer: 'planet',
+    canPublish: true,
+    canBindHistory: true,
+    acceptsFromEras: ['ancient'],
+    planned: true,
+    nameHints: ['金河航海时代', '九号船以东'],
+  },
+  'jinhe.shelter.underground': {
+    cardId: 'jinhe.shelter.underground',
+    title: '金河避难所',
+    era: 'wasteland',
+    axis: 'shelter',
+    epoch: 260,
+    skin: 'wasteland',
+    atlasWorldKey: 'shelter',
+    defaultAtlasLayer: 'underground',
+    canPublish: true,
+    canBindHistory: true,
+    acceptsFromEras: ['ancient', 'modern'],
+    planned: true,
+    nameHints: ['金河避难所'],
+  },
+  'jinhe.occult.cult': {
+    cardId: 'jinhe.occult.cult',
+    title: '金河邪教',
+    era: 'modern',
+    axis: 'occult',
+    epoch: 210,
+    skin: 'occult',
+    atlasWorldKey: 'cult',
+    defaultAtlasLayer: 'county',
+    canPublish: true,
+    canBindHistory: true,
+    acceptsFromEras: ['ancient', 'modern'],
+    planned: true,
+    nameHints: ['金河邪教'],
+  },
+  'jinhe.meta.realm': {
+    cardId: 'jinhe.meta.realm',
+    title: '金河界',
+    era: 'wasteland',
+    axis: 'meta',
+    epoch: 999,
+    skin: 'cosmos',
+    atlasWorldKey: 'realm',
+    defaultAtlasLayer: 'planet',
+    canPublish: true,
+    canBindHistory: true,
+    acceptsFromEras: ['ancient', 'modern', 'wasteland'],
+    planned: true,
+    nameHints: ['金河界'],
+  },
+};
+
+// 县内六类永恒空间检索锚点（与 00_系列共用/金河母地图/地图沿革与使用说明.md 对齐）
+export const ANCHOR_CLASSES = {
+  river: {
+    label: '河 · 金水河',
+    modernIds: ['river_walk', 'jinshui_cruise_pier', 'river_sandbar_beach'],
+    keywords: ['金水河', '南岸步道', '画舫码头', '沙洲'],
+  },
+  ferry: {
+    label: '渡 · 西河渡口',
+    modernIds: ['xihe_dyke', 'xihe_ancient_wharf'],
+    keywords: ['西河', '西河渡口', '西河石桥', '西河桥', '西河堤', '青石码头'],
+  },
+  street: {
+    label: '街 · 长明街 / 解放路',
+    modernIds: ['night_market', 'pawn_shop', 'old_wet_market'],
+    keywords: ['长明街', '解放路', '夜市', '鬼火黑市', '信诚典当', '典当行'],
+  },
+  bay: {
+    label: '湾 · 金水湾',
+    modernIds: ['resort_bay', 'jinshui_resort'],
+    keywords: ['金水湾', '半山温泉', '金水湾堡垒'],
+  },
+  academy: {
+    label: '学 · 书院 / 大学',
+    modernIds: ['university_town_gate', 'county_library'],
+    keywords: ['金河书院', '义学', '金河大学', '高教园', '图书馆', '校史'],
+  },
+  hill: {
+    label: '岭 · 南岗',
+    modernIds: ['south_town', 'nangang_orchard', 'south_ridge_overlook'],
+    keywords: ['南岗', '果园', '岭脚', '南岭'],
+  },
+};
+
+// 远洋航线精简内嵌表（用于离线试算；完整地图点位在浏览器按需读取大地图 JSON）
+export const PLANET_ROUTES = [
+  { a: '金河', b: '潮生港', mode: '河运', seasons: ['春', '夏', '秋', '冬'], days: 3 },
+  { a: '金河', b: '西麓港', mode: '陆驿', seasons: ['春', '夏', '秋', '冬'], days: 9 },
+  { a: '潮生港', b: '听雪群岛', mode: '北海', seasons: ['春', '夏'], days: 5 },
+  { a: '听雪群岛', b: '白昼港', mode: '北海', seasons: ['春', '夏'], days: 6 },
+  { a: '白昼港', b: '鲸骨湾', mode: '北海', seasons: ['夏'], days: 7 },
+  { a: '鲸骨湾', b: '万灯津', mode: '北海', seasons: ['夏', '秋'], days: 6 },
+  { a: '潮生港', b: '风信群岛', mode: '信风', seasons: ['春', '夏', '秋', '冬'], days: 7 },
+  { a: '听雪群岛', b: '风信群岛', mode: '信风', seasons: ['春', '夏', '秋', '冬'], days: 6 },
+  { a: '风信群岛', b: '万灯津', mode: '信风', seasons: ['春', '夏'], days: 9 },
+  { a: '风信群岛', b: '镜潮港', mode: '信风', seasons: ['秋', '冬'], days: 8 },
+  { a: '万灯津', b: '镜潮港', mode: '岛链', seasons: ['春', '夏', '秋', '冬'], days: 5 },
+  { a: '潮生港', b: '千帆市', mode: '南洋', seasons: ['春', '夏', '秋', '冬'], days: 6 },
+  { a: '千帆市', b: '百香河口', mode: '南洋', seasons: ['春', '夏', '秋', '冬'], days: 5 },
+  { a: '千帆市', b: '沉月列岛', mode: '南洋', seasons: ['春', '夏'], days: 8 },
+  { a: '沉月列岛', b: '雾海书港', mode: '南洋', seasons: ['春', '夏', '秋', '冬'], days: 7 },
+  { a: '镜潮港', b: '雾海书港', mode: '岛链', seasons: ['春', '夏', '秋', '冬'], days: 9 },
+  { a: '赤陶港', b: '百香河口', mode: '南洋', seasons: ['春', '夏', '秋', '冬'], days: 10 },
+  { a: '西麓港', b: '赤陶港', mode: '西航', seasons: ['春', '夏', '秋', '冬'], days: 6 },
+  { a: '西麓港', b: '归帆礁', mode: '西航', seasons: ['春', '夏', '秋', '冬'], days: 4 },
+  { a: '归帆礁', b: '日出岬', mode: '环球', seasons: ['春', '夏', '秋', '冬'], days: 16 },
+  { a: '日出岬', b: '无夜湾', mode: '环球', seasons: ['春', '夏', '秋', '冬'], days: 8 },
+  { a: '无夜湾', b: '雾海书港', mode: '环球', seasons: ['春', '夏', '秋', '冬'], days: 11 },
+];
+
+export function getCardMeta(cardId) {
+  return typeof cardId === 'string' && Object.hasOwn(CARD_REGISTRY, cardId) ? CARD_REGISTRY[cardId] : null;
+}
+
+/**
+ * 识别当前酒馆角色卡对应的固定 cardId
+ * 优先读 data.extensions.jinhe.cardId；缺省时按角色名启发式只读识别（供旁读模式，不做写操作）
+ */
+export function detectCardId(characterObj) {
+  const declared = characterObj?.data?.extensions?.jinhe?.cardId;
+  if (getCardMeta(declared)) {
+    return { cardId: declared, source: 'declared', meta: CARD_REGISTRY[declared] };
+  }
+  const name = String(characterObj?.name || characterObj?.data?.name || '').trim();
+  if (!name) return { cardId: null, source: 'unknown', meta: null };
+  for (const meta of Object.values(CARD_REGISTRY)) {
+    if (meta.nameHints.some((hint) => name.includes(hint))) {
+      return { cardId: meta.cardId, source: 'heuristic', meta };
+    }
+  }
+  return { cardId: null, source: 'unknown', meta: null };
+}
+
+/**
+ * 判断来源卡历史是否允许被目标卡继承
+ */
+export function evaluateInheritancePolicy(sourceCardId, targetCardId, { allowCrossAxis = false } = {}) {
+  const src = getCardMeta(sourceCardId);
+  const dst = getCardMeta(targetCardId);
+  if (!src || !dst) {
+    return { allowed: false, mode: 'denied', reason: 'UNKNOWN_CARD' };
+  }
+  if (!dst.canBindHistory) {
+    return { allowed: false, mode: 'denied', reason: 'WRONG_ERA' };
+  }
+  if (src.cardId === dst.cardId) {
+    return { allowed: false, mode: 'denied', reason: 'SAME_CARD' };
+  }
+  // 同轴正史：必须满足纪元先后（未来史料不得进入古代人物记忆）
+  if (src.axis === dst.axis) {
+    if (src.epoch < dst.epoch && dst.acceptsFromEras.includes(src.era)) {
+      return { allowed: true, mode: 'same_axis', reason: 'OK' };
+    }
+    return { allowed: false, mode: 'denied', reason: 'WRONG_ERA' };
+  }
+  // 万界中枢金河界可读取全部世界线
+  if (dst.axis === 'meta') {
+    return { allowed: true, mode: 'meta_hub', reason: 'OK' };
+  }
+  // 跨轴默认静默，仅玩家显式开启平行异闻时允许主题线索
+  if (allowCrossAxis) {
+    return { allowed: true, mode: 'cross_axis_motif', reason: 'OK' };
+  }
+  return { allowed: false, mode: 'cross_axis_blocked', reason: 'CROSS_AXIS_DISABLED' };
+}
+
+/**
+ * v4.0 R3.8 同代跨卡独立双向只读旁读授权（如：夜市 -> 大学）
+ * 规则：普通历史通道默认拒绝同代互通；必须双方显式同意、仅限公开条目、只读旁读、随时退出立即失效；
+ * 隐私锁死卡（canPublish === false，如康乃馨）永不允许对外开放。
+ */
+export function createSameEraAuthorization({
+  sourceCardId,
+  targetCardId,
+  sourceOptIn = false,
+  targetOptIn = false,
+  nowFn = () => Date.now(),
+} = {}) {
+  const src = getCardMeta(sourceCardId);
+  const dst = getCardMeta(targetCardId);
+  if (!src || !dst) return { ok: false, code: 'UNKNOWN_CARD', message: '未知卡片标识' };
+  if (src.cardId === dst.cardId) return { ok: false, code: 'SAME_CARD', message: '同一张卡无需同代授权' };
+  if (src.era !== dst.era) return { ok: false, code: 'NOT_SAME_ERA', message: '仅限同代作品建立独立同代旁读授权' };
+  if (!src.canPublish) {
+    return { ok: false, code: 'SOURCE_CARD_PUBLISH_FORBIDDEN', message: '来源卡受隐私硬锁限制，禁止对外共享资料' };
+  }
+  if (!sourceOptIn || !targetOptIn) {
+    return { ok: false, code: 'SAME_ERA_OPT_IN_INCOMPLETE', message: '同代旁读必须经过双方独立授权同意' };
+  }
+  return {
+    ok: true,
+    authorization: {
+      authId: `same_era_${src.cardId}_${dst.cardId}_${nowFn().toString(36)}`,
+      sourceCardId: src.cardId,
+      targetCardId: dst.cardId,
+      era: src.era,
+      sourceOptIn: true,
+      targetOptIn: true,
+      accessMode: 'readonly_public_preview',
+      allowedScopes: ['public'],
+      revoked: false,
+      createdAt: nowFn(),
+      revokedAt: null,
+      revokedBy: null,
+    },
+  };
+}
+
+export function revokeSameEraAuthorization(auth, { revokedBy = 'user', nowFn = () => Date.now() } = {}) {
+  if (!auth || typeof auth !== 'object') return null;
+  return {
+    ...auth,
+    revoked: true,
+    revokedAt: nowFn(),
+    revokedBy: String(revokedBy || 'user'),
+  };
+}
+
+export function evaluateSameEraReadAccess(auth, { sourceCardId, targetCardId, scope = 'public' } = {}) {
+  const src = getCardMeta(sourceCardId);
+  const dst = getCardMeta(targetCardId);
+  if (!src || !dst) return { allowed: false, reason: 'UNKNOWN_CARD' };
+  if (!src.canPublish) return { allowed: false, reason: 'SOURCE_CARD_PUBLISH_FORBIDDEN' };
+  if (!auth || typeof auth !== 'object') return { allowed: false, reason: 'NO_SAME_ERA_AUTH' };
+  if (auth.revoked) return { allowed: false, reason: 'SAME_ERA_REVOKED' };
+  if (!auth.sourceOptIn || !auth.targetOptIn) return { allowed: false, reason: 'SAME_ERA_OPT_IN_INCOMPLETE' };
+  if (auth.sourceCardId !== src.cardId || auth.targetCardId !== dst.cardId) {
+    return { allowed: false, reason: 'SAME_ERA_CARD_MISMATCH' };
+  }
+  if (scope !== 'public') return { allowed: false, reason: 'SAME_ERA_NON_PUBLIC_BLOCKED' };
+  return { allowed: true, mode: 'same_era_readonly_preview', reason: 'OK' };
+}
+
+/**
+ * 零 Token 远洋航季最短天数试算（Dijkstra）
+ */
+export function computeVoyageRoute(from, to, season = '不限') {
+  if (!from || !to) return null;
+  if (from === to) return { days: 0, path: [from], legs: [] };
+  const graph = new Map();
+  for (const r of PLANET_ROUTES) {
+    if (season !== '不限' && !r.seasons.includes(season)) continue;
+    if (!graph.has(r.a)) graph.set(r.a, []);
+    if (!graph.has(r.b)) graph.set(r.b, []);
+    graph.get(r.a).push({ to: r.b, days: r.days, mode: r.mode, seasons: r.seasons });
+    graph.get(r.b).push({ to: r.a, days: r.days, mode: r.mode, seasons: r.seasons });
+  }
+  const dist = new Map([[from, 0]]);
+  const prev = new Map();
+  const visited = new Set();
+
+  while (true) {
+    let best = null;
+    let bestD = Infinity;
+    for (const [node, d] of dist.entries()) {
+      if (!visited.has(node) && d < bestD) {
+        best = node;
+        bestD = d;
+      }
+    }
+    if (best === null || best === to) break;
+    visited.add(best);
+    for (const edge of graph.get(best) || []) {
+      const nd = bestD + edge.days;
+      if (nd < (dist.get(edge.to) ?? Infinity)) {
+        dist.set(edge.to, nd);
+        prev.set(edge.to, { from: best, edge });
+      }
+    }
+  }
+  if (!dist.has(to)) return null;
+  const path = [to];
+  const legs = [];
+  let cur = to;
+  while (cur !== from) {
+    const step = prev.get(cur);
+    if (!step) break;
+    path.unshift(step.from);
+    legs.unshift({ from: step.from, to: cur, days: step.edge.days, mode: step.edge.mode });
+    cur = step.from;
+  }
+  return { days: dist.get(to), path, legs };
+}
+
+// 卡片可选择的能力。声明只用于接入协商，不授予跨卡读取或绕过剧情封印的权限。
+export const CARD_FEATURES = new Set([
+  'sandbox', 'relationship', 'economy', 'pawnshop', 'bubbles', 'chronicle.auto',
+  'heritage.preview', 'heritage.publish', 'heritage.export', 'heritage.read',
+  'landmarks.resolve', 'relics.query', 'history.append', 'history.read',
+]);
+
+export const AUTHORITY_DOMAINS = Object.freeze(['clock', 'economy', 'relationships', 'memory', 'gallery']);
+export const DEFAULT_RUNTIME_AUTHORITY = Object.freeze({
+  clock: 'card',
+  economy: 'card',
+  relationships: 'card',
+  memory: 'card',
+  gallery: 'plugin',
+});
+
+const KNOWN_DECLARATION_KEYS = new Set([
+  'universe',
+  'protocolVersion',
+  'schemaVersion',
+  'cardId',
+  'era',
+  'optional',
+  'wanxiangPreset',
+  'capabilities',
+  'runtimeV4',
+]);
+
+const KNOWN_RUNTIME_V4_KEYS = new Set([
+  'version',
+  'level',
+  'authority',
+  'simulation',
+  'currency',
+  'fields',
+]);
+
+const SAFE_FIELD_PATH_RE = /^[A-Za-z0-9_\u4e00-\u9fa5]+(?:\.[A-Za-z0-9_\u4e00-\u9fa5]+)*$/;
+
+function isSafeFieldPath(p) {
+  if (typeof p !== 'string') return false;
+  const trimmed = p.trim();
+  if (!trimmed || !SAFE_FIELD_PATH_RE.test(trimmed)) return false;
+  const parts = trimmed.split('.');
+  return !parts.some((seg) => seg === '__proto__' || seg === 'constructor' || seg === 'prototype');
+}
+
+/**
+ * 解析卡片静态/动态声明（兼容旧版与古代卡 schemaVersion: "2.0"，并支持设计 B 的 runtimeV4 扩展字段）
+ */
+export function parseCardDeclaration(config, cardId) {
+  const meta = getCardMeta(cardId);
+  const empty = {
+    valid: false,
+    reason: meta ? 'NO_DECLARATION' : 'UNKNOWN_CARD',
+    cardId: meta ? meta.cardId : null,
+    protocolVersion: 1,
+    schemaVersion: null,
+    level: meta ? 'L1' : 'L0',
+    capabilities: [],
+    authority: { ...DEFAULT_RUNTIME_AUTHORITY },
+    simulation: null,
+    currency: null,
+    fields: null,
+    unknownCapabilities: [],
+    unknownFields: [],
+    invalidFields: [],
+    disabledReasons: [],
+    hasRuntimeV4: false,
+  };
+
+  if (!meta) return empty;
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return empty;
+  if (config.cardId !== cardId) {
+    return { ...empty, reason: 'CARD_ID_MISMATCH' };
+  }
+  if (config.universe !== undefined && config.universe !== 'jinhe') {
+    return { ...empty, reason: 'UNSUPPORTED_UNIVERSE' };
+  }
+  // 注意：schemaVersion（如古代卡 "2.0"）是单卡自身结构版本，绝不与 protocolVersion 混淆
+  if (config.protocolVersion !== undefined && config.protocolVersion !== 1) {
+    return { ...empty, reason: 'UNSUPPORTED_PROTOCOL_VERSION' };
+  }
+
+  const schemaVersion =
+    config.schemaVersion !== undefined && config.schemaVersion !== null && String(config.schemaVersion).trim() !== ''
+      ? String(config.schemaVersion).trim()
+      : null;
+
+  const unknownCapabilities = [];
+  const unknownFields = [];
+  const invalidFields = [];
+  const disabledReasons = [];
+
+  for (const key of Object.keys(config)) {
+    if (!KNOWN_DECLARATION_KEYS.has(key)) {
+      unknownFields.push(key);
+    }
+  }
+
+  const acceptedCaps = [];
+  const seenCaps = new Set();
+  const flags = config.capabilities;
+  if (Array.isArray(flags)) {
+    for (const raw of flags) {
+      if (typeof raw !== 'string' || !raw.trim()) {
+        invalidFields.push('capabilities');
+        continue;
+      }
+      const name = raw.trim();
+      if (!CARD_FEATURES.has(name)) {
+        if (!unknownCapabilities.includes(name)) unknownCapabilities.push(name);
+        continue;
+      }
+      if (name === 'heritage.publish' && meta.canPublish !== true) {
+        disabledReasons.push({ target: name, code: 'FORBIDDEN_PUBLISH', reason: '该卡片已锁定隐私红线，禁止公开刻碑' });
+        continue;
+      }
+      if (!seenCaps.has(name)) {
+        seenCaps.add(name);
+        acceptedCaps.push(name);
+      }
+    }
+  } else if (flags && typeof flags === 'object') {
+    for (const [rawKey, rawVal] of Object.entries(flags)) {
+      const name = String(rawKey || '').trim();
+      if (!CARD_FEATURES.has(name)) {
+        if (name && !unknownCapabilities.includes(name)) unknownCapabilities.push(name);
+        continue;
+      }
+      if (rawVal === true) {
+        if (name === 'heritage.publish' && meta.canPublish !== true) {
+          disabledReasons.push({ target: name, code: 'FORBIDDEN_PUBLISH', reason: '该卡片已锁定隐私红线，禁止公开刻碑' });
+          continue;
+        }
+        if (!seenCaps.has(name)) {
+          seenCaps.add(name);
+          acceptedCaps.push(name);
+        }
+      } else if (rawVal !== false) {
+        invalidFields.push(`capabilities.${name}`);
+      }
+    }
+  } else if (flags !== undefined) {
+    invalidFields.push('capabilities');
+  }
+
+  // 解析可选 runtimeV4：不合规时仅关闭对应新增扩展，不破坏既有 L2 卡片
+  const authority = { ...DEFAULT_RUNTIME_AUTHORITY };
+  let level = 'L2';
+  let simulation = null;
+  let currency = null;
+  let fields = null;
+  let hasRuntimeV4 = false;
+  let explicitEconomyAuthority = null;
+
+  if (config.runtimeV4 !== undefined) {
+    const rv4 = config.runtimeV4;
+    if (!rv4 || typeof rv4 !== 'object' || Array.isArray(rv4)) {
+      invalidFields.push('runtimeV4');
+    } else if (rv4.version !== 1) {
+      invalidFields.push('runtimeV4.version');
+      disabledReasons.push({
+        target: 'runtimeV4',
+        code: 'UNSUPPORTED_VERSION',
+        reason: `不支持的 runtimeV4 版本：${String(rv4.version)}`,
+      });
+    } else {
+      hasRuntimeV4 = true;
+      for (const k of Object.keys(rv4)) {
+        if (!KNOWN_RUNTIME_V4_KEYS.has(k)) {
+          unknownFields.push(`runtimeV4.${k}`);
+        }
+      }
+
+      if (rv4.level !== undefined) {
+        if (['L0', 'L1', 'L2', 'L3'].includes(rv4.level)) {
+          level = rv4.level;
+        } else {
+          invalidFields.push('runtimeV4.level');
+        }
+      }
+
+      if (rv4.authority !== undefined) {
+        if (!rv4.authority || typeof rv4.authority !== 'object' || Array.isArray(rv4.authority)) {
+          invalidFields.push('runtimeV4.authority');
+        } else {
+          for (const [domain, owner] of Object.entries(rv4.authority)) {
+            if (!AUTHORITY_DOMAINS.includes(domain)) {
+              unknownFields.push(`runtimeV4.authority.${domain}`);
+              continue;
+            }
+            if (owner !== 'card' && owner !== 'plugin') {
+              invalidFields.push(`runtimeV4.authority.${domain}`);
+              continue;
+            }
+            if (domain === 'economy') {
+              explicitEconomyAuthority = owner;
+              if (owner === 'plugin' && !acceptedCaps.includes('economy')) {
+                disabledReasons.push({
+                  target: 'authority.economy',
+                  code: 'AUTHORITY_CONFLICT',
+                  reason: '声明经济归插件但未启用 economy 能力，已回退为卡侧管理（card）',
+                });
+                authority.economy = 'card';
+              } else {
+                authority.economy = owner;
+              }
+            } else {
+              authority[domain] = owner;
+            }
+          }
+        }
+      }
+
+      if (rv4.simulation !== undefined) {
+        if (rv4.simulation && typeof rv4.simulation === 'object' && !Array.isArray(rv4.simulation)) {
+          const mode = ['assisted', 'manual', 'auto'].includes(rv4.simulation.mode)
+            ? rv4.simulation.mode
+            : null;
+          const stepUnit =
+            typeof rv4.simulation.stepUnit === 'string' && rv4.simulation.stepUnit.trim()
+              ? rv4.simulation.stepUnit.trim().slice(0, 24)
+              : null;
+          if (mode || stepUnit) {
+            simulation = { ...(mode ? { mode } : {}), ...(stepUnit ? { stepUnit } : {}) };
+          } else {
+            invalidFields.push('runtimeV4.simulation');
+          }
+        } else {
+          invalidFields.push('runtimeV4.simulation');
+        }
+      }
+
+      if (rv4.currency !== undefined) {
+        if (rv4.currency && typeof rv4.currency === 'object' && !Array.isArray(rv4.currency)) {
+          const id = typeof rv4.currency.id === 'string' && rv4.currency.id.trim() ? rv4.currency.id.trim().slice(0, 32) : null;
+          const cardUnit =
+            typeof rv4.currency.cardUnit === 'string' && rv4.currency.cardUnit.trim()
+              ? rv4.currency.cardUnit.trim().slice(0, 24)
+              : null;
+          if (id || cardUnit) {
+            currency = { ...(id ? { id } : {}), ...(cardUnit ? { cardUnit } : {}) };
+          } else {
+            invalidFields.push('runtimeV4.currency');
+          }
+        } else {
+          invalidFields.push('runtimeV4.currency');
+        }
+      }
+
+      if (rv4.fields !== undefined) {
+        if (rv4.fields && typeof rv4.fields === 'object' && !Array.isArray(rv4.fields)) {
+          const parsedFields = {};
+          for (const [fk, fPaths] of Object.entries(rv4.fields)) {
+            if (!['clock', 'placeName', 'placeId', 'cash'].includes(fk)) {
+              unknownFields.push(`runtimeV4.fields.${fk}`);
+              continue;
+            }
+            const list = Array.isArray(fPaths) ? fPaths : typeof fPaths === 'string' ? [fPaths] : null;
+            if (!list) {
+              invalidFields.push(`runtimeV4.fields.${fk}`);
+              continue;
+            }
+            const safeList = [];
+            for (const p of list) {
+              if (isSafeFieldPath(p)) safeList.push(p.trim());
+              else invalidFields.push(`runtimeV4.fields.${fk}`);
+            }
+            if (safeList.length > 0) parsedFields[fk] = safeList;
+          }
+          if (Object.keys(parsedFields).length > 0) fields = parsedFields;
+        } else {
+          invalidFields.push('runtimeV4.fields');
+        }
+      }
+    }
+  }
+
+  // 未声明 runtimeV4.authority.economy 时，沿用旧版行为：若卡片显式声明了 economy 能力，允许插件账本；否则默认归卡
+  if (explicitEconomyAuthority === null) {
+    authority.economy = acceptedCaps.includes('economy') ? 'plugin' : 'card';
+  }
+
+  return {
+    valid: true,
+    reason: 'OK',
+    cardId: meta.cardId,
+    protocolVersion: 1,
+    schemaVersion,
+    level,
+    capabilities: acceptedCaps,
+    authority,
+    simulation,
+    currency,
+    fields,
+    unknownCapabilities,
+    unknownFields,
+    invalidFields,
+    disabledReasons,
+    hasRuntimeV4,
+  };
+}
+
+export function cardCapabilities(config, cardId) {
+  const parsed = parseCardDeclaration(config, cardId);
+  return parsed.valid ? [...parsed.capabilities] : [];
+}

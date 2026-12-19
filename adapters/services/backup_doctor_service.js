@@ -1,0 +1,105 @@
+/**
+ * 金河宇宙 OS v4.0 · 备份与诊断桥接服务（R2.4 从 adapters/bridge.js 拆出）
+ *
+ * 旧入口与新入口对照（100% 保持原公开方法名、同步/异步返回方式、入参、出参与错误码一致）：
+ * - api.archive.{describeScope, export, import}       -> createBackupDoctorService(...).archive
+ * - api.backup.{describeScope, export, inspect, restore} -> createBackupDoctorService(...).backup
+ * - api.doctor.{inspect, buildSupportReport}          -> createBackupDoctorService(...).doctor
+ */
+
+import { buildSupportReport, runDiagnostics } from '../../core/doctor.js';
+import {
+  describeFullBackupScope,
+  exportFullBackup,
+  inspectFullBackup,
+  restoreFullBackup,
+} from '../../core/backup_v4.js';
+
+export function createBackupDoctorService({
+  store,
+  scribeAssistants,
+  mediaSecretVault,
+  getSessionContext,
+  getLastTelemetry,
+  getCurrentCapabilities,
+  getApiMeta,
+  hostMode = false,
+  okResp,
+  errResp,
+}) {
+  const archive = {
+    describeScope({ requestId = null } = {}) {
+      return okResp(requestId, store.getArchiveV3Scope());
+    },
+
+    async export({ requestId = null } = {}) {
+      const data = await store.exportArchive();
+      return okResp(requestId, data);
+    },
+
+    async import(payload, options = {}, { requestId = null } = {}) {
+      const res = await store.importArchive(payload, options);
+      if (!res.ok) return errResp(requestId, res.error?.code || 'IMPORT_FAILED', res.error?.message || '导入失败');
+      return okResp(requestId, res.data);
+    },
+  };
+
+  const backup = {
+    describeScope(options = {}, { requestId = null } = {}) {
+      return okResp(requestId, describeFullBackupScope(options));
+    },
+
+    async export(options = {}, { requestId = null } = {}) {
+      const res = await exportFullBackup(store, options);
+      if (!res.ok) return errResp(requestId, res.error.code, res.error.message);
+      return okResp(requestId, res.data);
+    },
+
+    async inspect(bundle, options = {}, { requestId = null } = {}) {
+      const res = await inspectFullBackup(bundle, options);
+      if (!res.ok) return errResp(requestId, res.error.code, res.error.message);
+      return okResp(requestId, res.data);
+    },
+
+    async restore(bundle, options = {}, { requestId = null } = {}) {
+      const res = await restoreFullBackup(store, bundle, options);
+      if (!res.ok) {
+        return errResp(requestId, res.error.code, res.error.message, false, {
+          rolledBack: Boolean(res.error.rolledBack),
+        });
+      }
+      return okResp(requestId, res.data);
+    },
+  };
+
+  const doctor = {
+    async inspect(hostInfo = null, activeCard = null, { runtimeMetrics = null } = {}) {
+      const liveSess = getSessionContext();
+      return runDiagnostics({
+        store,
+        assistants: scribeAssistants,
+        mediaVault: mediaSecretVault,
+        hostInfo: hostInfo && Object.keys(hostInfo).length > 0 ? hostInfo : liveSess?.hostInfo || {},
+        activeCard: activeCard || liveSess || null,
+        lastTelemetry: typeof getLastTelemetry === 'function' ? getLastTelemetry() : null,
+        capabilities: typeof getCurrentCapabilities === 'function' ? getCurrentCapabilities() : null,
+        hostMode,
+        runtimeMetrics,
+      });
+    },
+
+    buildSupportReport(params = {}, { requestId = null } = {}) {
+      const liveSess = getSessionContext();
+      const meta = typeof getApiMeta === 'function' ? getApiMeta() : { version: '2.0.1', protocolVersion: 1 };
+      const report = buildSupportReport({
+        osVersion: meta.version,
+        protocolVersion: meta.protocolVersion,
+        cardId: params.cardId ?? liveSess?.cardId ?? null,
+        ...params,
+      });
+      return okResp(requestId, report);
+    },
+  };
+
+  return { archive, backup, doctor };
+}

@@ -1,0 +1,1358 @@
+/**
+ * 金河宇宙 OS · 人物管理与多形态立绘独立面板（v4.0.7 一期，纯 DOM，零 innerHTML）
+ *
+ * 核心能力：
+ * 1. 人物名册（自动聚合当前卡人物 + 主角 + 手动新增人物）；
+ * 2. 角色一致性 DNA（永久外貌 + 永久身材 + 一键本地提炼建议 + 可选同人标签，默认关）；
+ * 3. 4 种构图 × 6 大立绘主题 + 情绪微表情 + 2 个默认关闭开关（包含主角第二人 / 亲密 NSFW 主题）；
+ * 4. 单角色多图库管理（设为主立绘、加入/移出随机立绘池、同参数重绘、大图灯箱预览、删除）；
+ * 5. 6 大分组轻量视觉档案（固定特征与当轮状态分开，折叠按需编辑）。
+ */
+
+import {
+  CHARACTER_VISUAL_GROUPS,
+  listCharacterOutfits,
+  PORTRAIT_EMOTIONS,
+  PORTRAIT_PRESETS,
+  PORTRAIT_THEMES,
+  resolveDisplayedPortrait,
+  WARDROBE_CATEGORIES,
+} from '../../core/character_studio.js';
+import { openImageLightbox } from '../image_lightbox.js';
+import { enhanceImageEl } from '../modal_a11y.js';
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'className') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k === 'dataset' && typeof v === 'object') {
+      for (const [dk, dv] of Object.entries(v)) node.dataset[dk] = String(dv);
+    } else if (k.startsWith('on') && typeof v === 'function') {
+      node.addEventListener(k.slice(2).toLowerCase(), v);
+    } else if (k === 'checked' || k === 'disabled' || k === 'selected' || k === 'hidden' || k === 'value' || k === 'open') {
+      node[k] = v;
+    } else {
+      node.setAttribute(k, String(v));
+    }
+  }
+  for (const c of Array.isArray(children) ? children : [children]) {
+    if (c === undefined || c === null || c === false) continue;
+    node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  }
+  return node;
+}
+
+const uiState = {
+  selectedActorKey: '',
+  activeSubTab: 'generate', // 'generate' | 'gallery' | 'profile'
+  preset: 'halfbody',
+  theme: 'default',
+  emotion: 'auto',
+  styleId: '',
+  promptPresetId: '',
+  includeProtagonist: false,
+  allowNsfwTheme: false,
+  extraPrompt: '',
+  customPrompt: '',
+  customNegative: '',
+  promptDirty: false,
+  busy: false,
+  // 二期状态：正文差异提炼结果 & 图库多选集合
+  diffActorKey: '',
+  diffMode: '',
+  diffReason: '',
+  diffCandidates: [],
+  diffChecked: new Set(),
+  diffBusy: false,
+  selectedPortraitIds: new Set(),
+  zipBusy: false,
+};
+
+export function selectCharacterInHub(actorKey) {
+  if (actorKey) {
+    uiState.selectedActorKey = String(actorKey);
+    uiState.promptDirty = false;
+  }
+}
+
+export async function renderCharacterHubPanel(container, { api, sess, styles = [], onRefresh, onToast } = {}) {
+  const toast = (msg, kind = 'info') => onToast?.(msg, kind);
+  const cardId = sess?.cardId || 'global';
+  const [listRes, presetRes] = await Promise.all([
+    api.characterStudio.list({ cardId }),
+    api.characterStudio.listPromptPresets ? api.characterStudio.listPromptPresets() : Promise.resolve({ ok: true, data: { all: [], custom: [], activePresetId: '' } }),
+  ]);
+  const characters = listRes?.ok ? listRes.data?.characters || [] : [];
+  const promptPresets = presetRes?.ok ? presetRes.data?.all || [] : [];
+  if (!uiState.promptPresetId && presetRes?.data?.activePresetId) {
+    uiState.promptPresetId = presetRes.data.activePresetId;
+  }
+  if (uiState.promptPresetId && !promptPresets.some((p) => p.id === uiState.promptPresetId)) {
+    uiState.promptPresetId = '';
+  }
+
+  if (!characters.some((c) => c.actorKey === uiState.selectedActorKey)) {
+    uiState.selectedActorKey = characters[0]?.actorKey || '';
+    uiState.promptDirty = false;
+    uiState.selectedPortraitIds.clear();
+  }
+  const active = characters.find((c) => c.actorKey === uiState.selectedActorKey) || characters[0] || null;
+  if (active && uiState.diffActorKey !== active.actorKey) {
+    uiState.diffCandidates = [];
+    uiState.diffChecked.clear();
+    uiState.diffMode = '';
+    uiState.diffActorKey = active.actorKey;
+  }
+
+  if (!styles.some((s) => s.id === uiState.styleId)) {
+    uiState.styleId = styles[0]?.id || '';
+  }
+
+  // 当未手动修改提示词时，自动按当前人物+构图+主题+情绪+命名预设同步预览词
+  if (active && !uiState.promptDirty) {
+    const builtRes = await api.characterStudio.buildPortraitPrompt({
+      cardId,
+      actorKey: active.actorKey,
+      name: active.name,
+      preset: uiState.preset,
+      theme: uiState.theme,
+      emotion: uiState.emotion,
+      styleId: uiState.styleId,
+      promptPresetId: uiState.promptPresetId,
+      includeProtagonist: uiState.includeProtagonist,
+      allowNsfwTheme: uiState.allowNsfwTheme,
+      extraPrompt: uiState.extraPrompt,
+    });
+    if (builtRes?.ok && builtRes.data) {
+      uiState.customPrompt = builtRes.data.prompt;
+      uiState.customNegative = builtRes.data.negativePrompt;
+    }
+  }
+
+  const wrap = el('div', { className: 'jh-char-hub' });
+
+  // ── 1. 顶部人物名册栏 ──
+  const rosterCard = el('div', { className: 'jh-card jh-char-roster-card' });
+  const newNameInput = el('input', {
+    className: 'jh-input',
+    type: 'text',
+    placeholder: '新人物姓名（如：苏娘子）',
+    'aria-label': '新增人物姓名',
+  });
+  rosterCard.appendChild(
+    el('div', { className: 'jh-row-between' }, [
+      el('div', { className: 'jh-card-title', text: `人物名册（共 ${characters.length} 位）` }),
+      el('div', { className: 'jh-char-add-row' }, [
+        newNameInput,
+        el('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-xs',
+          text: '＋ 新增人物',
+          onClick: async () => {
+            const name = newNameInput.value.trim();
+            if (!name) {
+              toast('请先填写人物姓名', 'error');
+              return;
+            }
+            const res = await api.characterStudio.saveProfile({
+              cardId,
+              actorKey: `actor:${name}`,
+              patch: { name },
+            });
+            if (res?.ok) {
+              uiState.selectedActorKey = res.data.actorKey;
+              uiState.promptDirty = false;
+              toast(`已建档：${name}`);
+              onRefresh?.();
+            }
+          },
+        }),
+      ]),
+    ]),
+  );
+
+  const chipList = el(
+    'div',
+    { className: 'jh-char-list' },
+    characters.map((ch) => {
+      const cover = resolveDisplayedPortrait(ch, { rng: () => 0 });
+      const isAct = active && ch.actorKey === active.actorKey;
+      return el(
+        'button',
+        {
+          type: 'button',
+          className: `jh-char-pill${isAct ? ' is-active' : ''}`,
+          onClick: () => {
+            uiState.selectedActorKey = ch.actorKey;
+            uiState.allowNsfwTheme = Boolean(ch.allowNsfwTheme);
+            uiState.includeProtagonist = Boolean(ch.includeProtagonistDefault);
+            if (!uiState.allowNsfwTheme && uiState.theme === 'nsfw') uiState.theme = 'default';
+            uiState.promptDirty = false;
+            onRefresh?.();
+          },
+        },
+        [
+          cover?.imageUrl
+            ? enhanceImageEl(el('img', { src: cover.imageUrl, alt: ch.name, className: 'jh-char-pill-thumb' }), {
+                fallbackText: ch.name.slice(0, 1),
+              })
+            : el('span', { className: 'jh-char-pill-avatar', text: ch.name.slice(0, 1) }),
+          el('span', { className: 'jh-char-pill-name', text: ch.name }),
+          el('span', { className: 'jh-char-pill-count', text: `${ch.portraits?.length || 0}图` }),
+        ],
+      );
+    }),
+  );
+  rosterCard.appendChild(chipList);
+  wrap.appendChild(rosterCard);
+
+  if (!active) {
+    wrap.appendChild(el('div', { className: 'jh-card jh-muted', text: '暂无人物，点击上方「＋ 新增人物」即可开始建档。' }));
+    container.appendChild(wrap);
+    return;
+  }
+
+  // ── 2. 人物概览卡头 ──
+  const currentCover = resolveDisplayedPortrait(active, { rng: () => 0 });
+  const hasDna = Boolean(active.charTags?.appearance || active.charTags?.body);
+  const headCard = el('div', { className: 'jh-card jh-char-head-card' }, [
+    el('div', { className: 'jh-char-head-inner' }, [
+      currentCover?.imageUrl
+        ? el(
+            'button',
+            {
+              type: 'button',
+              className: 'jh-char-cover-btn',
+              title: '点击查看大图',
+              onClick: () => {
+                openImageLightbox({
+                  items: active.portraits.map((p, i) => ({
+                    floorId: i + 1,
+                    imageUrl: p.imageUrl,
+                    caption: `${active.name} · ${PORTRAIT_PRESETS.find((x) => x.id === p.preset)?.label || p.preset} · ${PORTRAIT_THEMES.find((x) => x.id === p.theme)?.label || p.theme}`,
+                  })),
+                  startIndex: Math.max(0, active.portraits.findIndex((p) => p.id === currentCover.id)),
+                  onToast: toast,
+                });
+              },
+            },
+            [
+              enhanceImageEl(el('img', { src: currentCover.imageUrl, alt: active.name, className: 'jh-char-cover-img' }), {
+                fallbackText: `${active.name}主立绘`,
+              }),
+            ],
+          )
+        : el('div', { className: 'jh-char-cover-empty', text: active.name.slice(0, 2) }),
+      el('div', { className: 'jh-char-head-meta' }, [
+        el('div', { className: 'jh-card-title', text: `${active.name}${active.role === 'protagonist' ? '（主角）' : ''}` }),
+        el('div', { className: 'jh-char-badges' }, [
+          el('span', {
+            className: `jh-status-pill${hasDna ? ' is-ok' : ''}`,
+            text: active.fanwork ? '同人标签模式' : hasDna ? '外貌 DNA 已锁定' : '未设固定 DNA',
+          }),
+          el('span', { className: 'jh-status-pill', text: `已存立绘 ${active.portraits.length} 张` }),
+          el('span', {
+            className: `jh-status-pill${active.randomPoolIds.length >= 2 ? ' is-ok' : ''}`,
+            text: active.randomPoolIds.length >= 2 ? `随机池 ${active.randomPoolIds.length} 张轮换` : '随机池未启用',
+          }),
+        ]),
+        active.summary
+          ? el('div', { className: 'jh-muted', text: active.summary.slice(0, 140) })
+          : el('div', { className: 'jh-muted', text: '可在下方锁定外貌 DNA 后，按不同构图、主题与情绪生成整套不换脸立绘。' }),
+      ]),
+    ]),
+  ]);
+  wrap.appendChild(headCard);
+
+  // 人物内部分栏切页（各管一件事，告别一页堆成高墙）
+  const segItems = [
+    { id: 'generate', label: '🎨 生成立绘' },
+    { id: 'gallery', label: `🖼 人物图库（${active.portraits.length}）` },
+    { id: 'profile', label: '📋 档案与 DNA' },
+  ];
+  wrap.appendChild(
+    el(
+      'div',
+      { className: 'jh-char-segbar', role: 'tablist', 'aria-label': '人物管理子页' },
+      segItems.map((tab) =>
+        el('button', {
+          type: 'button',
+          role: 'tab',
+          className: `jh-char-segbtn${uiState.activeSubTab === tab.id ? ' is-active' : ''}`,
+          'aria-selected': uiState.activeSubTab === tab.id ? 'true' : 'false',
+          text: tab.label,
+          onClick: () => {
+            uiState.activeSubTab = tab.id;
+            onRefresh?.();
+          },
+        }),
+      ),
+    ),
+  );
+
+  // ── 3. 角色一致性 DNA & 同人标签（归入「档案与 DNA」页默认展开） ──
+  const dnaDetails = el('details', { className: 'jh-card jh-char-details', open: true });
+  dnaDetails.appendChild(
+    el('summary', {
+      className: 'jh-card-title',
+      text: `角色一致性 DNA（防止多次出图变脸）${hasDna ? ' · 已填' : ' · 建议先设一次'}`,
+    }),
+  );
+  const appArea = el('textarea', {
+    className: 'jh-textarea',
+    rows: 2,
+    placeholder: '永久外貌标签（英文 danbooru 或中文描述皆可，如：long black hair, phoenix eyes, pale skin, mole under eye）',
+    value: active.charTags?.appearance || '',
+  });
+  const bodyArea = el('textarea', {
+    className: 'jh-textarea',
+    rows: 2,
+    placeholder: '永久身材标签（如：tall, slender waist, graceful posture）',
+    value: active.charTags?.body || '',
+  });
+  const useDnaCheck = el('input', { type: 'checkbox', checked: active.useCharTags !== false });
+  const fanworkCheck = el('input', { type: 'checkbox', checked: Boolean(active.fanwork) });
+  const fanCharInput = el('input', {
+    className: 'jh-input',
+    type: 'text',
+    placeholder: '原作角色标签（如：rem_(re:zero)）',
+    value: active.fanTags?.character || '',
+  });
+  const fanCopyInput = el('input', {
+    className: 'jh-input',
+    type: 'text',
+    placeholder: '原作作品标签（如：re:zero_kara_hajimeru_isekai_seikatsu）',
+    value: active.fanTags?.copyright || '',
+  });
+  const fanFieldsBox = el('div', { className: 'jh-form-grid', hidden: !active.fanwork }, [
+    el('label', { className: 'jh-field' }, [el('span', { text: '原作人物 tag' }), fanCharInput]),
+    el('label', { className: 'jh-field' }, [el('span', { text: '原作作品 tag' }), fanCopyInput]),
+  ]);
+  fanworkCheck.addEventListener('change', () => {
+    fanFieldsBox.hidden = !fanworkCheck.checked;
+  });
+
+  dnaDetails.appendChild(
+    el('div', { className: 'jh-stack-sm' }, [
+      el('div', { className: 'jh-row-actions' }, [
+        el('label', { className: 'jh-check-inline' }, [useDnaCheck, el('span', { text: '生图自动拼入固定 DNA' })]),
+        el('label', { className: 'jh-check-inline' }, [fanworkCheck, el('span', { text: '同人角色模式（默认关闭）' })]),
+      ]),
+      el('label', { className: 'jh-field' }, [el('span', { text: '永久外貌（脸型 / 发色 / 瞳色 / 固定印记）' }), appArea]),
+      el('label', { className: 'jh-field' }, [el('span', { text: '永久身材（身高印象 / 体型轮廓）' }), bodyArea]),
+      fanFieldsBox,
+      el('div', { className: 'jh-row-actions' }, [
+        el('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-xs',
+          text: '✨ 一键从资料初拟 DNA',
+          onClick: async () => {
+            const res = await api.characterStudio.suggestDna({
+              cardId,
+              actorKey: active.actorKey,
+              name: active.name,
+              summary: active.summary,
+            });
+            if (res?.ok && res.data) {
+              appArea.value = res.data.appearance || appArea.value;
+              bodyArea.value = res.data.body || bodyArea.value;
+              toast('已填入初拟外貌 DNA，核对后点「保存 DNA」即可锁定');
+            }
+          },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-primary jh-btn-xs',
+          text: '💾 保存 DNA',
+          onClick: async () => {
+            const res = await api.characterStudio.saveProfile({
+              cardId,
+              actorKey: active.actorKey,
+              patch: {
+                name: active.name,
+                useCharTags: useDnaCheck.checked,
+                fanwork: fanworkCheck.checked,
+                charTags: { appearance: appArea.value.trim(), body: bodyArea.value.trim() },
+                fanTags: { character: fanCharInput.value.trim(), copyright: fanCopyInput.value.trim() },
+              },
+            });
+            if (res?.ok) {
+              uiState.promptDirty = false;
+              toast(`已锁定「${active.name}」的一致性 DNA`);
+              onRefresh?.();
+            }
+          },
+        }),
+      ]),
+    ]),
+  );
+  if (uiState.activeSubTab === 'profile') {
+    wrap.appendChild(dnaDetails);
+
+    // ── Phase 3 联动：与该人物相关的本局记忆轴（结构化记忆表 v2） ──
+    if (sess.chatKey && api.memoryVault?.get) {
+      const vaultRes = await api.memoryVault
+        .get({
+          cardId,
+          chatKey: sess.chatKey,
+          branchKey: sess.branchKey || 'b.main',
+          liveMessages: sess.messages || null,
+        })
+        .catch(() => null);
+      const vf = vaultRes?.data?.filtered || { events: [], characters: [], threads: [], items: [] };
+      const actorName = String(active.name || '').trim();
+      const cards = [];
+
+      const charRow = (vf.characters || []).find(
+        (c) => c.name === actorName || (actorName.length >= 2 && (c.name.includes(actorName) || actorName.includes(c.name))),
+      );
+      if (charRow) {
+        const lines = [
+          charRow.impression ? `印象：${charRow.impression}` : '',
+          charRow.habits ? `习惯：${charRow.habits}` : '',
+          charRow.relationNotes ? `关联：${charRow.relationNotes}` : '',
+          charRow.quotes ? `原话：${charRow.quotes}` : '',
+        ].filter(Boolean);
+        if (lines.length) {
+          cards.push({ head: `[人物记忆]${charRow.locked ? ' 🔒 已锁' : ''}`, body: lines.join('；') });
+        }
+      }
+      for (const t of (vf.threads || []).filter(
+        (x) =>
+          (x.parties || []).includes(actorName) ||
+          (x.witnesses || []).includes(actorName) ||
+          (actorName.length >= 2 && `${x.title} ${x.detail}`.includes(actorName)),
+      )) {
+        const w = (t.witnesses || []).length ? `（仅 ${t.witnesses.join('/')} 知情）` : '';
+        cards.push({ head: `[伏笔与约定 · ${t.status === 'active' ? '进行中' : '已结束'}] ${t.title}${w}`, body: t.detail });
+      }
+      for (const it of (vf.items || []).filter(
+        (x) => x.holder === actorName || (actorName.length >= 2 && `${x.name} ${x.provenance}`.includes(actorName)),
+      )) {
+        cards.push({
+          head: `[重要物品] ${it.name}${it.heirloom ? ' · 跨世传承' : ''}`,
+          body: `持有：${it.holder || '未知'}${it.provenance ? `；${it.provenance}` : ''}`,
+        });
+      }
+      for (const ev of (vf.events || []).filter(
+        (x) =>
+          (x.actors || []).includes(actorName) ||
+          (actorName.length >= 2 && `${x.title} ${x.detail}`.includes(actorName)),
+      )) {
+        const floorText = ev.sourceFloor != null ? `第 ${ev.sourceFloor} 楼` : '手动录入';
+        cards.push({
+          head: `[剧情细录 · ${floorText}] ${ev.title}${ev.locked ? ' 🔒' : ''}`,
+          body: ev.detail,
+        });
+      }
+
+      const memCard = el('div', { className: 'jh-card' }, [
+        el('div', { className: 'jh-row-between' }, [
+          el('div', { className: 'jh-card-title', text: `🗂 与「${active.name}」相关的本局记忆（${cards.length} 条）` }),
+          el('span', { className: 'jh-muted', text: '来自结构化记忆表' }),
+        ]),
+      ]);
+      if (!cards.length) {
+        memCard.appendChild(
+          el('div', {
+            className: 'jh-muted',
+            text: `暂未在结构化记忆表中检索到「${active.name}」的记录；可在「本局记忆中心」点「0耗同步MVU变动」「补记近况」或手动录入。`,
+          }),
+        );
+      } else {
+        for (const c of cards.slice(0, 8)) {
+          memCard.appendChild(
+            el('div', { className: 'jh-stone-item' }, [
+              el('div', { className: 'jh-stone-head', text: c.head }),
+              el('div', { className: 'jh-kv', text: c.body }),
+            ]),
+          );
+        }
+      }
+      wrap.appendChild(memCard);
+    }
+  }
+
+  // ── 4. 多形态立绘生成器（4 构图 × 6 主题 + 情绪 + 默认关闭开关） ──
+  const genCard = el('div', { className: 'jh-card' });
+  genCard.appendChild(el('div', { className: 'jh-card-title', text: `多形态立绘生成 · ${active.name}` }));
+
+  // 构图 4 选 1
+  genCard.appendChild(
+    el('div', { className: 'jh-char-option-group' }, [
+      el('span', { className: 'jh-char-option-lbl', text: '构图预设' }),
+      el(
+        'div',
+        { className: 'jh-launcher-filters' },
+        PORTRAIT_PRESETS.map((p) =>
+          el('button', {
+            type: 'button',
+            className: `jh-chip-btn${uiState.preset === p.id ? ' is-active' : ''}`,
+            text: p.label,
+            onClick: () => {
+              uiState.preset = p.id;
+              uiState.promptDirty = false;
+              onRefresh?.();
+            },
+          }),
+        ),
+      ),
+    ]),
+  );
+
+  // 主题选择（亲密主题仅在手动勾选 allowNsfwTheme 后出现，默认关闭）
+  const visibleThemes = PORTRAIT_THEMES.filter((t) => !t.optInOnly || uiState.allowNsfwTheme);
+  genCard.appendChild(
+    el('div', { className: 'jh-char-option-group' }, [
+      el('span', { className: 'jh-char-option-lbl', text: '立绘主题' }),
+      el(
+        'div',
+        { className: 'jh-launcher-filters' },
+        visibleThemes.map((t) =>
+          el('button', {
+            type: 'button',
+            className: `jh-chip-btn${uiState.theme === t.id ? ' is-active' : ''}`,
+            text: t.label,
+            onClick: () => {
+              uiState.theme = t.id;
+              uiState.promptDirty = false;
+              onRefresh?.();
+            },
+          }),
+        ),
+      ),
+    ]),
+  );
+
+  // 通用角色衣柜（8 套跨时代预设 + 最多 40 套自定义，分类筛选 + 收藏 + 一键换装不动固定 DNA）
+  const outfitData = listCharacterOutfits(active);
+  const activeOutfitObj = outfitData.all.find((o) => o.id === outfitData.activeOutfitId) || null;
+  const selectedCat = uiState.wardrobeCategory || 'all';
+  const visibleOutfits = outfitData.all.filter((o) => {
+    if (selectedCat === 'all') return true;
+    if (selectedCat === 'favorite') return Boolean(o.favorite);
+    return (o.category || '自定义') === selectedCat;
+  });
+  const catFilterChips = [
+    { id: 'all', label: `全部 (${outfitData.all.length})` },
+    { id: 'favorite', label: `⭐ 收藏 (${outfitData.all.filter((o) => o.favorite).length})` },
+    ...WARDROBE_CATEGORIES.filter((cat) => outfitData.all.some((o) => (o.category || '自定义') === cat)).map((cat) => ({ id: cat, label: cat })),
+  ].map((c) =>
+    el('button', {
+      type: 'button',
+      className: `jh-chip-btn${selectedCat === c.id ? ' is-active' : ''}`,
+      text: c.label,
+      onClick: () => {
+        uiState.wardrobeCategory = c.id;
+        onRefresh?.();
+      },
+    }),
+  );
+  const outfitChips = [
+    el('button', {
+      type: 'button',
+      className: `jh-chip-btn${!outfitData.activeOutfitId ? ' is-active' : ''}`,
+      text: '跟随当前档案',
+      onClick: async () => {
+        await api.characterStudio.applyOutfit({ cardId, actorKey: active.actorKey, name: active.name, outfitId: '' });
+        uiState.promptDirty = false;
+        onRefresh?.();
+      },
+    }),
+    ...visibleOutfits.map((o) =>
+      el('button', {
+        type: 'button',
+        className: `jh-chip-btn${outfitData.activeOutfitId === o.id ? ' is-active' : ''}`,
+        text: `${o.favorite ? '★ ' : ''}${o.name}${o.builtIn ? '' : ' · 自定'}`,
+        onClick: async () => {
+          await api.characterStudio.applyOutfit({ cardId, actorKey: active.actorKey, name: active.name, outfitId: o.id });
+          uiState.promptDirty = false;
+          toast(`已切换衣柜穿搭「${o.name}」（固定 DNA 不受影响）`);
+          onRefresh?.();
+        },
+      }),
+    ),
+  ];
+  const outfitActions = [];
+  if (activeOutfitObj && !activeOutfitObj.builtIn && api.characterStudio.toggleOutfitFavorite) {
+    outfitActions.push(
+      el('button', {
+        type: 'button',
+        className: 'jh-btn jh-btn-xs',
+        text: activeOutfitObj.favorite ? '☆ 取消收藏' : '⭐ 收藏穿搭',
+        onClick: async () => {
+          const res = await api.characterStudio.toggleOutfitFavorite({
+            cardId,
+            actorKey: active.actorKey,
+            name: active.name,
+            outfitId: activeOutfitObj.id,
+          });
+          if (res?.ok) {
+            toast(res.data?.outfit?.favorite ? `已收藏「${activeOutfitObj.name}」` : `已取消收藏「${activeOutfitObj.name}」`);
+            onRefresh?.();
+          }
+        },
+      }),
+    );
+  }
+  if (activeOutfitObj && !activeOutfitObj.builtIn) {
+    outfitActions.push(
+      el('button', {
+        type: 'button',
+        className: 'jh-btn jh-btn-xs jh-btn-warn',
+        text: `删除「${activeOutfitObj.name}」`,
+        onClick: async () => {
+          const res = await api.characterStudio.deleteOutfit({ cardId, actorKey: active.actorKey, outfitId: activeOutfitObj.id });
+          if (res?.ok) {
+            uiState.promptDirty = false;
+            toast(`已删除自定义穿搭「${activeOutfitObj.name}」`);
+            onRefresh?.();
+          }
+        },
+      }),
+    );
+  }
+  const outfitBox = el('div', { className: 'jh-char-outfit-box' }, [
+    el('div', { className: 'jh-row-between' }, [
+      el('span', {
+        className: 'jh-char-option-lbl',
+        text: `👗 角色衣柜（内置 ${outfitData.builtIn.length} 套 + 自定义 ${outfitData.custom.length}/40 套，换装不动固定 DNA）`,
+      }),
+      outfitActions.length ? el('div', { className: 'jh-row-actions' }, outfitActions) : null,
+    ]),
+    el('div', { className: 'jh-launcher-filters' }, catFilterChips),
+    el('div', { className: 'jh-launcher-filters' }, outfitChips),
+    activeOutfitObj
+      ? el('div', {
+          className: 'jh-muted jh-char-preset-preview',
+          text: `[${activeOutfitObj.category || '自定义'}] ${activeOutfitObj.clothing || activeOutfitObj.tags}${activeOutfitObj.accessories ? ` · 配饰：${activeOutfitObj.accessories}` : ''}${activeOutfitObj.note ? ` · 备注：${activeOutfitObj.note}` : ''}`,
+        })
+      : null,
+  ]);
+  const newOutfitDetails = el('details', { className: 'jh-char-subdetails' });
+  newOutfitDetails.appendChild(el('summary', { text: '＋ 设计新穿搭并存入角色衣柜' }));
+  const ofName = el('input', { className: 'jh-input', type: 'text', placeholder: '穿搭名称（如：冬日披风 / 宫宴红装 / 机能冲锋衣）' });
+  const ofCat = el(
+    'select',
+    { className: 'jh-select', 'aria-label': '衣柜分类' },
+    WARDROBE_CATEGORIES.map((cat) => el('option', { value: cat, text: cat, selected: cat === '自定义' })),
+  );
+  const ofCloth = el('input', {
+    className: 'jh-input',
+    type: 'text',
+    placeholder: '服装描述（默认预填当前档案中的外衣）',
+    value: active.visualFields?.clothing?.['外衣/上装']?.value || '',
+  });
+  const ofAcc = el('input', {
+    className: 'jh-input',
+    type: 'text',
+    placeholder: '配饰描述（可选）',
+    value: active.visualFields?.accessories?.['发饰耳饰']?.value || '',
+  });
+  const ofTags = el('input', { className: 'jh-input', type: 'text', placeholder: '英文标签补充（可选，如：crimson hanfu, fur cloak）' });
+  const ofNote = el('input', { className: 'jh-input', type: 'text', placeholder: '适用场景/穿搭备注（可选，如：雨夜潜行 / 约会）' });
+  newOutfitDetails.appendChild(
+    el('div', { className: 'jh-stack-sm' }, [
+      el('div', { className: 'jh-form-grid' }, [
+        el('label', { className: 'jh-field' }, [el('span', { text: '穿搭名称' }), ofName]),
+        el('label', { className: 'jh-field' }, [el('span', { text: '衣柜分类' }), ofCat]),
+      ]),
+      el('div', { className: 'jh-form-grid' }, [
+        el('label', { className: 'jh-field' }, [el('span', { text: '服装描述' }), ofCloth]),
+        el('label', { className: 'jh-field' }, [el('span', { text: '配饰细节' }), ofAcc]),
+      ]),
+      el('div', { className: 'jh-form-grid' }, [
+        el('label', { className: 'jh-field' }, [el('span', { text: '英文标签' }), ofTags]),
+        el('label', { className: 'jh-field' }, [el('span', { text: '场景备注' }), ofNote]),
+      ]),
+      el('div', { className: 'jh-row-actions' }, [
+        el('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-primary jh-btn-xs',
+          text: '💾 存入衣柜并立即换装',
+          onClick: async () => {
+            const name = ofName.value.trim();
+            if (!name) {
+              toast('请先填写穿搭名称', 'error');
+              return;
+            }
+            const res = await api.characterStudio.saveOutfit({
+              cardId,
+              actorKey: active.actorKey,
+              name: active.name,
+              outfit: {
+                name,
+                category: ofCat.value,
+                clothing: ofCloth.value.trim(),
+                accessories: ofAcc.value.trim(),
+                tags: ofTags.value.trim(),
+                note: ofNote.value.trim(),
+              },
+            });
+            if (res?.ok) {
+              uiState.promptDirty = false;
+              toast(`已存入衣柜并套用穿搭「${name}」`);
+              onRefresh?.();
+            } else {
+              toast(res?.error?.message || '保存穿搭失败', 'error');
+            }
+          },
+        }),
+      ]),
+    ]),
+  );
+  outfitBox.appendChild(newOutfitDetails);
+  genCard.appendChild(outfitBox);
+
+  // 情绪 + 画风 + 补充要求
+  const emoSelect = el(
+    'select',
+    { className: 'jh-select', 'aria-label': '情绪微表情' },
+    PORTRAIT_EMOTIONS.map((e) => el('option', { value: e.id, text: e.label, selected: uiState.emotion === e.id })),
+  );
+  emoSelect.addEventListener('change', () => {
+    uiState.emotion = emoSelect.value;
+    uiState.promptDirty = false;
+    onRefresh?.();
+  });
+
+  const styleSelect = el(
+    'select',
+    { className: 'jh-select', 'aria-label': '画风预设' },
+    styles.map((s) => el('option', { value: s.id, text: s.name, selected: uiState.styleId === s.id })),
+  );
+  styleSelect.addEventListener('change', () => {
+    uiState.styleId = styleSelect.value;
+    uiState.promptDirty = false;
+    onRefresh?.();
+  });
+
+  const extraInput = el('input', {
+    className: 'jh-input',
+    type: 'text',
+    placeholder: '补充服装、动作或场景细节（可选，如：手持折扇、廊下微雨）',
+    value: uiState.extraPrompt,
+  });
+  extraInput.addEventListener('input', () => {
+    uiState.extraPrompt = extraInput.value;
+    uiState.promptDirty = false;
+  });
+
+  // 默认关闭的叠加开关
+  const includeProtagCheck = el('input', { type: 'checkbox', checked: uiState.includeProtagonist });
+  includeProtagCheck.addEventListener('change', () => {
+    uiState.includeProtagonist = includeProtagCheck.checked;
+    uiState.promptDirty = false;
+    onRefresh?.();
+  });
+  const allowNsfwCheck = el('input', { type: 'checkbox', checked: uiState.allowNsfwTheme });
+  allowNsfwCheck.addEventListener('change', () => {
+    uiState.allowNsfwTheme = allowNsfwCheck.checked;
+    if (!uiState.allowNsfwTheme && uiState.theme === 'nsfw') uiState.theme = 'default';
+    uiState.promptDirty = false;
+    onRefresh?.();
+  });
+
+  // 二期：画师串 + 正负向命名预设一键切换
+  const activePresetObj = promptPresets.find((p) => p.id === uiState.promptPresetId) || null;
+  const promptPresetSelect = el(
+    'select',
+    { className: 'jh-select', 'aria-label': '画师串与正负向命名预设' },
+    [
+      el('option', { value: '', text: '（不使用画师串预设）', selected: !uiState.promptPresetId }),
+      ...promptPresets.map((p) =>
+        el('option', {
+          value: p.id,
+          text: `${p.name}${p.builtIn ? ' · 内置' : ' · 自定义'}`,
+          selected: uiState.promptPresetId === p.id,
+        }),
+      ),
+    ],
+  );
+  promptPresetSelect.addEventListener('change', async () => {
+    uiState.promptPresetId = promptPresetSelect.value;
+    uiState.promptDirty = false;
+    if (api.characterStudio.applyPromptPreset) {
+      await api.characterStudio.applyPromptPreset({ id: uiState.promptPresetId });
+    }
+    onRefresh?.();
+  });
+
+  genCard.appendChild(
+    el('div', { className: 'jh-form-grid' }, [
+      el('label', { className: 'jh-field' }, [el('span', { text: '情绪微表情' }), emoSelect]),
+      el('label', { className: 'jh-field' }, [el('span', { text: '画风模板' }), styleSelect]),
+    ]),
+  );
+
+  const presetBar = el('div', { className: 'jh-char-preset-box' }, [
+    el('div', { className: 'jh-row-between' }, [
+      el('label', { className: 'jh-field jh-char-preset-select-wrap' }, [
+        el('span', { text: '画师串 + 正负向命名预设（一键切换）' }),
+        promptPresetSelect,
+      ]),
+      el('div', { className: 'jh-row-actions' }, [
+        activePresetObj
+          ? el('button', {
+              type: 'button',
+              className: 'jh-btn jh-btn-xs',
+              title: '将该预设的画师串与固定正负向直接写入 NAI 生图通道',
+              text: '⚡ 同步到 NAI 渠道',
+              onClick: async () => {
+                const res = await api.characterStudio.applyPromptPreset({ id: activePresetObj.id, channel: 'novel' });
+                if (res?.ok) toast(`已将「${activePresetObj.name}」写入 NovelAI 渠道配置`);
+              },
+            })
+          : null,
+        activePresetObj && !activePresetObj.builtIn
+          ? el('button', {
+              type: 'button',
+              className: 'jh-btn jh-btn-xs jh-btn-warn',
+              text: '删除预设',
+              onClick: async () => {
+                const res = await api.characterStudio.deletePromptPreset({ id: activePresetObj.id });
+                if (res?.ok) {
+                  uiState.promptPresetId = '';
+                  uiState.promptDirty = false;
+                  toast(`已删除自定义预设「${activePresetObj.name}」`);
+                  onRefresh?.();
+                }
+              },
+            })
+          : null,
+      ]),
+    ]),
+    activePresetObj?.artistPrompt
+      ? el('div', { className: 'jh-muted jh-char-preset-preview', text: `画师串：${activePresetObj.artistPrompt}` })
+      : null,
+  ]);
+
+  // 折叠新增自定义画师串预设
+  const newPresetDetails = el('details', { className: 'jh-char-subdetails' });
+  newPresetDetails.appendChild(el('summary', { text: '＋ 新建 / 保存自定义画师串预设' }));
+  const npName = el('input', { className: 'jh-input', type: 'text', placeholder: '预设名称（如：我的古风细闪预设）' });
+  const npArtist = el('input', { className: 'jh-input', type: 'text', placeholder: '画师串（如：artist:xxx, artist:yyy）' });
+  const npPos = el('input', { className: 'jh-input', type: 'text', placeholder: '固定正向质量词（如：masterpiece, best quality）' });
+  const npNeg = el('input', { className: 'jh-input', type: 'text', placeholder: '固定负向词（如：lowres, bad hands, watermark）' });
+  newPresetDetails.appendChild(
+    el('div', { className: 'jh-stack-sm' }, [
+      el('div', { className: 'jh-form-grid' }, [
+        el('label', { className: 'jh-field' }, [el('span', { text: '预设名称' }), npName]),
+        el('label', { className: 'jh-field' }, [el('span', { text: '画师串' }), npArtist]),
+      ]),
+      el('div', { className: 'jh-form-grid' }, [
+        el('label', { className: 'jh-field' }, [el('span', { text: '固定正向词' }), npPos]),
+        el('label', { className: 'jh-field' }, [el('span', { text: '固定负向词' }), npNeg]),
+      ]),
+      el('div', { className: 'jh-row-actions' }, [
+        el('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-primary jh-btn-xs',
+          text: '💾 保存并启用该预设',
+          onClick: async () => {
+            const name = npName.value.trim();
+            if (!name) {
+              toast('请先填写预设名称', 'error');
+              return;
+            }
+            const res = await api.characterStudio.savePromptPreset({
+              name,
+              artistPrompt: npArtist.value.trim(),
+              positivePrompt: npPos.value.trim(),
+              negativePrompt: npNeg.value.trim(),
+            });
+            if (res?.ok && res.data?.preset) {
+              uiState.promptPresetId = res.data.preset.id;
+              await api.characterStudio.applyPromptPreset({ id: res.data.preset.id });
+              uiState.promptDirty = false;
+              toast(`已保存并切换预设「${name}」`);
+              onRefresh?.();
+            } else {
+              toast(res?.error?.message || '保存预设失败', 'error');
+            }
+          },
+        }),
+      ]),
+    ]),
+  );
+  presetBar.appendChild(newPresetDetails);
+  genCard.appendChild(presetBar);
+
+  genCard.appendChild(el('label', { className: 'jh-field' }, [el('span', { text: '本张补充细节' }), extraInput]));
+  genCard.appendChild(
+    el('div', { className: 'jh-row-actions' }, [
+      el('label', { className: 'jh-check-inline' }, [includeProtagCheck, el('span', { text: '包含主角（第二人最少出镜/不露脸，默认关闭）' })]),
+      el('label', { className: 'jh-check-inline' }, [allowNsfwCheck, el('span', { text: '允许亲密/NSFW 主题（默认关闭）' })]),
+    ]),
+  );
+
+  // 可展开查看与微调提示词
+  const promptDetails = el('details', { className: 'jh-char-prompt-details' });
+  promptDetails.appendChild(el('summary', { className: 'jh-muted', text: '展开查看或微调最终生图提示词' }));
+  const posArea = el('textarea', { className: 'jh-textarea', rows: 3, value: uiState.customPrompt });
+  posArea.addEventListener('input', () => {
+    uiState.customPrompt = posArea.value;
+    uiState.promptDirty = true;
+  });
+  const negArea = el('textarea', { className: 'jh-textarea', rows: 2, value: uiState.customNegative });
+  negArea.addEventListener('input', () => {
+    uiState.customNegative = negArea.value;
+    uiState.promptDirty = true;
+  });
+  promptDetails.appendChild(
+    el('div', { className: 'jh-stack-sm' }, [
+      el('label', { className: 'jh-field' }, [el('span', { text: '正向提示词' }), posArea]),
+      el('label', { className: 'jh-field' }, [el('span', { text: '负向提示词' }), negArea]),
+    ]),
+  );
+  genCard.appendChild(promptDetails);
+
+  const genBtn = el('button', {
+    type: 'button',
+    className: 'jh-btn jh-btn-primary',
+    disabled: uiState.busy,
+    text: uiState.busy ? '绘卷生成中…' : `🎨 为「${active.name}」生成这张立绘`,
+    onClick: async () => {
+      if (uiState.busy) return;
+      uiState.busy = true;
+      genBtn.disabled = true;
+      genBtn.textContent = '绘卷生成中…';
+      try {
+        const res = await api.characterStudio.generatePortrait({
+          cardId,
+          actorKey: active.actorKey,
+          name: active.name,
+          preset: uiState.preset,
+          theme: uiState.theme,
+          emotion: uiState.emotion,
+          styleId: uiState.styleId,
+          promptPresetId: uiState.promptPresetId,
+          includeProtagonist: uiState.includeProtagonist,
+          allowNsfwTheme: uiState.allowNsfwTheme,
+          extraPrompt: uiState.extraPrompt,
+          customPrompt: uiState.promptDirty ? uiState.customPrompt : '',
+          customNegative: uiState.promptDirty ? uiState.customNegative : '',
+        });
+        if (res?.ok) {
+          toast(`已为「${active.name}」生成并收录新立绘`);
+          onRefresh?.();
+        } else {
+          toast(res?.error?.message || '生图未成功，请先检查生图渠道或酒馆 /sd 配置', 'error');
+        }
+      } finally {
+        uiState.busy = false;
+        genBtn.disabled = false;
+        genBtn.textContent = `🎨 为「${active.name}」生成这张立绘`;
+      }
+    },
+  });
+  genCard.appendChild(
+    el('div', { className: 'jh-row-actions' }, [
+      genBtn,
+      el('button', {
+        type: 'button',
+        className: 'jh-btn jh-btn-xs',
+        text: '↻ 重算提示词',
+        onClick: () => {
+          uiState.promptDirty = false;
+          onRefresh?.();
+        },
+      }),
+    ]),
+  );
+  if (uiState.activeSubTab === 'generate') wrap.appendChild(genCard);
+
+  // ── 5. 单角色多图库（主立绘 / 随机池 / 同参重绘 / 多选批量 ZIP 导出 / 删除） ──
+  const galleryCard = el('div', { className: 'jh-card' });
+  const validIds = new Set(active.portraits.map((p) => p.id));
+  for (const id of [...uiState.selectedPortraitIds]) {
+    if (!validIds.has(id)) uiState.selectedPortraitIds.delete(id);
+  }
+  const selCount = uiState.selectedPortraitIds.size;
+
+  galleryCard.appendChild(
+    el('div', { className: 'jh-row-between' }, [
+      el('div', { className: 'jh-card-title', text: `${active.name} · 专属多形态图库（${active.portraits.length} 张）` }),
+      active.portraits.length > 0
+        ? el('div', { className: 'jh-row-actions' }, [
+            el('button', {
+              type: 'button',
+              className: 'jh-btn jh-btn-xs',
+              text: selCount === active.portraits.length ? '取消全选' : '全选',
+              onClick: () => {
+                if (uiState.selectedPortraitIds.size === active.portraits.length) {
+                  uiState.selectedPortraitIds.clear();
+                } else {
+                  for (const p of active.portraits) uiState.selectedPortraitIds.add(p.id);
+                }
+                onRefresh?.();
+              },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'jh-btn jh-btn-xs jh-btn-primary',
+              disabled: uiState.zipBusy,
+              text: uiState.zipBusy
+                ? '正在打包…'
+                : selCount > 0
+                  ? `📦 批量导出 ZIP（已选 ${selCount} 张）`
+                  : `📦 全部导出 ZIP（${active.portraits.length} 张）`,
+              onClick: async () => {
+                if (uiState.zipBusy) return;
+                uiState.zipBusy = true;
+                onRefresh?.();
+                try {
+                  const ids = selCount > 0 ? [...uiState.selectedPortraitIds] : null;
+                  const res = await api.characterStudio.exportPortraitsZip({
+                    cardId,
+                    actorKey: active.actorKey,
+                    portraitIds: ids,
+                  });
+                  if (!res?.ok || !res.data?.zipBytes) {
+                    toast(res?.error?.message || '批量打包失败', 'error');
+                    return;
+                  }
+                  const blob = new Blob([res.data.zipBytes], { type: 'application/zip' });
+                  const url = URL.createObjectURL(blob);
+                  const a = el('a', { href: url, download: res.data.fileName || 'portraits.zip' });
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  setTimeout(() => URL.revokeObjectURL(url), 4000);
+                  const failTip = res.data.failedCount > 0 ? `（另有 ${res.data.failedCount} 张读取失败，已记入 manifest.json）` : '';
+                  toast(`已打包导出 ${res.data.exportedCount} 张立绘${failTip}`);
+                } finally {
+                  uiState.zipBusy = false;
+                  onRefresh?.();
+                }
+              },
+            }),
+          ])
+        : null,
+    ]),
+  );
+  if (active.portraits.length === 0) {
+    galleryCard.appendChild(el('div', { className: 'jh-muted', text: '还没有立绘。选好上方构图与主题，点「生成这张立绘」即可自动收录到这里。' }));
+  } else {
+    const grid = el(
+      'div',
+      { className: 'jh-char-portrait-grid' },
+      active.portraits.map((p, idx) => {
+        const isCurrent = active.currentPortraitId === p.id;
+        const inPool = active.randomPoolIds.includes(p.id);
+        const isSelected = uiState.selectedPortraitIds.has(p.id);
+        const pLabel = PORTRAIT_PRESETS.find((x) => x.id === p.preset)?.label || p.preset;
+        const tLabel = PORTRAIT_THEMES.find((x) => x.id === p.theme)?.label || p.theme;
+        const eLabel = PORTRAIT_EMOTIONS.find((x) => x.id === p.emotion)?.label || '';
+        const selBox = el('input', {
+          type: 'checkbox',
+          checked: isSelected,
+          'aria-label': `选中 ${pLabel} 用于批量导出`,
+        });
+        selBox.addEventListener('change', () => {
+          if (selBox.checked) uiState.selectedPortraitIds.add(p.id);
+          else uiState.selectedPortraitIds.delete(p.id);
+          onRefresh?.();
+        });
+        const img = enhanceImageEl(
+          el('img', {
+            src: p.imageUrl,
+            alt: `${active.name} ${pLabel}`,
+            className: 'jh-gallery-thumb',
+            onClick: () => {
+              openImageLightbox({
+                items: active.portraits.map((x, i) => ({
+                  floorId: i + 1,
+                  imageUrl: x.imageUrl,
+                  caption: `${active.name} · ${PORTRAIT_PRESETS.find((m) => m.id === x.preset)?.label || x.preset}`,
+                })),
+                startIndex: idx,
+                onToast: toast,
+              });
+            },
+          }),
+          { fallbackText: `${pLabel}加载失败` },
+        );
+        return el('div', { className: `jh-mini-card${isCurrent ? ' is-current-portrait' : ''}${isSelected ? ' is-selected-portrait' : ''}` }, [
+          el('div', { className: 'jh-row-between jh-char-card-top' }, [
+            el('label', { className: 'jh-check-inline' }, [selBox, el('span', { text: '勾选导出' })]),
+            el('span', { className: 'jh-muted', text: `#${idx + 1}` }),
+          ]),
+          img,
+          el('div', { className: 'jh-mini-title', text: `${pLabel} · ${tLabel}${eLabel && eLabel !== '自动' ? ` · ${eLabel}` : ''}` }),
+          el('div', { className: 'jh-char-badges' }, [
+            isCurrent ? el('span', { className: 'jh-status-pill is-ok', text: '当前主立绘' }) : null,
+            inPool ? el('span', { className: 'jh-status-pill is-ok', text: '随机池中' }) : null,
+            activeOutfitObj && activeOutfitObj.previewImageId === p.id
+              ? el('span', { className: 'jh-status-pill is-ok', text: `衣柜定妆 · ${activeOutfitObj.name}` })
+              : null,
+            p.includeProtagonist ? el('span', { className: 'jh-status-pill', text: '含主角' }) : null,
+          ]),
+          el('div', { className: 'jh-row-actions' }, [
+            el('button', {
+              type: 'button',
+              className: 'jh-btn jh-btn-xs',
+              disabled: isCurrent,
+              text: isCurrent ? '★ 主立绘' : '设为主立绘',
+              onClick: async () => {
+                await api.characterStudio.setCurrentPortrait({ cardId, actorKey: active.actorKey, portraitId: p.id });
+                toast('已切换当前主立绘');
+                onRefresh?.();
+              },
+            }),
+            activeOutfitObj && !activeOutfitObj.builtIn && api.characterStudio.bindOutfitPreview
+              ? el('button', {
+                  type: 'button',
+                  className: 'jh-btn jh-btn-xs',
+                  disabled: activeOutfitObj.previewImageId === p.id,
+                  text: activeOutfitObj.previewImageId === p.id ? '👗 已绑定定妆' : '👗 设为穿搭定妆',
+                  onClick: async () => {
+                    const res = await api.characterStudio.bindOutfitPreview({
+                      cardId,
+                      actorKey: active.actorKey,
+                      outfitId: activeOutfitObj.id,
+                      imageId: p.id,
+                    });
+                    if (res?.ok) {
+                      toast(`已将此立绘设为「${activeOutfitObj.name}」的衣柜定妆照`);
+                      onRefresh?.();
+                    }
+                  },
+                })
+              : null,
+            el('button', {
+              type: 'button',
+              className: 'jh-btn jh-btn-xs',
+              text: inPool ? '移出随机池' : '🎲 加入随机池',
+              onClick: async () => {
+                await api.characterStudio.toggleRandomPool({ cardId, actorKey: active.actorKey, portraitId: p.id });
+                toast(inPool ? '已移出随机立绘池' : '已加入随机立绘池');
+                onRefresh?.();
+              },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'jh-btn jh-btn-xs',
+              text: '↻ 同参微调',
+              onClick: () => {
+                uiState.preset = p.preset;
+                uiState.theme = p.nsfw && !uiState.allowNsfwTheme ? 'default' : p.theme;
+                uiState.emotion = p.emotion || 'auto';
+                uiState.includeProtagonist = Boolean(p.includeProtagonist);
+                if (p.gen?.prompt) {
+                  uiState.customPrompt = p.gen.prompt;
+                  uiState.customNegative = p.gen.negativePrompt || uiState.customNegative;
+                  uiState.promptDirty = true;
+                }
+                uiState.activeSubTab = 'generate';
+                toast('已回填参数并切回「生成立绘」页');
+                onRefresh?.();
+              },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'jh-btn jh-btn-xs jh-btn-warn',
+              text: '删除',
+              onClick: async () => {
+                await api.characterStudio.deletePortrait({ cardId, actorKey: active.actorKey, portraitId: p.id });
+                uiState.selectedPortraitIds.delete(p.id);
+                toast('已删除该张立绘');
+                onRefresh?.();
+              },
+            }),
+          ]),
+        ]);
+      }),
+    );
+    galleryCard.appendChild(grid);
+  }
+  if (uiState.activeSubTab === 'gallery') wrap.appendChild(galleryCard);
+
+  // ── 6. 轻量 6 组人物视觉档案（归入「档案与 DNA」页默认展开） ──
+  const vfDetails = el('details', { className: 'jh-card jh-char-details', open: true });
+  const filledCount = Object.values(active.visualFields || {}).reduce((acc, g) => acc + Object.keys(g || {}).length, 0);
+  vfDetails.appendChild(
+    el('summary', { className: 'jh-card-title', text: `人物视觉档案（6 组细项 · 已记 ${filledCount} 项，固定特征与当前穿搭分离）` }),
+  );
+
+  const diffBar = el('div', { className: 'jh-char-diff-bar' }, [
+    el('div', { className: 'jh-row-actions' }, [
+      el('button', {
+        type: 'button',
+        className: 'jh-btn jh-btn-xs',
+        disabled: uiState.diffBusy,
+        text: uiState.diffBusy ? '正在扫描近几楼正文…' : '🔎 从近几楼提炼外貌/穿搭变化',
+        onClick: async () => {
+          if (uiState.diffBusy) return;
+          uiState.diffBusy = true;
+          onRefresh?.();
+          try {
+            const res = await api.characterStudio.extractVisualDiff({
+              cardId,
+              actorKey: active.actorKey,
+              name: active.name,
+              maxFloors: 6,
+            });
+            if (res?.ok && res.data) {
+              uiState.diffMode = res.data.mode || '';
+              uiState.diffReason = res.data.reason || '';
+              uiState.diffCandidates = res.data.candidates || [];
+              uiState.diffChecked = new Set(uiState.diffCandidates.map((c) => c.id));
+              if (uiState.diffCandidates.length === 0) {
+                toast('近几楼正文中未发现新的外貌或穿搭变化');
+              } else {
+                const modeLabel = uiState.diffMode === 'scribe' ? '文房副手提炼' : '本地关键词初筛兜底';
+                toast(`${modeLabel}发现 ${uiState.diffCandidates.length} 项变化，请核对原文引文后勾选写入`);
+              }
+            } else {
+              toast(res?.error?.message || '提炼失败', 'error');
+            }
+          } finally {
+            uiState.diffBusy = false;
+            onRefresh?.();
+          }
+        },
+      }),
+      el('span', {
+        className: 'jh-muted',
+        text: '优先调用文房副手，未配置时自动改用本地关键词兜底，写入前需人工核对原文引文。',
+      }),
+    ]),
+  ]);
+  vfDetails.appendChild(diffBar);
+
+  // 原文逐字引文对比卡片
+  if (uiState.diffCandidates.length > 0) {
+    const diffCard = el('div', { className: 'jh-char-diff-card' });
+    const badgeText = uiState.diffMode === 'scribe' ? '文房副手提炼' : '本地关键词兜底（未配置副手）';
+    diffCard.appendChild(
+      el('div', { className: 'jh-row-between' }, [
+        el('strong', { text: `待核对变化（共 ${uiState.diffCandidates.length} 项）` }),
+        el('span', { className: `jh-status-pill${uiState.diffMode === 'scribe' ? ' is-ok' : ''}`, text: badgeText }),
+      ]),
+    );
+    for (const c of uiState.diffCandidates) {
+      const chk = el('input', { type: 'checkbox', checked: uiState.diffChecked.has(c.id) });
+      chk.addEventListener('change', () => {
+        if (chk.checked) uiState.diffChecked.add(c.id);
+        else uiState.diffChecked.delete(c.id);
+        onRefresh?.();
+      });
+      diffCard.appendChild(
+        el('div', { className: 'jh-char-diff-row' }, [
+          el('label', { className: 'jh-check-inline' }, [
+            chk,
+            el('strong', { text: `${c.groupLabel} · ${c.field}` }),
+            el('span', { className: 'jh-status-pill', text: c.scope === 'fixed' ? '固定' : '当前' }),
+          ]),
+          el('div', { className: 'jh-char-diff-vals' }, [
+            el('span', { className: 'jh-char-diff-old', text: c.oldValue ? `旧：${c.oldValue}` : '旧：（空）' }),
+            el('span', { className: 'jh-muted', text: ' → ' }),
+            el('span', { className: 'jh-char-diff-new', text: `新：${c.newValue}` }),
+          ]),
+          el('div', {
+            className: 'jh-char-diff-quote',
+            text: `原文引文${c.floor >= 0 ? `（第 ${c.floor} 楼）` : ''}：「${c.evidence}」${c.evidenceVerified ? ' ✓已核对原文' : ''}`,
+          }),
+        ]),
+      );
+    }
+    const checkedItems = uiState.diffCandidates.filter((c) => uiState.diffChecked.has(c.id));
+    diffCard.appendChild(
+      el('div', { className: 'jh-row-actions' }, [
+        el('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-primary jh-btn-xs',
+          disabled: checkedItems.length === 0,
+          text: `✅ 写入已勾选的 ${checkedItems.length} 项`,
+          onClick: async () => {
+            const res = await api.characterStudio.applyVisualDiff({
+              cardId,
+              actorKey: active.actorKey,
+              changes: checkedItems,
+            });
+            if (res?.ok) {
+              uiState.diffCandidates = [];
+              uiState.diffChecked.clear();
+              uiState.promptDirty = false;
+              toast(`已写入 ${res.data?.appliedCount || checkedItems.length} 项外貌/穿搭变化`);
+              onRefresh?.();
+            }
+          },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-xs',
+          text: '放弃本次提炼',
+          onClick: () => {
+            uiState.diffCandidates = [];
+            uiState.diffChecked.clear();
+            onRefresh?.();
+          },
+        }),
+      ]),
+    );
+    vfDetails.appendChild(diffCard);
+  }
+  const vfInputs = new Map();
+  const vfBody = el('div', { className: 'jh-stack-sm' });
+  for (const [groupKey, groupMeta] of Object.entries(CHARACTER_VISUAL_GROUPS)) {
+    const gBox = el('details', { className: 'jh-char-subdetails' });
+    const gFilled = Object.keys(active.visualFields?.[groupKey] || {}).length;
+    gBox.appendChild(el('summary', { text: `${groupMeta.label}（${gFilled} / ${groupMeta.fields.length}）` }));
+    const gGrid = el('div', { className: 'jh-form-grid' });
+    for (const f of groupMeta.fields) {
+      const curVal = active.visualFields?.[groupKey]?.[f.key]?.value || '';
+      const inp = el('input', {
+        className: 'jh-input',
+        type: 'text',
+        placeholder: f.scope === 'fixed' ? '固定特征（长期不变）' : '当前状态（可随时换装更新）',
+        value: curVal,
+      });
+      vfInputs.set(`${groupKey}::${f.key}`, inp);
+      gGrid.appendChild(
+        el('label', { className: 'jh-field' }, [
+          el('span', { text: `${f.key} · ${f.scope === 'fixed' ? '固定' : '当前'}` }),
+          inp,
+        ]),
+      );
+    }
+    gBox.appendChild(gGrid);
+    vfBody.appendChild(gBox);
+  }
+  vfBody.appendChild(
+    el('div', { className: 'jh-row-actions' }, [
+      el('button', {
+        type: 'button',
+        className: 'jh-btn jh-btn-primary jh-btn-xs',
+        text: '💾 保存视觉档案',
+        onClick: async () => {
+          const nextVf = {};
+          for (const [k, inp] of vfInputs.entries()) {
+            const [gKey, fKey] = k.split('::');
+            const v = inp.value.trim();
+            if (!v) continue;
+            nextVf[gKey] = nextVf[gKey] || {};
+            nextVf[gKey][fKey] = { value: v, source: 'manual', evidence: '', floor: sess?.currentFloor ?? -1 };
+          }
+          const res = await api.characterStudio.saveProfile({
+            cardId,
+            actorKey: active.actorKey,
+            patch: { visualFields: nextVf },
+          });
+          if (res?.ok) {
+            uiState.promptDirty = false;
+            toast(`已保存「${active.name}」的视觉档案`);
+            onRefresh?.();
+          }
+        },
+      }),
+    ]),
+  );
+  vfDetails.appendChild(vfBody);
+  if (uiState.activeSubTab === 'profile') wrap.appendChild(vfDetails);
+
+  container.appendChild(wrap);
+}

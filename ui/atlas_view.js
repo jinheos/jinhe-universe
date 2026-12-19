@@ -1,0 +1,902 @@
+import { nodesForMap, mapLayers, mapInfo, mapLinks, mapEditions, editionKey, modernMap, drawTerrain, earthView } from '../core/geography.js';
+/**
+ * 《金河万世舆图》活体分时代 SVG 交互画布（零 innerHTML 纯 DOM / SVG 构造）
+ *
+ * 按时代显示地域、行政区、街巷或废土点位。地图年代仅影响浏览。
+ * 叠层能力：
+ *   - 探索迷雾（玩家默认） ⇄ 创作者全览（独立开关）
+ *   - 朱砂留痕层（跨世石碑 + 本局太史令卷宗 + 时间胶囊）
+ *   - 远洋航季最短路线高亮（含日出岬 ↔ 归帆礁图边回环）
+ *   - 跨层下钻与全图搜索（受迷雾与乱红防剧透总闸双重约束）
+ */
+
+import {
+  ATLAS_LAYERS,
+  buildAtlasOverlayState,
+  computeFullVoyageRoute,
+  getDefaultLayerForCard,
+  getWorldVolumeForCard,
+  loadAtlasData,
+  resolveNodeDisplayName,
+  resolveZoneDisplayName,
+  searchAtlasNodes,
+} from '../core/atlas_engine.js';
+import { exploredScopeKey } from '../core/store.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function h(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'className') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k.startsWith('on') && typeof v === 'function') {
+      node.addEventListener(k.slice(2).toLowerCase(), v);
+    } else if (v !== null && v !== undefined && v !== false) {
+      node.setAttribute(k, v === true ? '' : String(v));
+    }
+  }
+  const list = Array.isArray(children) ? children : [children];
+  for (const c of list) {
+    if (c === null || c === undefined || c === false) continue;
+    node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  }
+  return node;
+}
+
+function s(tag, attrs = {}, children = []) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'text') node.textContent = v;
+    else if (k.startsWith('on') && typeof v === 'function') {
+      node.addEventListener(k.slice(2).toLowerCase(), v);
+    } else if (v !== null && v !== undefined && v !== false) {
+      node.setAttribute(k, String(v));
+    }
+  }
+  const list = Array.isArray(children) ? children : [children];
+  for (const c of list) {
+    if (c === null || c === undefined || c === false) continue;
+    node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  }
+  return node;
+}
+
+function pointsToPath(pts, closed = false) {
+  if (!pts || !pts.length) return '';
+  const body = pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p[0]},${p[1]}`).join(' ');
+  return closed ? `${body} Z` : body;
+}
+
+export function createAtlasView({ api, getSession, toast }) {
+  let renderSeq = 0;
+  let state = {
+    initializedForSession: null,
+    layerId: 'planet',
+    volumeIndex: 1,
+    volume: 1,
+    edition: 'auto',
+    selectedNodeId: 'jinhe',
+    destPortId: 'mirror',
+    season: '全部',
+    zoneFilter: '',
+    searchQuery: '',
+    creatorFullView: false,
+    showStamps: true,
+    showActors: true,
+    showAllLabels: false,
+    universeOverlayId: '',
+    zoom: 1,
+  };
+
+  function matchActorsToNodes(nodes, actors, atlas, layerId, volumeIndex, sess) {
+    const byNode = new Map();
+    const matchedList = [];
+    if (!Array.isArray(nodes) || !nodes.length || !Array.isArray(actors) || !actors.length) {
+      return { byNode, matchedList };
+    }
+    const visOpts = {
+      cardId: sess?.cardId,
+      campusStage: sess?.campusStage ?? 0,
+      luanhongUnlocked: Boolean(sess?.luanhongUnlocked),
+    };
+    const nodeIndex = nodes.map((node) => {
+      const displayName = resolveNodeDisplayName(atlas, layerId, node, volumeIndex, visOpts);
+      const zoneName = node.zone ? resolveZoneDisplayName(atlas, node.zone, volumeIndex) : '';
+      const aliases = Array.isArray(node.aliases) ? node.aliases.filter(Boolean) : [];
+      return { node, displayName, zoneName, aliases };
+    });
+
+    for (const actor of actors) {
+      if (!actor?.name) continue;
+      const rawLoc = String(actor.profile?.location || (actor.present ? sess?.placeName : '') || '').trim();
+      if (!rawLoc) continue;
+      let best = null;
+      let bestScore = 0;
+      for (const item of nodeIndex) {
+        let score = 0;
+        if (item.displayName && rawLoc === item.displayName) score = 100;
+        else if (item.node.name && rawLoc === item.node.name) score = 96;
+        else if (item.displayName && item.displayName.length >= 2 && (rawLoc.includes(item.displayName) || item.displayName.includes(rawLoc))) score = 82;
+        else if (item.node.name && item.node.name.length >= 2 && (rawLoc.includes(item.node.name) || item.node.name.includes(rawLoc))) score = 78;
+        else if (item.aliases.some((al) => al.length >= 2 && (rawLoc.includes(al) || al.includes(rawLoc)))) score = 70;
+        else if (item.zoneName && item.zoneName.length >= 2 && rawLoc.includes(item.zoneName)) score = item.node.pin ? 48 : 36;
+        if (score > bestScore) {
+          bestScore = score;
+          best = item;
+        }
+      }
+      if (best && bestScore >= 36) {
+        const list = byNode.get(best.node.id) || [];
+        list.push({ ...actor, resolvedLocation: rawLoc });
+        byNode.set(best.node.id, list);
+        matchedList.push({ actor, node: best.node, displayName: best.displayName, location: rawLoc });
+      }
+    }
+    return { byNode, matchedList };
+  }
+
+  function ensureCardDefaults(sess) {
+    const cid = sess.cardId || 'jinhe.modern.county';
+    const sessionScope = `${cid}::${sess.chatKey || 'standalone'}::${sess.branchKey || 'b.main'}`;
+    if (state.initializedForSession === sessionScope) return;
+    state.initializedForSession = sessionScope;
+    state.volumeIndex = state.volume = getWorldVolumeForCard(cid);
+    state.edition = 'auto';
+    state.searchQuery = '';
+    state.creatorFullView = false;
+    state.showAllLabels = false;
+    state.universeOverlayId = '';
+    state.zoom = 1;
+    state.layerId = getDefaultLayerForCard(cid);
+    state.zoneFilter = '';
+    if (state.layerId === 'planet') state.selectedNodeId = 'jinhe';
+    else if (state.layerId === 'world') state.selectedNodeId = 'rusttown';
+    else if (state.layerId === 'surface') state.selectedNodeId = 'town_hall';
+    else if (state.layerId === 'underground') state.selectedNodeId = 'u1';
+    else state.selectedNodeId = cid === 'jinhe.ancient.family' ? 'xihe_dyke' : cid === 'jinhe.modern.campus' ? 'university_town_gate' : 'night_market';
+  }
+
+  function buildSvgCanvas(atlas, overlay, sess, onSelectNode, actorsByNode = new Map()) {
+    const { layerId, volumeIndex, selectedNodeId, destPortId, season, zoneFilter, showStamps, showActors } = state;
+    const isOverview = layerId === 'overview';
+    const isPlanet = layerId === 'planet' || isOverview;
+    const vbW = isPlanet ? 1200 : 640;
+    const vbH = isPlanet ? 660 : 320;
+    const svg = s('svg', {
+      viewBox: `0 0 ${vbW} ${vbH}`,
+      class: 'jh-atlas-svg',
+      'data-layer':layerId,
+      'data-scale':state.zoom,
+      role: 'img',
+      'aria-label': `金河万世舆图 · ${layerId==='world' && volumeIndex===0?'废土势力图':ATLAS_LAYERS.find((l) => l.id === layerId)?.label || layerId}`,
+    });
+
+    drawTerrain(atlas, layerId, volumeIndex, (tag, attrs) => svg.appendChild(s(tag,attrs)), { drawNodes: false });
+    const realMap = earthView(layerId,volumeIndex);
+    if (layerId === 'planet') {
+      const visPlanetForRoutes = overlay.visibleByLayer.planet;
+      const routePlan =
+        visPlanetForRoutes.has(selectedNodeId) && visPlanetForRoutes.has(destPortId)
+          ? computeFullVoyageRoute(atlas, selectedNodeId, destPortId, season)
+          : null;
+      const portMap = new Map((atlas.planet || []).map((p) => [p.id, p]));
+      const chainPairs = new Set();
+      if (routePlan?.chain) {
+        for (let i = 0; i < routePlan.chain.length - 1; i += 1) {
+          chainPairs.add(`${routePlan.chain[i]}::${routePlan.chain[i + 1]}`);
+          chainPairs.add(`${routePlan.chain[i + 1]}::${routePlan.chain[i]}`);
+        }
+      }
+
+      for (const r of atlas.routes || []) {
+        const pa = portMap.get(r.a);
+        const pb = portMap.get(r.b);
+        if (!pa || !pb) continue;
+        const seasonOk = season === '全部' || r.season === '四季' || r.season.includes(season);
+        if(!visPlanetForRoutes.has(r.a) || !visPlanetForRoutes.has(r.b)) continue;
+        const onPath = chainPairs.has(`${r.a}::${r.b}`);
+        const segs = Array.isArray(r.segments) && r.segments.length
+          ? r.segments
+          : r.wrap
+            ? [[[pa.x, pa.y], [0, 360]], [[1200, 360], [pb.x, pb.y]]]
+            : [[[pa.x, pa.y], ...(r.via || []), [pb.x, pb.y]]];
+        for (const seg of segs) {
+          svg.appendChild(
+            s('path', {
+              d: pointsToPath(seg, false),
+              fill: 'none',
+              stroke: onPath ? '#ffdf76' : r.tag === '陆驿' ? '#9e472a' : '#e6d8ad',
+              'stroke-width': onPath ? '4' : '1.7',
+              'stroke-dasharray': onPath ? '' : '6 5',
+              opacity: onPath ? '1' : seasonOk ? '0.68' : '0.16',
+              'stroke-linejoin': 'round',
+            }),
+          );
+        }
+      }
+    }
+
+    const nodes = [
+      ...nodesForMap(atlas, layerId, volumeIndex),
+      ...((overlay.packNodesByLayer && overlay.packNodesByLayer[layerId]) || []),
+    ];
+    const visSet = overlay.visibleByLayer[layerId];
+    const stampMap = overlay.stampsByLayer[layerId];
+
+    for (const node of nodes) {
+      if (layerId === 'county' && zoneFilter && node.zone !== zoneFilter) continue;
+      const isVisible = visSet.has(node.id);
+      const isSelected = node.id === selectedNodeId;
+      const stamps = showStamps ? stampMap.get(node.id) || [] : [];
+      const hasStamp = stamps.length > 0;
+      const nodeActors = showActors && isVisible ? actorsByNode.get(node.id) || [] : [];
+      const hasActor = nodeActors.length > 0;
+
+      const cx = layerId === 'county' ? node.x * 6.4 : node.x;
+      const cy = layerId === 'county' ? node.y * 3.2 : node.y;
+
+      const g = s('g', {
+        class: `jh-atlas-node${isSelected ? ' is-selected' : ''}${!isVisible ? ' is-fog' : ''}${hasActor ? ' has-actor' : ''}`,
+        transform: `translate(${cx.toFixed(1)} ${cy.toFixed(1)})`,
+        style: 'cursor:pointer',
+        'data-selected': String(isSelected),
+        'data-stamped': String(hasStamp),
+        'data-has-actor': String(hasActor),
+        onClick: () => onSelectNode(node.id),
+      });
+
+      if (realMap && isVisible && Number.isFinite(node.lx) && Number.isFinite(node.ly)) {
+        if (layerId === 'planet') {
+          g.appendChild(s('line', { x1: 0, y1: 0, x2: node.lx - cx, y2: node.ly - cy, stroke: '#8d9c82', 'stroke-width': 1 }));
+        } else {
+          g.appendChild(s('line', { x1: 0, y1: 0, x2: node.lx - cx, y2: node.ly - cy, stroke: '#fff9dd', 'stroke-width': layerId === 'world' ? 1.5 : 2, opacity: '0.72' }));
+          g.appendChild(s('line', { x1: 0, y1: 0, x2: node.lx - cx, y2: node.ly - cy, stroke: '#354f4f', 'stroke-width': layerId === 'world' ? 0.6 : 1 }));
+        }
+      }
+      // 朱砂留痕光环
+      if (hasStamp && isVisible) {
+        g.appendChild(
+          s('circle', {
+            r: isPlanet ? '15' : '10',
+            fill: 'rgba(168,36,28,0.18)',
+            stroke: '#b3261e',
+            'stroke-width': isPlanet ? '2.2' : '1.6',
+          }),
+        );
+      }
+      // 实时人物行踪光环
+      if (hasActor) {
+        g.appendChild(
+          s('circle', {
+            r: isPlanet ? '12' : '8.5',
+            fill: 'rgba(217,119,6,0.22)',
+            stroke: '#d97706',
+            'stroke-width': isPlanet ? '2.2' : '1.7',
+            'stroke-dasharray': '3 2',
+          }),
+        );
+      }
+
+      // 节点本体
+      const r = isPlanet ? (node.id === 'jinhe' ? 6 : 4) : realMap ? 2.9 : layerId === 'county' ? (node.pin || isSelected || hasStamp || hasActor ? 4.8 : 3.2) : 6.5;
+      g.appendChild(
+        s('circle', {
+          r,
+          fill: !isVisible
+            ? '#6c7c7b'
+            : isSelected
+              ? '#b3261e'
+              : hasActor
+                ? '#d97706'
+                : hasStamp
+                  ? '#c83e2b'
+                  : isPlanet
+                    ? '#17384d'
+                    : '#245246',
+          stroke: !isVisible ? '#9db0ae' : '#fff6de',
+          'stroke-width': isSelected ? '2.5' : '1.4',
+          opacity: isVisible ? '1' : '0.42',
+        }),
+      );
+
+      // 文本标签（探索迷雾下隐藏未发现点名；开启「全部地名」时展示所有可见点名，否则县城全览仅展示选中/有人物/有留痕/关键点防拥挤）
+      const showLabel =
+        isVisible &&
+        (state.showAllLabels ||
+          isSelected ||
+          hasActor ||
+          hasStamp ||
+          layerId !== 'county' ||
+          Boolean(zoneFilter) ||
+          (Boolean(node.pin) && !state.creatorFullView));
+      if (showLabel) {
+        const displayName = resolveNodeDisplayName(atlas, layerId, node, volumeIndex, {
+          cardId: sess.cardId,
+          campusStage: sess.campusStage ?? 0,
+          luanhongUnlocked: Boolean(sess.luanhongUnlocked),
+        });
+        const actorTag = hasActor
+          ? `·${nodeActors[0].name}${nodeActors.length > 1 ? `等${nodeActors.length}人` : ''}`
+          : '';
+        g.appendChild(
+          s('text', {
+            x: realMap ? node.lx - cx : 0,
+            y: realMap ? node.ly - cy + (isPlanet ? 5 : 3) : -9,
+            'text-anchor': 'middle',
+            'font-size': isPlanet ? '16' : layerId === 'county' ? (state.showAllLabels ? '8.5' : '10') : '12',
+            'font-weight': isSelected || hasActor || hasStamp ? '700' : '500',
+            fill: hasActor ? '#92400e' : volumeIndex === 0 || isPlanet ? '#fff6dd' : '#1b362f',
+            stroke: volumeIndex === 0 || isPlanet ? '#132634' : '#fff8e7',
+            'stroke-width': isPlanet ? '3.5' : '2.6',
+            'paint-order': 'stroke',
+            text: `${displayName}${hasStamp ? '〔印〕' : ''}${actorTag}`,
+          }),
+        );
+      }
+      svg.appendChild(g);
+    }
+
+    if (layerId === 'county') {
+      // 点位密集时按 选中 > 实时人物 > 朱砂留痕 > 普通 严格排序，避免关键标签被误删。
+      const used = [];
+      const rank = (el) =>
+        el.dataset.selected === 'true'
+          ? 3
+          : el.dataset.hasActor === 'true'
+            ? 2
+            : el.dataset.stamped === 'true'
+              ? 1
+              : 0;
+      for (const g of [...svg.querySelectorAll('g[data-selected]')].sort((a, b) => rank(b) - rank(a))) {
+        const label = g.querySelector('text');
+        if (!label) continue;
+        const [x,y] = g.getAttribute('transform').match(/[\d.]+/g).map(Number);
+        const half = label.textContent.length * (state.showAllLabels ? 4.3 : 5.1);
+        const left = Math.max(half+3,Math.min(637-half,x));
+        label.setAttribute('x',left-x);
+        if (!state.showAllLabels) {
+          if (used.some(p=>Math.abs(y-p.y)<14 && Math.abs(left-p.x)<half+p.half+4)) label.remove();
+          else used.push({x:left,y,half});
+        }
+      }
+    }
+    return svg;
+  }
+
+  async function renderInto(container) {
+    const mySeq = ++renderSeq;
+    const sess = getSession();
+    ensureCardDefaults(sess);
+
+    let atlas;
+    try {
+      atlas = await loadAtlasData();
+    } catch (err) {
+      if (mySeq !== renderSeq) return;
+      container.textContent = '';
+      container.appendChild(
+        h('div', { className: 'jh-card' }, [
+          h('div', { className: 'jh-card-title', text: '《金河万世舆图》加载失败' }),
+          h('div', { className: 'jh-muted', text: `请确认插件目录中存在 data/atlas_v1.json（${err.message}）。` }),
+        ]),
+      );
+      return;
+    }
+
+    const [landmarksRes, vaultRes, settings, universesRes, packContentRes, wanxiangRes] = await Promise.all([
+      api.landmarks.resolve({ cardId: sess.cardId, chatKey: sess.chatKey, branchKey: sess.branchKey }),
+      api.memoryVault?.get
+        ? api.memoryVault.get({
+            cardId: sess.cardId,
+            chatKey: sess.chatKey || 'standalone',
+            branchKey: sess.branchKey || 'b.main',
+            liveMessages: sess.messages || null,
+          })
+        : Promise.resolve(null),
+      api.store.getSettings(),
+      api.multiverse?.listUniverses ? api.multiverse.listUniverses({ includeArchived: false }) : Promise.resolve({ ok: true, data: [] }),
+      api.packs?.getActiveContent ? api.packs.getActiveContent({ cardId: sess.cardId }) : Promise.resolve({ ok: true, data: { places: [] } }),
+      api.wanxiang?.buildSnapshot ? Promise.resolve(api.wanxiang.buildSnapshot()).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (mySeq !== renderSeq) return;
+    container.textContent = '';
+    const liveActors = wanxiangRes?.ok && Array.isArray(wanxiangRes.data?.actors) ? wanxiangRes.data.actors : [];
+
+    // 将结构化记忆表 v2 中的地点事件与世界格局变化转为舆图朱砂留痕
+    const vf = vaultRes?.data?.filtered || { events: [], world: [] };
+    const vaultChronicles = [
+      ...(vf.events || [])
+        .filter((ev) => ev.place || ev.title)
+        .map((ev) => ({
+          id: ev.id,
+          truthText: `${ev.title}：${ev.detail}`,
+          anchors: [ev.place, ...(ev.actors || [])].filter(Boolean),
+          placeId: ev.place || '',
+          voided: false,
+        })),
+      ...(vf.world || []).map((w) => ({
+        id: w.id,
+        truthText: `${w.topic}：${w.state}`,
+        anchors: [w.topic].filter(Boolean),
+        placeId: w.topic || '',
+        voided: false,
+      })),
+    ];
+
+    const activeUniverses = universesRes?.ok && Array.isArray(universesRes.data) ? universesRes.data : [];
+    if (state.universeOverlayId && !activeUniverses.some((u) => u.id === state.universeOverlayId)) {
+      state.universeOverlayId = '';
+    }
+
+    const exploreKey = exploredScopeKey(sess.cardId || 'none', sess.chatKey || 'standalone', sess.branchKey || 'b.main');
+    const ownExploredIds = settings.exploredNodesByChat?.[exploreKey] || [];
+    const selectedUniverse = state.universeOverlayId
+      ? activeUniverses.find((u) => u.id === state.universeOverlayId) || null
+      : null;
+    // 跨卡宇宙联查仅做只读探索点位并集叠加，绝不改写当前分支的独立探索记录，且仍受乱红 0 阶段防剧透总闸约束
+    const exploredIds = selectedUniverse
+      ? [...new Set([...ownExploredIds, ...(selectedUniverse.exploredNodeIds || [])])]
+      : ownExploredIds;
+    const packPlaces = packContentRes?.ok && Array.isArray(packContentRes.data?.places) ? packContentRes.data.places : [];
+    const overlay = buildAtlasOverlayState({
+      atlas,
+      cardId: sess.cardId || 'jinhe.modern.county',
+      landmarks: landmarksRes.data || [],
+      chronicles: vaultChronicles,
+      capsules: settings.capsules || [],
+      packPlaces,
+      exploredNodeIds: exploredIds,
+      creatorFullView: state.creatorFullView,
+      volumeIndex: state.volumeIndex,
+      campusStage: sess.campusStage ?? 0,
+      luanhongUnlocked: Boolean(sess.luanhongUnlocked),
+    });
+
+    // 确保当前选中节点存在于当前层
+    const layers = mapLayers(atlas,state.volumeIndex);
+    if (!layers.includes(state.layerId)) state.layerId = 'world';
+    const layerAllNodes = [
+      ...nodesForMap(atlas, state.layerId, state.volumeIndex),
+      ...((overlay.packNodesByLayer && overlay.packNodesByLayer[state.layerId]) || []),
+    ];
+    const actorLocMap = matchActorsToNodes(layerAllNodes, liveActors, atlas, state.layerId, state.volumeIndex, sess);
+    const currentNodes = layerAllNodes.filter(n => !state.zoneFilter || state.layerId !== 'county' || n.zone === state.zoneFilter);
+    if (!currentNodes.some((n) => n.id === state.selectedNodeId) && currentNodes.length) {
+      state.selectedNodeId = currentNodes[0].id;
+    }
+    const selectedNode = currentNodes.find((n) => n.id === state.selectedNodeId) || currentNodes[0];
+
+    // 顶部控制条：分时代页签 + 12 卷世界卷 + 探索迷雾/全览开关 + 朱砂留痕开关
+    const volSelect = h(
+      'select',
+      {
+        className: 'jh-select',
+        'aria-label': '切换世界卷',
+        onChange: (e) => {
+          state.volumeIndex = state.volume = Number(e.target.value) || 0;
+          state.edition = 'auto';
+          state.zoneFilter = state.searchQuery = '';
+          renderInto(container);
+        },
+      },
+      (atlas.worldNames || []).map((w, idx) =>
+        h('option', { value: idx, text: `${w[0]} · ${w[1]}`, selected: idx === state.volume }),
+      ),
+    );
+
+    const toolbar = h('div', { className: 'jh-card' }, [
+      h('div', { className: 'jh-setting-row' }, [
+        h('div', { className: 'jh-card-title', text: '万世舆图 · 地域与城镇' }),
+        volSelect,
+        h('select', {className:'jh-select','aria-label':'地图年代', onChange:e=>{
+          state.edition=e.target.value;
+          state.volumeIndex=editionKey(state.volume,state.edition);
+          state.zoneFilter = state.searchQuery = '';
+          renderInto(container);
+        }}, mapEditions(atlas).map(([value,text])=>h('option',{value,text,selected:state.edition===value}))),
+      ]),
+      h('div', { className: 'jh-row-actions' }, [
+        ...(state.layerId==='overview'?[h('button',{type:'button',className:'jh-btn',text:state.zoom===1?'放大地名':'全览地球',onClick:()=>{
+          state.zoom=state.zoom===1?2:1;
+          renderInto(container);
+        }})]:[]),
+        ...ATLAS_LAYERS.filter(l=>layers.includes(l.id)).map((l) =>
+          h('button', {
+            type: 'button',
+            className: `jh-btn${state.layerId === l.id ? ' jh-btn-primary' : ''}`,
+            text: l.id==='world' && state.volumeIndex===0?'废土势力图':l.label,
+            onClick: () => {
+              state.layerId = l.id;
+              state.zoneFilter = '';
+              const first = nodesForMap(atlas,l.id,state.volumeIndex).find(n=>n.id==='rusttown') || nodesForMap(atlas,l.id,state.volumeIndex)[0];
+              if (first) state.selectedNodeId = first.id;
+              renderInto(container);
+            },
+          }),
+        ),
+        h('button', {
+          type: 'button',
+          className: `jh-btn${state.creatorFullView ? ' jh-btn-warn' : ''}`,
+          text: state.creatorFullView ? '当前：创作者全览' : '当前：玩家探索迷雾',
+          onClick: () => {
+            state.creatorFullView = !state.creatorFullView;
+            renderInto(container);
+          },
+        }),
+        h('button', {
+          type: 'button',
+          className: 'jh-btn',
+          text: state.showStamps ? '朱砂留痕：开' : '朱砂留痕：关',
+          onClick: () => {
+            state.showStamps = !state.showStamps;
+            renderInto(container);
+          },
+        }),
+        h('button', {
+          type: 'button',
+          className: `jh-btn${state.showActors ? ' jh-btn-primary' : ''}`,
+          text: state.showActors ? `人物行踪：开（${actorLocMap.matchedList.length}）` : '人物行踪：关',
+          onClick: () => {
+            state.showActors = !state.showActors;
+            renderInto(container);
+          },
+        }),
+        h('button', {
+          type: 'button',
+          className: `jh-btn${state.showAllLabels ? ' jh-btn-primary' : ''}`,
+          text: state.showAllLabels ? '全部地名：开' : '全部地名：关',
+          onClick: () => {
+            state.showAllLabels = !state.showAllLabels;
+            renderInto(container);
+          },
+        }),
+        ...(activeUniverses.length > 0
+          ? [
+              h(
+                'select',
+                {
+                  className: 'jh-select',
+                  'aria-label': '跨卡宇宙只读视野',
+                  onChange: (e) => {
+                    state.universeOverlayId = e.target.value;
+                    renderInto(container);
+                  },
+                },
+                [
+                  h('option', { value: '', text: '视野：当前存档迷雾', selected: state.universeOverlayId === '' }),
+                  ...activeUniverses.map((u) =>
+                    h('option', {
+                      value: u.id,
+                      text: `跨卡宇宙联查 · ${u.name}（只读 ${u.totalExploredNodes ?? u.exploredNodeIds?.length ?? 0} 处）`,
+                      selected: state.universeOverlayId === u.id,
+                    }),
+                  ),
+                ],
+              ),
+            ]
+          : []),
+      ]),
+    ]);
+    container.appendChild(toolbar);
+
+    // 人物行踪速览条（点击人物直接定位到其所在地点）
+    if (state.showActors && actorLocMap.matchedList.length > 0) {
+      const visForBar = overlay.visibleByLayer[state.layerId];
+      const visibleMatches = actorLocMap.matchedList.filter((m) => visForBar.has(m.node.id));
+      if (visibleMatches.length > 0) {
+        container.appendChild(
+          h('div', { className: 'jh-card jh-atlas-actor-bar' }, [
+            h('span', { className: 'jh-muted', text: '人物实时行踪：' }),
+            ...visibleMatches.map((m) =>
+              h('button', {
+                type: 'button',
+                className: `jh-btn jh-btn-xs${m.node.id === state.selectedNodeId ? ' jh-btn-primary' : ''}`,
+                text: `${m.actor.name}${m.actor.present ? '（在场）' : ''} · ${m.displayName}`,
+                title: `${m.actor.name} 当前位于「${m.location}」`,
+                onClick: () => {
+                  state.zoneFilter = '';
+                  state.selectedNodeId = m.node.id;
+                  renderInto(container);
+                },
+              }),
+            ),
+          ]),
+        );
+      }
+    }
+
+    // 主画布区 + 右侧详情栏
+    const stageWrap = h('div', { className: 'jh-atlas-stage' }, [
+      buildSvgCanvas(
+        atlas,
+        overlay,
+        sess,
+        (nodeId) => {
+          state.selectedNodeId = nodeId;
+          renderInto(container);
+        },
+        actorLocMap.byNode,
+      ),
+    ]);
+
+    requestAnimationFrame(() => {
+      const selected = stageWrap.querySelector('[data-selected="true"]');
+      if (selected && stageWrap.isConnected) {
+        const b = selected.getBoundingClientRect(), f = stageWrap.getBoundingClientRect();
+        stageWrap.scrollLeft += b.left + b.width / 2 - f.left - f.width / 2;
+      }
+    });
+    const detailPanel = h('div', { className: 'jh-card jh-atlas-detail' });
+    if (selectedNode) {
+      const isVisible = overlay.visibleByLayer[state.layerId].has(selectedNode.id);
+      const displayName = isVisible
+        ? resolveNodeDisplayName(atlas, state.layerId, selectedNode, state.volumeIndex, {
+            cardId: sess.cardId,
+            campusStage: sess.campusStage ?? 0,
+            luanhongUnlocked: Boolean(sess.luanhongUnlocked),
+          })
+        : '未知迷雾区域';
+      const stamps = overlay.stampsByLayer[state.layerId].get(selectedNode.id) || [];
+
+      detailPanel.appendChild(
+        h('div', { className: 'jh-card-title', text: displayName }),
+      );
+      if (!isVisible) {
+        detailPanel.appendChild(
+          h('div', {
+            className: 'jh-muted',
+            text: '此地尚在探索迷雾中（未踏足且无跨世留痕线索）。可在剧情中抵达，或手动打卡点亮。',
+          }),
+        );
+        detailPanel.appendChild(
+          h('div', { className: 'jh-row-actions' }, [
+            h('button', {
+              type: 'button',
+              className: 'jh-btn',
+              text: '点亮此处足迹',
+              onClick: async () => {
+                await api.atlas.markExplored({
+                  cardId: sess.cardId || 'none',
+                  chatKey: sess.chatKey || 'standalone',
+                  branchKey: sess.branchKey || 'b.main',
+                  nodeId: selectedNode.id,
+                });
+                if (toast) toast("已记录探索足迹");
+                renderInto(container);
+              },
+            }),
+          ]),
+        );
+      } else {
+        if (state.layerId === 'planet') {
+          detailPanel.appendChild(h('div', { className: 'jh-kv', text: `${selectedNode.region} · 往来物：${selectedNode.cargo}` }));
+          detailPanel.appendChild(h('div', { className: 'jh-muted', text: selectedNode.about }));
+          detailPanel.appendChild(h('div', { className: 'jh-muted', text: `异闻钩子：${selectedNode.story}` }));
+        } else if (['surface','underground'].includes(state.layerId)) {
+          detailPanel.appendChild(h('div',{className:'jh-kv',text:state.layerId==='surface'?'锈镇地表':'地下深度 '+selectedNode.depth}));
+        } else {
+          const info = mapInfo(atlas,state.layerId,selectedNode,state.volumeIndex);
+          for (const text of info.filter(Boolean)) detailPanel.appendChild(h('div',{className:'jh-kv',text}));
+          if(state.layerId!=='overview' && modernMap(atlas,state.volumeIndex) && selectedNode.aliases?.length) {
+            detailPanel.appendChild(h('div',{className:'jh-muted',text:'相关地名　'+selectedNode.aliases.join(' / ')}));
+          }
+        }
+        const drillBtns = mapLinks(atlas,state.layerId,selectedNode,state.volumeIndex).map(([layer,id,label,zone]) =>
+          h('button',{type:'button',className:'jh-btn jh-btn-primary',text:label+' ›',onClick:()=>{
+            state.layerId=layer;
+            state.selectedNodeId=id;
+            state.zoneFilter=zone || '';
+            state.searchQuery='';
+            renderInto(container);
+          }}));
+        const goBtn = h('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-primary',
+          text: '动身前往此处',
+          onClick: () => {
+            const zLabel = selectedNode.zone ? resolveZoneDisplayName(atlas, selectedNode.zone, state.volumeIndex) : '';
+            const placeText = zLabel && zLabel !== displayName ? `${zLabel}·${displayName}` : displayName;
+            const promptText = `我动身前往「${placeText}」，顺道打听沿途风声与可办之事。`;
+            const ta = document.getElementById('send_textarea');
+            if (ta) {
+              if (!ta.value.includes(promptText)) ta.value += (ta.value ? '\n' : '') + promptText;
+              ta.dispatchEvent(new Event('input', { bubbles: true }));
+              goBtn.textContent = '已拟入对话框 ✓';
+              setTimeout(() => { goBtn.textContent = '动身前往此处'; }, 1800);
+            } else if (navigator.clipboard?.writeText) {
+              navigator.clipboard.writeText(promptText).catch(() => {});
+              goBtn.textContent = '已复制行程 ✓';
+              setTimeout(() => { goBtn.textContent = '动身前往此处'; }, 1800);
+            }
+          },
+        });
+        detailPanel.appendChild(h('div', { className: 'jh-row-actions' }, [goBtn, ...drillBtns]));
+
+        // 展示当前位于此地的人物
+        const hereActors = actorLocMap.byNode.get(selectedNode.id) || [];
+        if (hereActors.length > 0) {
+          detailPanel.appendChild(
+            h('div', { className: 'jh-distort-box jh-atlas-here-actors' }, [
+              h('div', { className: 'jh-distort-title', text: `当前在此人物（${hereActors.length} 人）` }),
+              ...hereActors.map((a) => {
+                const rel = a.profile?.relationLabel ? ` · ${a.profile.relationLabel}` : '';
+                const status = a.profile?.currentStatus ? `（${a.profile.currentStatus}）` : '';
+                return h('div', { text: `· ${a.name}${a.present ? '〔在场〕' : ''}${rel}${status}` });
+              }),
+            ]),
+          );
+        }
+
+        // 展示该地朱砂留痕与太史令卷宗
+        if (stamps.length > 0) {
+          const stampBox = h('div', { className: 'jh-distort-box' }, [
+            h('div', { className: 'jh-distort-title', text: `朱砂留痕与地点记忆（${stamps.length} 条）` }),
+            ...stamps.slice(0, 4).map((st) => h('div', { text: `· [${st.label}] ${st.text}` })),
+          ]);
+          detailPanel.appendChild(stampBox);
+        }
+      }
+
+      // 远洋航线试算器（受探索迷雾严格约束，绝不泄露未探索港口名或中转站）
+      if (state.layerId === 'planet' && isVisible) {
+        const visPlanetSet = overlay.visibleByLayer.planet;
+        const visibleDestPorts = (atlas.planet || []).filter(
+          (p) => p.id !== selectedNode.id && visPlanetSet.has(p.id),
+        );
+        if (!visibleDestPorts.some((p) => p.id === state.destPortId)) {
+          state.destPortId = visibleDestPorts[0]?.id || '';
+        }
+
+        if (visibleDestPorts.length === 0) {
+          detailPanel.appendChild(
+            h('div', { className: 'jh-stone-item' }, [
+              h('div', { className: 'jh-stone-head', text: '远洋航季试算（受探索迷雾保护）' }),
+              h('div', { className: 'jh-muted', text: '当前仅知晓出发港，探索更多海港或切至创作者全览后可试算远洋航线。' }),
+            ]),
+          );
+        } else {
+          const destSel = h(
+            'select',
+            {
+              className: 'jh-select',
+              onChange: (e) => {
+                state.destPortId = e.target.value;
+                renderInto(container);
+              },
+            },
+            visibleDestPorts.map((p) =>
+              h('option', {
+                value: p.id,
+                text: resolveNodeDisplayName(atlas, 'planet', p, state.volumeIndex, {
+                  cardId: sess.cardId,
+                  campusStage: sess.campusStage ?? 0,
+                  luanhongUnlocked: Boolean(sess.luanhongUnlocked),
+                }),
+                selected: p.id === state.destPortId,
+              }),
+            ),
+          );
+          const seasonSel = h(
+            'select',
+            {
+              className: 'jh-select',
+              onChange: (e) => {
+                state.season = e.target.value;
+                renderInto(container);
+              },
+            },
+            ['全部', '春', '夏', '秋', '冬'].map((ss) =>
+              h('option', { value: ss, text: ss === '全部' ? '不限航季' : `${ss}季`, selected: ss === state.season }),
+            ),
+          );
+          const plan = computeFullVoyageRoute(atlas, selectedNode.id, state.destPortId, state.season);
+          const routeMsg = plan
+            ? `${state.season === '全部' ? '跨季参考' : `${state.season}季`} · ${plan.days} 日：${plan.chain
+                .map((pid) => {
+                  if (!visPlanetSet.has(pid)) return '未知海域中转';
+                  const pn = atlas.planet.find((x) => x.id === pid);
+                  return pn
+                    ? resolveNodeDisplayName(atlas, 'planet', pn, state.volumeIndex, {
+                        cardId: sess.cardId,
+                        campusStage: sess.campusStage ?? 0,
+                        luanhongUnlocked: Boolean(sess.luanhongUnlocked),
+                      })
+                    : pid;
+                })
+                .join(' → ')}`
+            : '该航季无直达路径，请换季试算。';
+
+          detailPanel.appendChild(
+            h('div', { className: 'jh-stone-item' }, [
+              h('div', { className: 'jh-stone-head', text: '远洋航季试算（30 段双向航路 · 不扣游戏时间）' }),
+              h('div', { className: 'jh-inline-form' }, [destSel, seasonSel]),
+              h('div', { className: 'jh-kv', text: routeMsg }),
+            ]),
+          );
+        }
+      }
+    }
+
+    container.appendChild(h('div', { className: 'jh-atlas-layout' }, [stageWrap, detailPanel]));
+
+    // 底部：全图检索 + 县城 13 片区筛选（输入时仅局部重绘列表，绝不销毁输入框导致中文 IME 失焦）
+    const countNode = h('div', { className: 'jh-muted' });
+    const listWrap = h('div', { className: 'jh-atlas-list' });
+
+    function refreshSearchList() {
+      const hits = searchAtlasNodes({
+        atlas,
+        query: state.searchQuery,
+        layerFilter: state.layerId,
+        zoneFilter: state.zoneFilter,
+        volumeIndex: state.volumeIndex,
+        overlayState: overlay,
+        cardId: sess.cardId,
+        campusStage: sess.campusStage ?? 0,
+        luanhongUnlocked: Boolean(sess.luanhongUnlocked),
+      });
+      countNode.textContent = `可见地点：${hits.length} 处（点击定位）`;
+      listWrap.textContent = '';
+      for (const item of hits) {
+        listWrap.appendChild(
+          h('button', {
+            type: 'button',
+            className: `jh-btn${item.layerId === state.layerId && item.node.id === state.selectedNodeId ? ' jh-btn-primary' : ''}`,
+            text: `${item.displayName}${item.stampCount ? `〔印${item.stampCount}〕` : ''}${state.searchQuery ? ` · ${item.layerLabel}` : ''}`,
+            onClick: () => {
+              state.zoneFilter = '';
+              state.layerId = item.layerId;
+              state.selectedNodeId = item.node.id;
+              renderInto(container);
+            },
+          }),
+        );
+      }
+    }
+
+    const searchInput = h('input', {
+      type: 'search',
+      className: 'jh-input',
+      value: state.searchQuery,
+      placeholder: '查找地域、乡镇或已探索的地点',
+      onInput: (e) => {
+        state.searchQuery = e.target.value;
+        refreshSearchList();
+      },
+    });
+    const zoneSelect =
+      state.layerId === 'county'
+        ? h(
+            'select',
+            {
+              className: 'jh-select',
+              onChange: (e) => {
+                state.zoneFilter = e.target.value;
+                renderInto(container);
+              },
+            },
+            [
+              h('option', { value: '', text: '全部片区', selected: state.zoneFilter === '' }),
+              ...Object.keys(atlas.zones || {}).filter(z=>nodesForMap(atlas,'county',state.volumeIndex).some(n=>n.zone===z)).map((zk) =>
+                h('option', {
+                  value: zk,
+                  text: resolveZoneDisplayName(atlas, zk, state.volumeIndex),
+                  selected: state.zoneFilter === zk,
+                }),
+              ),
+            ],
+          )
+        : null;
+
+    refreshSearchList();
+    const listBox = h('div', { className: 'jh-card' }, [
+      h('div', { className: 'jh-inline-form' }, [searchInput, zoneSelect]),
+      countNode,
+      listWrap,
+    ]);
+    container.appendChild(listBox);
+  }
+
+  return { renderInto };
+}

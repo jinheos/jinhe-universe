@@ -1,0 +1,1017 @@
+/**
+ * 金河宇宙 OS · 万世留痕（SillyTavern 1.19.1 官方前端扩展入口）
+ *
+ * 挂载路径：public/scripts/extensions/third-party/jinhe-universe/index.js
+ * 兼容：SillyTavern 1.19.1（零服务端依赖，支持 generate_interceptor 同步拦截与 chatMetadata 指针跟随）
+ */
+
+import { detectCardId } from './core/registry.js';
+import { DEFAULT_BRANCH_KEY, JinheStore } from './core/store.js';
+import {
+  applySoftFoldAndMetaStrip,
+  buildChatMetadataPointer,
+  CHAT_METADATA_KEY,
+  CHAT_UID_METADATA_KEY,
+  resolveSessionBranchIdentity,
+  sniffSessionStateFromChat,
+} from './core/interceptor.js';
+import { createJinheUniverseAPI } from './adapters/bridge.js';
+import { createWorldLauncher } from './core/launcher.js';
+import { createJinheDrawer } from './ui/drawer.js';
+import { createBubbleMounter } from './ui/bubble_mount.js';
+import { createSideArtifactWidget } from './ui/shell_widget.js';
+import { createCompanionPanel } from './ui/companion_panel.js';
+import { createAchievementToastStack } from './ui/achievement_toast.js';
+import { createFloorIllustController } from './ui/floor_illust_button.js';
+import { createMobileBackGuard } from './ui/back_guard.js';
+import { installGlobalEscStack } from './ui/modal_a11y.js';
+import { closeImageLightbox } from './ui/image_lightbox.js';
+import { closePrivateVisitModal } from './ui/private_visit_modal.js';
+import { closeRelationGraphModal } from './ui/relation_graph_modal.js';
+import { closeDossierModal } from './ui/dossier_modal.js';
+import { cancelAllAiActivities, setAiActivityChatKeyReader } from './core/ai_activity.js';
+import { bumpChatScopeEpoch } from './core/chat_scope.js';
+import { extractAutoStreetGossipCandidate } from './core/tingfeng_engine.js';
+import { buildMessageSourceRef, createDeferredTaskGuard } from './core/source_validity.js';
+import { normalizeScribeConfig } from './core/scribe_assistants.js';
+import { stripControlBlocksForSummary } from './core/chronicle.js';
+import { stripStoryImageMarkers } from './core/story_images.js';
+
+const PROMPT_KEY = 'jinhe_universe_lore';
+const MENU_ITEM_ID = 'jinhe-universe-os-menu-btn';
+let cachedLuanhongUnlocked = false;
+const unpersistedChatUids = new Set();
+
+function getSTContext() {
+  try {
+    if (typeof globalThis.SillyTavern?.getContext === 'function') {
+      return globalThis.SillyTavern.getContext();
+    }
+  } catch {
+    // 忽略非酒馆宿主环境
+  }
+  return null;
+}
+
+function resolveCurrentSession(ctx, overrideMessages = null) {
+  if (!ctx) {
+    return {
+      cardId: null,
+      meta: null,
+      source: 'standalone',
+      chatKey: 'standalone',
+      rawChatId: null,
+      chatUidDirty: false,
+      metadataDirty: false,
+      branchKey: DEFAULT_BRANCH_KEY,
+      lineage: null,
+      isForkedBranch: false,
+      currentFloor: 0,
+      messages: [],
+      recentText: '',
+      placeId: '',
+      placeName: '',
+      presentActorIds: [],
+      campusStage: 0,
+      campusStageLabel: '',
+      tianyiLockReleased: false,
+      ancientMemoryUnlocked: false,
+      luanhongUnlocked: false,
+      hostInfo: { inSillyTavern: false, hasSetExtensionPrompt: false, hasEventSource: false },
+    };
+  }
+  // 群聊首版保持关闭，严防多卡串史
+  if (ctx.groupId) {
+    return {
+      cardId: null,
+      meta: null,
+      source: 'group_disabled',
+      chatKey: null,
+      rawChatId: null,
+      chatUidDirty: false,
+      metadataDirty: false,
+      branchKey: DEFAULT_BRANCH_KEY,
+      lineage: null,
+      isForkedBranch: false,
+      currentFloor: 0,
+      messages: [],
+      recentText: '',
+      placeId: '',
+      placeName: '',
+      presentActorIds: [],
+      campusStage: 0,
+      campusStageLabel: '',
+      tianyiLockReleased: false,
+      ancientMemoryUnlocked: false,
+      luanhongUnlocked: false,
+      hostInfo: {
+        inSillyTavern: true,
+        hasSetExtensionPrompt: typeof ctx.setExtensionPrompt === 'function',
+        hasEventSource: Boolean(ctx.eventSource),
+      },
+    };
+  }
+
+  const charObj = Array.isArray(ctx.characters) ? ctx.characters[ctx.characterId] : null;
+  const detected = detectCardId(charObj);
+  const chatId = typeof ctx.getCurrentChatId === 'function' ? ctx.getCurrentChatId() : ctx.chatId;
+  const rawChatId = chatId ? String(chatId) : null;
+
+  // 结合 ST 1.19.1 chatMetadata.integrity 与 jinhe_universe_chat_uid 建立真正分支隔离键（兼顾旧单聊与 v1.4 父子谱系）
+  const identity = resolveSessionBranchIdentity(ctx.chatMetadata, {
+    rawChatId,
+    cardId: detected.cardId,
+    defaultBranchKey: DEFAULT_BRANCH_KEY,
+    unpersistedUids: unpersistedChatUids,
+  });
+
+  const chatMessages = Array.isArray(overrideMessages)
+    ? overrideMessages
+    : Array.isArray(ctx.chat)
+      ? ctx.chat
+      : [];
+  const recentText = chatMessages
+    .slice(-5)
+    .map((m) => stripControlBlocksForSummary(m?.mes || ''))
+    .filter(Boolean)
+    .join(' ');
+  const sniffed = sniffSessionStateFromChat(detected.cardId, chatMessages);
+  // 大学篇阶段 0 绝对封印，不受全局态覆盖；阶段 >= 1 严格按大学规则判定真名权限；其他卡由本机全局解封态或单卡信号决定
+  const luanhongUnlocked =
+    detected.cardId === 'jinhe.modern.campus'
+      ? sniffed.campusStage > 0 && Boolean(sniffed.luanhongUnlocked)
+      : Boolean(cachedLuanhongUnlocked || sniffed.luanhongUnlocked);
+
+  return {
+    cardId: detected.cardId,
+    meta: detected.meta,
+    source: detected.source,
+    declaration: detected.source === 'declared' ? charObj.data.extensions.jinhe : null,
+    chatKey: identity.chatKey,
+    rawChatId,
+    chatUidDirty: identity.chatUidDirty,
+    metadataDirty: identity.metadataDirty,
+    branchKey: identity.branchKey,
+    lineage: identity.lineage,
+    isForkedBranch: identity.isForkedBranch,
+    currentFloor: Math.max(0, chatMessages.length - 1),
+    messages: chatMessages,
+    recentText,
+    placeId: sniffed.placeId,
+    placeName: sniffed.placeName,
+    presentActorIds: sniffed.presentActorIds,
+    presentActorNames: (sniffed.presentActors || []).map((a) => a.name).filter(Boolean),
+    mvuStatData: sniffed.statData || null,
+    campusStage: sniffed.campusStage,
+    campusStageLabel: sniffed.campusStageLabel || '',
+    tianyiLockReleased: Boolean(sniffed.tianyiLockReleased),
+    ancientMemoryUnlocked: Boolean(sniffed.ancientMemoryUnlocked),
+    luanhongUnlocked,
+    hostInfo: {
+      inSillyTavern: true,
+      hasSetExtensionPrompt: typeof ctx.setExtensionPrompt === 'function',
+      hasEventSource: Boolean(ctx.eventSource),
+    },
+  };
+}
+
+function clearExtensionPrompt(ctx) {
+  try {
+    if (ctx && typeof ctx.setExtensionPrompt === 'function') {
+      ctx.setExtensionPrompt(PROMPT_KEY, '', 1, 2);
+    }
+  } catch {
+    // 静默兜底
+  }
+}
+
+function showToast(message, kind = 'info') {
+  try {
+    if (globalThis.toastr) {
+      if (kind === 'error' && typeof globalThis.toastr.error === 'function') {
+        globalThis.toastr.error(message, '金河宇宙');
+        return;
+      }
+      if (typeof globalThis.toastr.info === 'function') {
+        globalThis.toastr.info(message, '金河宇宙');
+        return;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  console.info(`[JinheUniverse:${kind}] ${message}`);
+}
+
+let booted = false;
+
+async function bootstrap() {
+  if (booted) return;
+  booted = true;
+
+  const initCtx = getSTContext();
+  const userSpace = initCtx?.user?.handle || 'default';
+  const store = new JinheStore({ userSpace });
+
+  const worldLauncher = createWorldLauncher({
+    getSTContext,
+    onAfterNavigate: async () => {
+      // 导航切换后由酒馆 CHAT_CHANGED 主导同步；此处确保抽屉胶囊与状态及时刷新
+      setTimeout(() => {
+        syncPromptForCurrentChat().catch(() => {});
+      }, 120);
+    },
+  });
+
+  const api = createJinheUniverseAPI({
+    store,
+    launcher: worldLauncher,
+    getSTContext,
+    hostMode: true,
+    onCapabilitiesChanged: () => {
+      promptSyncSeq++;
+      api.clearLastTelemetry();
+      clearExtensionPrompt(getSTContext());
+      drawer?.sessionChanged()?.catch(() => {});
+      scanBubblesNow();
+      syncPromptForCurrentChat().catch(() => {});
+    },
+    getSessionContext: () => resolveCurrentSession(getSTContext()),
+  });
+
+  // 启动即恢复持久化声音偏好与乱红解封态，避免刷新页面失效
+  const hydratedPrefs = await api.hydrateRuntimePrefs().catch(() => null);
+  if (hydratedPrefs?.ok) {
+    cachedLuanhongUnlocked = Boolean(hydratedPrefs.data.luanhongUnlocked);
+  }
+
+  // 暴露标准全局接口与非独占兼容标记（默认保留原卡控制台/手机/状态栏，绝不自动隐藏或强行接管）
+  globalThis.JinheUniverse = api;
+  globalThis.__jinheOS = {
+    version: api.version,
+    protocolVersion: 1,
+    preserveOriginalCardUI: true,
+    takeoverOriginalUI: false,
+    api,
+  };
+
+  let drawer = null;
+  let bubbleMounter = null;
+  let eventsBound = false;
+  let diaryJobRunning = false;
+  let promptSyncSeq = 0;
+  let sideWidget = null;
+  let companionPanel = null;
+  let achievementToasts = null;
+  let floorIllustCtrl = null;
+  let mobileBackGuard = null;
+  let escGuard = null;
+  const boundHostEvents = [];
+
+  setAiActivityChatKeyReader(() => resolveCurrentSession(getSTContext())?.chatKey || '');
+
+  async function persistChatUidIfNeeded(liveCtx, sess) {
+    if (
+      (!sess?.chatUidDirty && !sess?.metadataDirty) ||
+      !sess.chatKey ||
+      !liveCtx ||
+      typeof liveCtx.saveMetadata !== 'function'
+    ) {
+      return false;
+    }
+    try {
+      await liveCtx.saveMetadata();
+      if (liveCtx.chatMetadata?.[CHAT_UID_METADATA_KEY] === sess.chatKey) {
+        unpersistedChatUids.delete(sess.chatKey);
+        return true;
+      }
+    } catch {
+      // 保留在 unpersistedChatUids 中，待后续收信/生成/绑定时自动重试落盘
+    }
+    return false;
+  }
+
+  /**
+   * ST 1.19.1 chatMetadata 轻量绑定指针双向同步（仅存几十字节，不存碑文正文或密钥）
+   */
+  async function mirrorBindingToChatMetadata() {
+    const liveCtx = getSTContext();
+    if (!liveCtx || !liveCtx.chatMetadata || typeof liveCtx.chatMetadata !== 'object') return;
+    const sess = resolveCurrentSession(liveCtx);
+    if (!sess.cardId || !sess.chatKey) return;
+    const binding = await store.getBinding(sess.cardId, sess.chatKey, sess.branchKey);
+    const ptr = buildChatMetadataPointer(binding);
+    if (ptr) liveCtx.chatMetadata[CHAT_METADATA_KEY] = ptr;
+    else delete liveCtx.chatMetadata[CHAT_METADATA_KEY];
+    if (typeof liveCtx.saveMetadata === 'function') {
+      try {
+        await liveCtx.saveMetadata();
+        if (liveCtx.chatMetadata?.[CHAT_UID_METADATA_KEY] === sess.chatKey) {
+          unpersistedChatUids.delete(sess.chatKey);
+        }
+      } catch {
+        // 忽略静默保存失败
+      }
+    }
+  }
+
+  async function restoreBindingFromChatMetadataIfMissing(liveCtx, sess) {
+    if (!liveCtx?.chatMetadata || !sess.cardId || !sess.chatKey) return;
+    const existing = await store.getBinding(sess.cardId, sess.chatKey, sess.branchKey);
+    if (existing) return;
+    const ptr = liveCtx.chatMetadata[CHAT_METADATA_KEY];
+    if (!ptr || !ptr.v || ptr.cardId !== sess.cardId) return;
+    let restored = false;
+    if (ptr.originalWorld) {
+      const r = await api.bind({
+        cardId: sess.cardId,
+        chatKey: sess.chatKey,
+        branchKey: sess.branchKey,
+        originalWorld: true,
+        injectEnabled: false,
+      });
+      restored = Boolean(r?.ok);
+    } else if (ptr.stoneSha256) {
+      const hasStone = await store.getStone(ptr.stoneSha256);
+      if (hasStone) {
+        const r = await api.bind({
+          cardId: sess.cardId,
+          chatKey: sess.chatKey,
+          branchKey: sess.branchKey,
+          stoneSha256: ptr.stoneSha256,
+          injectEnabled: Boolean(ptr.injectEnabled),
+          allowCrossAxis: Boolean(ptr.allowCrossAxis),
+        });
+        restored = Boolean(r?.ok);
+      }
+    }
+    // 分叉子分支继承父绑定副本后，立即将本分支 chatMetadata 指针指向本分支 branchKey，与父聊天彻底解耦
+    if (restored && ptr.branchKey !== sess.branchKey) {
+      await mirrorBindingToChatMetadata();
+    }
+  }
+
+  function scanBubblesNow() {
+    if (!bubbleMounter) return;
+    const sess = resolveCurrentSession(getSTContext());
+    bubbleMounter.scanAndMount(sess.messages || []).catch(() => {});
+  }
+
+  async function syncPromptForCurrentChat({ liveChat = null } = {}) {
+    const mySeq = ++promptSyncSeq;
+    const epochAtStart = api.getSessionEpoch();
+    const liveCtx = getSTContext();
+    const sess = resolveCurrentSession(liveCtx, liveChat);
+    const startCardId = sess.cardId;
+    const startChatKey = sess.chatKey;
+    const startBranchKey = sess.branchKey;
+
+    const isStillCurrent = () => {
+      if (mySeq !== promptSyncSeq) return false;
+      if (api.getSessionEpoch() !== epochAtStart) return false;
+      const nowSess = resolveCurrentSession(getSTContext());
+      return (
+        nowSess.cardId === startCardId &&
+        nowSess.chatKey === startChatKey &&
+        nowSess.branchKey === startBranchKey
+      );
+    };
+
+    if (!startCardId || !startChatKey) {
+      clearExtensionPrompt(liveCtx);
+      api.clearLastTelemetry();
+      if (drawer) await drawer.refreshCapsule();
+      return null;
+    }
+
+    await persistChatUidIfNeeded(liveCtx, sess);
+    await restoreBindingFromChatMetadataIfMissing(liveCtx, sess);
+    await api.multiverse
+      .touchNode({
+        cardId: startCardId,
+        chatKey: startChatKey,
+        branchKey: startBranchKey,
+        rawChatId: sess.rawChatId,
+        lineage: sess.lineage,
+      })
+      .catch(() => {});
+    if (!isStillCurrent()) return null;
+
+    // 大学篇推进到允许公开真名的阶段时同步记录本机解封态（仅提升非大学卡只读通道，大学 0 阶段新聊仍严格封印）
+    if (startCardId === 'jinhe.modern.campus' && sess.campusStage > 0 && sess.luanhongUnlocked && !cachedLuanhongUnlocked) {
+      cachedLuanhongUnlocked = true;
+      await api.setLuanhongUnlocked(true).catch(() => {});
+    }
+
+    const behaviorRes = await api.behavior.get({
+      cardId: startCardId,
+      chatKey: startChatKey,
+      branchKey: startBranchKey,
+    });
+    const effectiveBehavior = behaviorRes?.data?.effective;
+    if (globalThis.__jinheOS && effectiveBehavior) {
+      globalThis.__jinheOS.preserveOriginalCardUI = Boolean(effectiveBehavior.preserveOriginalCardUI);
+      globalThis.__jinheOS.takeoverOriginalUI = false;
+    }
+
+    const res = await api.context.build({
+      cardId: startCardId,
+      chatKey: startChatKey,
+      branchKey: startBranchKey,
+      placeId: sess.placeId,
+      placeName: sess.placeName,
+      presentActorIds: sess.presentActorIds,
+      presentActorNames: sess.presentActorNames,
+      statData: sess.mvuStatData,
+      campusStage: sess.campusStage,
+      luanhongUnlocked: Boolean(sess.luanhongUnlocked),
+      currentFloor: sess.currentFloor,
+      includeChronicles: Boolean(effectiveBehavior?.autoRecallChronicles),
+      recentText: sess.recentText,
+    });
+
+    // P0 异步回流防线：await 结束后必须复核会话未切换，过期结果直接丢弃绝不污染新卡
+    if (!isStillCurrent() || res?.data?.stale) return null;
+
+    const text = res.ok ? res.data.promptText : '';
+    const commitCtx = getSTContext();
+    if (commitCtx && typeof commitCtx.setExtensionPrompt === 'function') {
+      commitCtx.setExtensionPrompt(PROMPT_KEY, text, 1, 2);
+    }
+    if (drawer) await drawer.refreshCapsule();
+    return res.ok ? res.data : null;
+  }
+
+  /**
+   * ST 1.19.1 官方 generate_interceptor（在真正发出模型请求前被酒馆严格 await）
+   * 1. 等待场景雷达 + 太史令检索（1200ms 硬熔断）完成并同步写入 setExtensionPrompt；
+   * 2. 在发包副本 chat 上执行非破坏性旧楼软收卷（跳过 L0 与 MVU/状态块/日报锚点）与历史 <JH> 剥离。
+   */
+  globalThis.jinheUniverseGenerateInterceptor = async function jinheUniverseGenerateInterceptor(
+    chat,
+    _contextSize,
+    _abort,
+    type,
+  ) {
+    if (type === 'quiet') return;
+    const epochAtStart = api.getSessionEpoch();
+    const liveCtx = getSTContext();
+    const sess = resolveCurrentSession(liveCtx, Array.isArray(chat) ? chat : null);
+    if (!sess.cardId || !sess.chatKey) {
+      clearExtensionPrompt(liveCtx);
+      return;
+    }
+
+    const syncRes = await syncPromptForCurrentChat({ liveChat: Array.isArray(chat) ? chat : null });
+    if (api.getSessionEpoch() !== epochAtStart || syncRes === null) return;
+    const nowSess = resolveCurrentSession(getSTContext());
+    if (
+      nowSess.cardId !== sess.cardId ||
+      nowSess.chatKey !== sess.chatKey ||
+      nowSess.branchKey !== sess.branchKey
+    ) {
+      return;
+    }
+
+    const behaviorRes = await api.behavior.get({
+      cardId: sess.cardId,
+      chatKey: sess.chatKey,
+      branchKey: sess.branchKey,
+    });
+    const effective = behaviorRes?.data?.effective;
+    const fold = Boolean(effective?.autoFold);
+    const strip = Boolean(effective?.unifiedBubbles);
+    if ((fold || strip) && Array.isArray(chat) && chat.length > 0) {
+      const [legacyDiaries, vaultRaw] = fold
+        ? await Promise.all([
+            store.listChronicles({
+              cardId: sess.cardId,
+              chatKey: sess.chatKey,
+              branchAnchor: sess.branchKey,
+              includeVoided: false,
+            }),
+            store.getMemoryVault({
+              cardId: sess.cardId,
+              chatKey: sess.chatKey,
+              branchKey: sess.branchKey,
+            }),
+          ])
+        : [[], null];
+      const diaries = Array.isArray(legacyDiaries) ? [...legacyDiaries] : [];
+      const lastSup = Number(vaultRaw?.lastSupplementFloor ?? -1);
+      if (fold && lastSup >= 1) {
+        diaries.push({ tier: 'diary', floorRange: [1, lastSup], voided: false });
+      }
+      if (api.getSessionEpoch() !== epochAtStart) return;
+      const checkSess = resolveCurrentSession(getSTContext());
+      if (
+        checkSess.cardId !== sess.cardId ||
+        checkSess.chatKey !== sess.chatKey ||
+        checkSess.branchKey !== sess.branchKey
+      ) {
+        return;
+      }
+      const settings = await store.getSettings();
+      const scribeCfg = normalizeScribeConfig(settings.scribeAssistants);
+      const foldStats = applySoftFoldAndMetaStrip(chat, {
+        diaryEntries: diaries,
+        enableSoftFold: fold,
+        enableMetaStrip: strip,
+        keepTailFloors: scribeCfg.keepTailFloors,
+        mvuNarrativeFold: Boolean(scribeCfg.mvuNarrativeFold),
+      });
+      api.setLastFoldStats?.(foldStats);
+    }
+    if (Array.isArray(chat) && chat.length > 0) {
+      for (const msg of chat) {
+        if (msg && typeof msg.mes === 'string' && /jinhe-story-(?:img|retry)/i.test(msg.mes)) {
+          msg.mes = stripStoryImageMarkers(msg.mes);
+        }
+      }
+    }
+  };
+
+  function mountExtensionsMenuButton() {
+    if (typeof document === 'undefined') return false;
+    if (document.getElementById(MENU_ITEM_ID)) return true;
+    const menu = document.getElementById('extensionsMenu');
+    if (!menu) return false;
+
+    const item = document.createElement('div');
+    item.id = MENU_ITEM_ID;
+    item.className = 'list-group-item flex-container flexGap5 interactable';
+    item.tabIndex = 0;
+
+    const icon = document.createElement('i');
+    icon.className = 'fa-solid fa-scroll';
+    const label = document.createElement('span');
+    label.textContent = '金河宇宙 · 万世留痕';
+
+    item.appendChild(icon);
+    item.appendChild(label);
+    item.addEventListener('click', () => drawer?.open('overview'));
+    menu.appendChild(item);
+    return true;
+  }
+
+  async function maybeScheduleAsyncDiary() {
+    if (diaryJobRunning) return;
+    const liveCtx = getSTContext();
+    const sess = resolveCurrentSession(liveCtx);
+    if (!sess.cardId || !sess.chatKey || !Array.isArray(sess.messages)) return;
+    const behaviorRes = await api.behavior.get({
+      cardId: sess.cardId,
+      chatKey: sess.chatKey,
+      branchKey: sess.branchKey,
+    });
+    if (!behaviorRes?.data?.effective?.autoSummarize) return;
+    const settings = await store.getSettings();
+    const vaultStep = Math.max(4, Math.min(20, Number(settings.scribeAssistants?.stepSize || 6)));
+    const total = sess.messages.length;
+
+    // 读取结构化记忆表 v2 上次补记楼层，每 4~6 楼自动后台补记 MVU 记不到的叙事细节
+    const vaultRes = await api.memoryVault.get({
+      cardId: sess.cardId,
+      chatKey: sess.chatKey,
+      branchKey: sess.branchKey,
+      liveMessages: sess.messages,
+    });
+    const lastSupFloor = Math.max(0, Number(vaultRes?.data?.vault?.lastSupplementFloor ?? 0));
+    if (total - 2 - lastSupFloor < vaultStep) return;
+
+    await persistChatUidIfNeeded(liveCtx, sess);
+
+    const epochAtStart = api.getSessionEpoch();
+    diaryJobRunning = true;
+    try {
+      const supRes = await api.memoryVault.supplementRecentNow({
+        cardId: sess.cardId,
+        chatKey: sess.chatKey,
+        branchKey: sess.branchKey,
+        messages: sess.messages,
+        statData: sess.mvuStatData,
+        placeName: sess.placeName,
+        presentActorNames: sess.presentActorNames,
+        stepSize: vaultStep,
+        campusStage: sess.campusStage,
+        luanhongUnlocked: Boolean(sess.luanhongUnlocked),
+      });
+      if (api.getSessionEpoch() === epochAtStart && supRes?.ok) {
+        const d = supRes.data || {};
+        if ((d.addedCount || 0) + (d.updatedCount || 0) > 0) {
+          showToast(`记忆表已自动补记（+${d.addedCount || 0} / 更新 ${d.updatedCount || 0} 条，可一键撤销）`);
+          drawer?.refreshCapsule?.().catch(() => {});
+        }
+      }
+    } finally {
+      diaryJobRunning = false;
+    }
+  }
+
+  function syncSideCompanion() {
+    if (!sideWidget && !companionPanel) return;
+    const sess = resolveCurrentSession(getSTContext());
+    const hasAlert = Boolean(companionPanel?.checkAlertState?.());
+    sideWidget?.update({
+      cardId: sess.cardId,
+      era: sess.meta?.era || null,
+      preferredMode: 'immersive',
+      hasAlert,
+    });
+    companionPanel?.refreshIfOpen();
+  }
+
+  async function maybeAutoTingfengAfterReply(guard = null) {
+    if (guard && !guard.isCurrent()) return;
+    const sess = resolveCurrentSession(getSTContext());
+    if (!sess.cardId || sess.source === 'group_disabled' || !Array.isArray(sess.messages) || sess.messages.length === 0) return;
+    const behaviorRes = await api.behavior.get({
+      cardId: sess.cardId,
+      chatKey: sess.chatKey,
+      branchKey: sess.branchKey,
+    });
+    if (behaviorRes?.data?.effective?.memoryMode === 'off') return;
+    if (guard && !guard.isCurrent()) return;
+    const lastIdx = sess.messages.length - 1;
+    const lastMsg = sess.messages[lastIdx];
+    if (!lastMsg || lastMsg.role === 'system' || lastMsg.is_user === true) return;
+    const sourceRef = buildMessageSourceRef(sess.messages, lastIdx);
+    const activeGuard =
+      guard ||
+      createDeferredTaskGuard({
+        getSession: () => resolveCurrentSession(getSTContext()),
+        sourceRef,
+      });
+    const raw = String(lastMsg.mes || '')
+      .replace(/<thinking>[\s\S]*?<\/thinking>/gi, ' ')
+      .replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, ' ')
+      .replace(/<JSONPatch>[\s\S]*?<\/JSONPatch>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!raw) return;
+
+    const cfg = api.tingfeng.getConfig()?.data || {};
+    if (cfg.afterPartingEnabled && /告别|转身离去|挥手告别|散场|各自回去|目送/.test(raw)) {
+      const snap = api.wanxiang.buildSnapshot()?.data;
+      const actor = snap?.cast?.[0] || null;
+      if (actor && activeGuard.isCurrent()) {
+        await api.tingfeng.generateAfterParting({
+          floorIndex: lastIdx,
+          swipeId: Number(lastMsg.swipe_id ?? 0),
+          eventId: `auto_parting_${lastIdx}`,
+          actorId: actor.actorId,
+          actorName: actor.name,
+          actorPresent: true,
+          actorUnlocked: true,
+          voiceSamples: [actor.blocks?.identity || `${actor.name}神色微敛，轻声叹了口气。`],
+          sceneFact: raw.slice(0, 48),
+          userInitiated: false,
+        });
+      }
+    }
+
+    const candidate = extractAutoStreetGossipCandidate(lastMsg.mes);
+    if (!candidate || !activeGuard.isCurrent()) return;
+
+    await api.tingfeng.generateStreetGossip({
+      floorIndex: lastIdx,
+      swipeId: Number(lastMsg.swipe_id ?? 0),
+      sourceContentHash: sourceRef?.contentHash || null,
+      sourceMessageId: sourceRef?.messageId || null,
+      eventId: `auto_${candidate.tag}_${lastIdx}`,
+      eventTag: candidate.tag,
+      scope: 'public',
+      placeName: sess.placeName || '',
+      publicFacts: [candidate.snippet],
+      isCurrent: () => activeGuard.isCurrent(),
+      userInitiated: false,
+    });
+  }
+
+  let knownUnlockedAchIds = null;
+  async function maybeNotifyNewAchievements() {
+    if (!achievementToasts || typeof api?.scroll?.achievements !== 'function') return;
+    try {
+      const resp = await api.scroll.achievements();
+      const list = resp?.ok ? resp.data?.list || [] : [];
+      const unlocked = list.filter((a) => a && a.unlocked);
+      if (knownUnlockedAchIds === null) {
+        knownUnlockedAchIds = new Set(unlocked.map((a) => a.id));
+        return;
+      }
+      const newlyUnlocked = unlocked.filter((a) => !knownUnlockedAchIds.has(a.id));
+      if (newlyUnlocked.length > 0) {
+        for (const a of newlyUnlocked) knownUnlockedAchIds.add(a.id);
+        achievementToasts.pushUnlocks(newlyUnlocked);
+      }
+    } catch {
+      // ignore non-critical achievement toast errors
+    }
+  }
+
+  function bindHostEventsIfReady() {
+    mountExtensionsMenuButton();
+    if (eventsBound) return true;
+    const liveCtx = getSTContext();
+    if (!liveCtx?.eventSource || !liveCtx?.event_types) return false;
+    eventsBound = true;
+
+    const ev = liveCtx.event_types;
+    const resetAndSync = (reconcile=false) => {
+      promptSyncSeq += 1;
+      api.invalidateSessionEpoch();
+      api.clearLastTelemetry();
+      clearExtensionPrompt(getSTContext());
+      const syncSeq=promptSyncSeq;
+      const cleanup=reconcile ? api.crossCard.reconcile() : Promise.resolve();
+      cleanup.then(()=>syncSeq===promptSyncSeq && syncPromptForCurrentChat()).catch(() => {});
+      setTimeout(() => {
+        if (syncSeq !== promptSyncSeq) return;
+        scanBubblesNow();
+        syncSideCompanion();
+        floorIllustCtrl?.refreshAll?.();
+        floorIllustCtrl?.syncSavedCards?.();
+      }, 60);
+    };
+    const registerHostEvent = (eventName, handler) => {
+      if (!eventName) return;
+      liveCtx.eventSource.on(eventName, handler);
+      boundHostEvents.push({ source: liveCtx.eventSource, eventName, handler });
+    };
+    registerHostEvent(ev.CHAT_CHANGED, () => {
+      bumpChatScopeEpoch();
+      closeDossierModal();
+      closePrivateVisitModal();
+      closeRelationGraphModal();
+      companionPanel?.sessionChanged?.();
+      cancelAllAiActivities();
+      api.clearCardRegistration();
+      resetAndSync();
+      drawer?.sessionChanged()?.catch(() => {});
+    });
+    registerHostEvent(ev.MESSAGE_DELETED, () => {
+      bumpChatScopeEpoch();
+      cancelAllAiActivities();
+      resetAndSync(true);
+    });
+    registerHostEvent(ev.MESSAGE_SWIPED, () => {
+      bumpChatScopeEpoch();
+      cancelAllAiActivities();
+      resetAndSync(true);
+    });
+    registerHostEvent(ev.MESSAGE_EDITED, () => {
+      bumpChatScopeEpoch();
+      cancelAllAiActivities();
+      resetAndSync(true);
+    });
+    registerHostEvent(ev.MESSAGE_RECEIVED, () => {
+      const rxSess = resolveCurrentSession(getSTContext());
+      const rxLastIdx = Array.isArray(rxSess?.messages) ? rxSess.messages.length - 1 : -1;
+      const rxSourceRef = rxLastIdx >= 0 ? buildMessageSourceRef(rxSess.messages, rxLastIdx) : null;
+      const rxGuard = createDeferredTaskGuard({
+        getSession: () => resolveCurrentSession(getSTContext()),
+        sourceRef: rxSourceRef,
+      });
+      setTimeout(() => {
+        if (!rxGuard.isCurrent()) return;
+        scanBubblesNow();
+        maybeScheduleAsyncDiary().catch(() => {});
+        maybeAutoTingfengAfterReply(rxGuard)
+          .catch(() => {})
+          .finally(() => {
+            if (rxGuard.isCurrent()) syncSideCompanion();
+          });
+        maybeNotifyNewAchievements().catch(() => {});
+      }, 80);
+    });
+    registerHostEvent(ev.APP_READY, () => {
+      const readyHandle = getSTContext()?.user?.handle;
+      if (store.userSpace === 'default' && typeof readyHandle === 'string' && readyHandle.trim() && readyHandle.trim() !== 'default') {
+        store.userSpace = readyHandle.trim();
+        api.hydrateRuntimePrefs().then((hp) => {
+          if (hp?.ok) cachedLuanhongUnlocked = Boolean(hp.data.luanhongUnlocked);
+        }).catch(() => {});
+      }
+      mountExtensionsMenuButton();
+      registerJinheSlashCommands();
+      syncPromptForCurrentChat().catch(() => {});
+      setTimeout(() => {
+        scanBubblesNow();
+        syncSideCompanion();
+      }, 120);
+    });
+
+    let slashCommandsRegistered = false;
+    function registerJinheSlashCommands() {
+      if (slashCommandsRegistered) return;
+      const stCtx = getSTContext();
+      const parser = stCtx?.SlashCommandParser;
+      const SlashCommand = stCtx?.SlashCommand;
+      if (!parser || typeof parser.addCommandObject !== 'function' || !SlashCommand || typeof SlashCommand.fromProps !== 'function') {
+        return;
+      }
+      slashCommandsRegistered = true;
+      try {
+        parser.addCommandObject(
+          SlashCommand.fromProps({
+            name: 'jinhe-panel',
+            helpString: '一键展开或收起右侧「金河宇宙」随身伴侣栏',
+            callback: () => {
+              companionPanel?.toggle?.();
+              return '已切换金河随身伴侣栏状态';
+            },
+          }),
+        );
+        parser.addCommandObject(
+          SlashCommand.fromProps({
+            name: 'jinhe-news',
+            helpString: '立即触发一次「世间听风」并在伴侣栏查看本局市井风声',
+            callback: async () => {
+              const res = await api.tingfeng?.listen?.();
+              companionPanel?.open?.('tingfeng');
+              return res?.ok ? (res.data?.skipped ? '当前暂无新的公开风声可听' : '已刷新世间听风') : res?.error?.message || '当前会话暂无法听风';
+            },
+          }),
+        );
+        parser.addCommandObject(
+          SlashCommand.fromProps({
+            name: 'jinhe-memo',
+            helpString: '快速向本局记忆表追加一条常驻玩家备忘（用法：/jinhe-memo 备忘内容）',
+            callback: async (_args, value) => {
+              const text = String(value || '').trim();
+              if (!text) return '用法：/jinhe-memo 请填写要置顶的备忘内容';
+              const sess = resolveCurrentSession(getSTContext());
+              if (!sess?.chatKey) return '请先打开一局聊天后再添加备忘';
+              const cur = await api.memoryVault?.get?.({ cardId: sess.cardId, chatKey: sess.chatKey, branchKey: sess.branchKey });
+              const prevMemo = cur?.data?.vault?.playerMemo || '';
+              const merged = prevMemo ? `${prevMemo}\n- ${text}` : `- ${text}`;
+              const saveRes = await api.memoryVault?.setPlayerMemo?.({
+                cardId: sess.cardId,
+                chatKey: sess.chatKey,
+                branchKey: sess.branchKey,
+                playerMemo: merged,
+              });
+              return saveRes?.ok ? `已加入常驻备忘：${text}` : saveRes?.error?.message || '备忘保存失败';
+            },
+          }),
+        );
+      } catch {
+        // 宿主斜杠命令 API 差异时静默降级，绝不阻塞插件启动
+      }
+    }
+    const onMvuUpdated = () => {
+      syncSideCompanion();
+      maybeScheduleAsyncDiary().catch(() => {});
+    };
+    if (ev.VARIABLE_UPDATE_ENDED) {
+      registerHostEvent(ev.VARIABLE_UPDATE_ENDED, onMvuUpdated);
+    } else if (typeof globalThis.eventOn === 'function' && globalThis.Mvu?.events?.VARIABLE_UPDATE_ENDED) {
+      try {
+        globalThis.eventOn(globalThis.Mvu.events.VARIABLE_UPDATE_ENDED, onMvuUpdated);
+      } catch {
+        // 忽略非酒馆助手环境
+      }
+    }
+    return true;
+  }
+
+  if (typeof document !== 'undefined') {
+    drawer = createJinheDrawer({
+      api,
+      getSession: () => resolveCurrentSession(getSTContext()),
+      onBindingChanged: async () => {
+        await mirrorBindingToChatMetadata();
+        await syncPromptForCurrentChat();
+        syncSideCompanion();
+      },
+      onOpenCompanion: (tabId) => companionPanel?.open(tabId || 'now'),
+      onLayerOpen: () => mobileBackGuard?.pushSentinel?.(),
+      onToggleFloorIllust: (next) => floorIllustCtrl?.setEnabled?.(next),
+      onToast: showToast,
+    });
+    bubbleMounter = createBubbleMounter({
+      api,
+      getSession: () => resolveCurrentSession(getSTContext()),
+      onToast: showToast,
+    });
+    floorIllustCtrl = createFloorIllustController({
+      api,
+      getSession: () => resolveCurrentSession(getSTContext()),
+      onToast: showToast,
+    });
+    floorIllustCtrl.startObserverIfEnabled();
+
+    const getOverlayCloseStack = () => [
+      {
+        isOpen: () => Boolean(document.getElementById('jinhe-os-overlay') && !document.getElementById('jinhe-os-overlay').hidden),
+        close: () => drawer?.close?.(),
+      },
+      {
+        isOpen: () => Boolean(companionPanel?.isOpen?.()),
+        close: () => companionPanel?.close?.(),
+      },
+      {
+        isOpen: () => Boolean(document.getElementById('jinhe-dossier-overlay')),
+        close: () => closeDossierModal(),
+      },
+      {
+        isOpen: () => Boolean(document.getElementById('jinhe-graph-overlay')),
+        close: () => closeRelationGraphModal(),
+      },
+      {
+        isOpen: () => Boolean(document.getElementById('jinhe-visit-overlay')),
+        close: () => closePrivateVisitModal(),
+      },
+      {
+        isOpen: () => Boolean(document.getElementById('jinhe-lightbox-overlay')),
+        close: () => closeImageLightbox(),
+      },
+    ];
+    mobileBackGuard = createMobileBackGuard({ getCloseStack: getOverlayCloseStack });
+    mobileBackGuard.install();
+    escGuard = installGlobalEscStack(getOverlayCloseStack);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        api.sound?.suspend?.();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', () => {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        escGuard?.uninstall?.();
+        mobileBackGuard?.destroy?.();
+        floorIllustCtrl?.stopObserver?.();
+        cancelAllAiActivities();
+        api.sound?.dispose?.();
+        while (boundHostEvents.length > 0) {
+          const item = boundHostEvents.pop();
+          try {
+            if (typeof item.source?.removeListener === 'function') {
+              item.source.removeListener(item.eventName, item.handler);
+            } else if (typeof item.source?.off === 'function') {
+              item.source.off(item.eventName, item.handler);
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }, { once: true });
+    }
+
+    companionPanel = createCompanionPanel({
+      api,
+      getSession: () => resolveCurrentSession(getSTContext()),
+      onOpenHub: (tabId) => drawer?.open(tabId || 'overview'),
+      onOpenMediaForActor: (actor) => drawer?.openMediaForActor?.(actor),
+      onOpenMediaForMoment: (moment) => drawer?.openMediaForMoment?.(moment),
+      onToggleFloorIllust: (next) => floorIllustCtrl?.setEnabled?.(next),
+      onLayerOpen: () => mobileBackGuard?.pushSentinel?.(),
+      onToast: showToast,
+    });
+    sideWidget = createSideArtifactWidget({
+      onOpen: () => companionPanel?.toggle(),
+    });
+    sideWidget.mount(document.body);
+    achievementToasts = createAchievementToastStack({
+      onGotoArchive: () => drawer?.open('stones'),
+    });
+    if (globalThis.__jinheOS) {
+      globalThis.__jinheOS.pushAchievementToasts = (items) => achievementToasts?.pushUnlocks(items);
+    }
+    syncSideCompanion();
+  }
+
+  // 修复 ST 1.19.1 启动竞态：有界重试等待 eventSource 与 #extensionsMenu 就绪（最多 40 次 × 250ms）
+  if (!bindHostEventsIfReady()) {
+    let attempts = 0;
+    const retryTimer = setInterval(() => {
+      attempts += 1;
+      const okEvents = bindHostEventsIfReady();
+      const okMenu = Boolean(typeof document !== 'undefined' && document.getElementById(MENU_ITEM_ID));
+      if ((okEvents && okMenu) || attempts >= 40) {
+        clearInterval(retryTimer);
+        syncPromptForCurrentChat().catch(() => {});
+        scanBubblesNow();
+      }
+    }, 250);
+  }
+
+  await syncPromptForCurrentChat();
+  setTimeout(scanBubblesNow, 80);
+}
+
+if (typeof document !== 'undefined') {
+  if (typeof globalThis.jQuery === 'function') {
+    globalThis.jQuery(() => {
+      bootstrap().catch(() => {});
+    });
+  } else if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => bootstrap().catch(() => {}));
+  } else {
+    bootstrap().catch(() => {});
+  }
+}
+

@@ -1499,6 +1499,30 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
                 }
               },
             }),
+            el('button', {
+              type: 'button',
+              className: 'jh-btn',
+              text: '导出石碑文件',
+              onClick: () => {
+                try {
+                  const payload = JSON.stringify(
+                    { format: 'jinhe-stone-v1', sha256: rec.sha256, code: rec.code, stone: s },
+                    null,
+                    2,
+                  );
+                  const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${(s.clan || 'jinhe').replace(/[\\/:*?"<>|]/g, '_')}-${String(rec.sha256 || '').slice(0, 8)}.jinhe-stone.json`;
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  toast('已导出石碑文件 (.jinhe-stone.json)');
+                } catch (err) {
+                  toast(err?.message || '导出失败', 'error');
+                }
+              },
+            }),
           ]),
         ]);
 

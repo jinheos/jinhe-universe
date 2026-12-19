@@ -268,5 +268,44 @@ export function resolveStoneForCard(stone, targetCardId, { allowCrossAxis = fals
     };
   }
 
-  return { allowed: true, policy, sites, relics, lawClue };
+  // 扩展跨世遗物列表（relics[]）
+  if (Array.isArray(stone.relics)) {
+    for (const rel of stone.relics.slice(0, 30)) {
+      if (!rel?.name) continue;
+      const rName = sanitizeLoreText(rel.name, 28);
+      const rOwner = sanitizeLoreText(rel.owner || clan, 24);
+      const rNote = sanitizeLoreText(rel.note || '', 80);
+      relics.push({
+        ruleId: 'extended.relic.clue.v1',
+        entityId: rel.id || `relic.${rName}`,
+        anchorClass: 'street',
+        keywords: ['旧物', '遗物', '黑市', '收藏', rName, rOwner],
+        sourceLabel: `传世旧物 · ${clan}`,
+        canBePhysicalItem: rel.state !== 'destroyed' && rel.state !== 'lost',
+        state: rel.state || 'kept',
+        text: `旧纪元留存「${rName}」（原主${rOwner}${rNote ? '，' + rNote : ''}）。`,
+      });
+    }
+  }
+
+  // 扩展人物、事件、资产与自由纪事（figures / events / assets / summary）
+  const figures = Array.isArray(stone.figures)
+    ? stone.figures.filter(f => f?.name).slice(0, 40).map(f => ({
+        name: sanitizeLoreText(f.name, 24),
+        role: sanitizeLoreText(f.role || '', 28),
+        relation: sanitizeLoreText(f.relation || '', 28),
+        note: sanitizeLoreText(f.note || '', 80),
+      }))
+    : [];
+  const events = Array.isArray(stone.events)
+    ? stone.events.filter(e => e?.text).slice(0, 50).map(e => ({
+        title: sanitizeLoreText(e.title || '', 32),
+        text: sanitizeLoreText(e.text, 120),
+        time: sanitizeLoreText(e.time || '', 24),
+      }))
+    : [];
+  const assets = stone.assets ? sanitizeLoreText(stone.assets, 500) : '';
+  const summary = stone.summary ? sanitizeLoreText(stone.summary, 1000) : '';
+
+  return { allowed: true, policy, sites, relics, lawClue, figures, events, assets, summary };
 }

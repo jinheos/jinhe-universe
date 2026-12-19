@@ -8,8 +8,8 @@
 
 export const PROTOCOL_VERSION = 1;
 export const CODE_PREFIX = 'JH1.';
-export const MAX_CODE_CHARS = 8192;
-export const MAX_CANONICAL_BYTES = 4096;
+export const MAX_CODE_CHARS = 131072;
+export const MAX_CANONICAL_BYTES = 65536;
 
 const ID_RE = /^[a-z][a-z0-9._-]{0,47}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
@@ -36,6 +36,7 @@ const ROOT_KEYS = [
   'v',
 ];
 
+const OPTIONAL_ROOT_KEYS = ['assets', 'events', 'figures', 'relics', 'summary'];
 const SOURCE_KEYS = ['cardId', 'era', 'eventId'];
 const SITE_KEYS = ['id', 'kind', 'name', 'state'];
 const LAW_KEYS = ['id', 'text'];
@@ -56,15 +57,15 @@ function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-function assertExactKeys(obj, allowed, path, errors) {
+function assertExactKeys(obj, required, path, errors, optional = []) {
   const keys = Object.keys(obj);
-  const allowedSet = new Set(allowed);
+  const allowedSet = new Set([...required, ...optional]);
   for (const k of keys) {
     if (!allowedSet.has(k)) {
       errors.push(`${path} 包含未定义字段：${k}`);
     }
   }
-  for (const k of allowed) {
+  for (const k of required) {
     if (!Object.prototype.hasOwnProperty.call(obj, k)) {
       errors.push(`${path} 缺少必填字段：${k}`);
     }
@@ -327,7 +328,7 @@ export function validateStoneV1(stone, { checkInjection = true } = {}) {
     return { valid: false, errors: ['石碑顶层必须为 JSON 对象'] };
   }
 
-  assertExactKeys(stone, ROOT_KEYS, 'root', errors);
+  assertExactKeys(stone, ROOT_KEYS, 'root', errors, OPTIONAL_ROOT_KEYS);
 
   if (stone.v !== PROTOCOL_VERSION) {
     errors.push(`协议版本 v 必须为 ${PROTOCOL_VERSION}`);
@@ -372,8 +373,8 @@ export function validateStoneV1(stone, { checkInjection = true } = {}) {
   if (!Array.isArray(stone.sites)) {
     errors.push('sites 必须为数组');
   } else {
-    if (stone.sites.length > 5) {
-      errors.push('sites 最多 5 处');
+    if (stone.sites.length > 100) {
+      errors.push('sites 最多 100 处');
     }
     const seenSiteIds = new Set();
     stone.sites.forEach((site, idx) => {
@@ -440,6 +441,51 @@ export function validateStoneV1(stone, { checkInjection = true } = {}) {
           seenTrail.add(norm);
         });
       }
+    }
+  }
+
+  // 可选扩展跨世史料字段（向后兼容 v1：人物、多件遗物/载具、重大事件、资产与自由纪事）
+  if (Object.prototype.hasOwnProperty.call(stone, 'summary') && stone.summary !== null && stone.summary !== '') {
+    validateSafeString(stone.summary, 1, 1000, 'summary', errors, { checkInjection });
+  }
+  if (Object.prototype.hasOwnProperty.call(stone, 'assets') && stone.assets !== null && stone.assets !== '') {
+    validateSafeString(stone.assets, 1, 500, 'assets', errors, { checkInjection });
+  }
+  if (Object.prototype.hasOwnProperty.call(stone, 'figures') && stone.figures !== null) {
+    if (!Array.isArray(stone.figures) || stone.figures.length > 40) {
+      errors.push('figures 必须为最多 40 项的数组');
+    } else {
+      stone.figures.forEach((fig, idx) => {
+        if (!isPlainObject(fig)) { errors.push(`figures[${idx}] 必须为对象`); return; }
+        validateSafeString(fig.name, 1, 24, `figures[${idx}].name`, errors, { checkInjection });
+        if (fig.role) validateSafeString(fig.role, 1, 28, `figures[${idx}].role`, errors, { checkInjection });
+        if (fig.relation) validateSafeString(fig.relation, 1, 28, `figures[${idx}].relation`, errors, { checkInjection });
+        if (fig.note) validateSafeString(fig.note, 1, 80, `figures[${idx}].note`, errors, { checkInjection });
+      });
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(stone, 'relics') && stone.relics !== null) {
+    if (!Array.isArray(stone.relics) || stone.relics.length > 30) {
+      errors.push('relics 必须为最多 30 项的数组');
+    } else {
+      stone.relics.forEach((rel, idx) => {
+        if (!isPlainObject(rel)) { errors.push(`relics[${idx}] 必须为对象`); return; }
+        validateSafeString(rel.name, 1, 28, `relics[${idx}].name`, errors, { checkInjection });
+        if (rel.owner) validateSafeString(rel.owner, 1, 24, `relics[${idx}].owner`, errors, { checkInjection });
+        if (rel.note) validateSafeString(rel.note, 1, 80, `relics[${idx}].note`, errors, { checkInjection });
+      });
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(stone, 'events') && stone.events !== null) {
+    if (!Array.isArray(stone.events) || stone.events.length > 50) {
+      errors.push('events 必须为最多 50 项的数组');
+    } else {
+      stone.events.forEach((ev, idx) => {
+        if (!isPlainObject(ev)) { errors.push(`events[${idx}] 必须为对象`); return; }
+        if (ev.title) validateSafeString(ev.title, 1, 32, `events[${idx}].title`, errors, { checkInjection });
+        validateSafeString(ev.text, 1, 120, `events[${idx}].text`, errors, { checkInjection });
+        if (ev.time) validateSafeString(ev.time, 1, 24, `events[${idx}].time`, errors, { checkInjection });
+      });
     }
   }
 

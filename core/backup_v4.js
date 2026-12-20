@@ -43,18 +43,38 @@ function stripSecretsDeep(value, stats = { stripped: 0 }, depth = 0) {
   return out;
 }
 
+const PREFIXED_SETTINGS_RE = /^(dossier|visit|memvault|illust|memo|journal)::([^:]+)::/;
+
 function belongsToUserSpace(table, key, value, userSpace) {
   const us = String(userSpace || 'default');
   if (typeof key === 'string') {
     if (key === us) return true;
     if (key.startsWith(`${us}::`)) return true;
-    if (key.includes(`::${us}::`)) return true;
+    if (table === 'settings') {
+      const m = PREFIXED_SETTINGS_RE.exec(key);
+      if (m) return m[2] === us;
+    }
   }
   if (value && typeof value === 'object') {
     if (value.userSpace === us) return true;
     if (value.scope && value.scope.userSpace === us) return true;
   }
   return false;
+}
+
+function stripEmbeddedMediaDeep(value, depth = 0) {
+  if (depth > 12 || value == null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((v) => stripEmbeddedMediaDeep(v, depth + 1));
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === 'portraitGallery' || k === 'backupOriginals') {
+      out[k] = [];
+      continue;
+    }
+    if (typeof v === 'string' && /^data:image\//i.test(v)) continue;
+    out[k] = stripEmbeddedMediaDeep(v, depth + 1);
+  }
+  return out;
 }
 
 function isPrivateChronicle(value) {
@@ -169,7 +189,7 @@ async function applySnapshotToStore(store, snapshot, { clearExisting = true } = 
  */
 export async function exportFullBackup(
   store,
-  { includeMedia = true, includePrivate = true, mediaAssets = [] } = {},
+  { includeMedia = true, includePrivate = true, mediaAssets = [], maxBytes = 50 * 1024 * 1024 } = {},
 ) {
   if (!store || !store.driver) {
     return { ok: false, error: { code: 'INVALID_STORE', message: '缺少有效存储实例' } };
@@ -196,15 +216,22 @@ export async function exportFullBackup(
       .filter(row=> table !== 'settings' || row.key !== originalsKey)
       .filter((row) => belongsToUserSpace(table, row.key, row.value, store.userSpace))
       .filter((row) => {
-        if (!includePrivate && table === 'chronicles' && isPrivateChronicle(row.value)) {
+        if (!includePrivate) {
+          if (table === 'chronicles' && isPrivateChronicle(row.value)) return false;
+          if (table === 'settings' && /^(visit|dossier)::/i.test(String(row.key))) return false;
+        }
+        if (!includeMedia && table === 'settings' && /^illust::/i.test(String(row.key))) {
           return false;
         }
         return true;
       })
-      .map((row) => ({
-        key: String(row.key),
-        value: stripSecretsDeep(row.value, secretStats),
-      }))
+      .map((row) => {
+        let cleanVal = stripSecretsDeep(row.value, secretStats);
+        if (!includeMedia && table === 'settings') {
+          cleanVal = stripEmbeddedMediaDeep(cleanVal);
+        }
+        return { key: String(row.key), value: cleanVal };
+      })
       .sort((a, b) => a.key.localeCompare(b.key));
 
     tables[table] = filtered;
@@ -264,7 +291,15 @@ export async function exportFullBackup(
       totalBytes: mediaTotalBytes,
       sha256List: mediaShaList.sort((a, b) => a.id.localeCompare(b.id)),
     },
-    excluded: ['secrets', 'apiKeys', 'hostChatHistory', 'otherExtensions', 'reconstructableCache'],
+    excluded: [
+      'secrets',
+      'apiKeys',
+      'hostChatHistory',
+      'otherExtensions',
+      'reconstructableCache',
+      ...(!includePrivate ? ['privateChronicles', 'privateVisits', 'privateDossiers'] : []),
+      ...(!includeMedia ? ['media', 'portraitGallery', 'floorIllustrations'] : []),
+    ],
     strippedSecretsCount: secretStats.stripped,
     requiredCards: extractRequiredCards(tables),
   };
@@ -287,6 +322,17 @@ export async function exportFullBackup(
   };
 
   manifest.totalBytes = utf8ToBytes(JSON.stringify(bundle)).length;
+  if (Number.isFinite(maxBytes) && maxBytes > 0 && manifest.totalBytes > maxBytes) {
+    return {
+      ok: false,
+      error: {
+        code: 'BACKUP_TOO_LARGE',
+        message: `备份体积超限（${manifest.totalBytes} 字节，上限 ${maxBytes} 字节），请取消勾选媒体原件或清理大图后再导出`,
+        totalBytes: manifest.totalBytes,
+        maxBytes,
+      },
+    };
+  }
 
   return { ok: true, data: bundle };
 }
@@ -438,7 +484,11 @@ function rewriteKeyForUserSpace(key, fromUserSpace, toUserSpace) {
   if (src === dst) return key;
   if (key === src) return dst;
   if (key.startsWith(`${src}::`)) return `${dst}::${key.slice(src.length + 2)}`;
-  return key.replace(`::${src}::`, `::${dst}::`);
+  const m = PREFIXED_SETTINGS_RE.exec(key);
+  if (m && m[2] === src) {
+    return `${m[1]}::${dst}::${key.slice(m[0].length)}`;
+  }
+  return key;
 }
 
 function rewriteValueForUserSpace(value, fromUserSpace, toUserSpace) {
@@ -514,9 +564,9 @@ export async function restoreFullBackup(
   }
 
   try {
-    for (const rows of Object.values(staged)) {
-      if (rows.some(r=>!(r.key===dstUserSpace || r.key.startsWith(dstUserSpace+'::')) || (r.value?.userSpace && r.value.userSpace!==dstUserSpace))) {
-        return {ok:false,error:{code:'SCOPE_MISMATCH',message:'备份含其他用户的记录，未写入'}};
+    for (const [table, rows] of Object.entries(staged)) {
+      if (rows.some((r) => !belongsToUserSpace(table, r.key, r.value, dstUserSpace) || (r.value?.userSpace && r.value.userSpace !== dstUserSpace))) {
+        return { ok: false, error: { code: 'SCOPE_MISMATCH', message: '备份含其他用户的记录，未写入' } };
       }
     }
     // 清空当前用户空间旧数据并按表写入暂存数据

@@ -114,6 +114,36 @@ export function normalizeVault(raw) {
   };
 }
 
+export function computeFloorFingerprint(msg) {
+  if (!msg || typeof msg !== 'object') return '';
+  const text = String(msg.mes ?? msg.text ?? msg.content ?? '').replace(/\r\n/g, '\n').trim();
+  const swipe = msg.swipe_id != null ? String(msg.swipe_id) : '';
+  const raw = `${swipe}|${text}`;
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i += 1) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${(h >>> 0).toString(16)}_${text.length}`;
+}
+
+function normalizeSourceFloors(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const fl = Number(item.floor);
+    if (!Number.isInteger(fl) || fl < 0) continue;
+    out.push({
+      floor: fl,
+      swipeId: item.swipeId != null && Number.isFinite(Number(item.swipeId)) ? Number(item.swipeId) : null,
+      hash: typeof item.hash === 'string' ? item.hash.slice(0, 40) : '',
+    });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+
 export function normalizeRow(tableKey, item = {}) {
   if (!item || typeof item !== 'object') return null;
   const now = Date.now();
@@ -122,6 +152,7 @@ export function normalizeRow(tableKey, item = {}) {
     source: ['manual', 'mvu_diff', 'sub_model', 'local'].includes(item.source) ? item.source : 'manual',
     sourceFloor: item.sourceFloor != null && Number.isFinite(Number(item.sourceFloor)) ? Number(item.sourceFloor) : null,
     sourceSwipe: item.sourceSwipe != null && Number.isFinite(Number(item.sourceSwipe)) ? Number(item.sourceSwipe) : null,
+    sourceFloors: normalizeSourceFloors(item.sourceFloors),
     locked: Boolean(item.locked),
     updatedAt: Number(item.updatedAt) || now,
   };
@@ -753,7 +784,7 @@ export function extractLocalVaultSupplement({
 export function applySupplementToVault(
   vault,
   supplement,
-  { source = 'sub_model', floor = null, swipeId = null, recordUndo = true } = {},
+  { source = 'sub_model', floor = null, swipeId = null, sourceFloors = null, recordUndo = true } = {},
 ) {
   const v = normalizeVault(vault);
   if (!supplement || typeof supplement !== 'object') {
@@ -764,17 +795,19 @@ export function applySupplementToVault(
     next.undoSnapshot = createUndoSnapshot(v, source);
   }
   const now = Date.now();
+  const normalizedFloors = normalizeSourceFloors(sourceFloors);
   let addedCount = 0;
   let updatedCount = 0;
 
   // events: 按标题去重追加
   for (const raw of supplement.events || []) {
-    const row = normalizeRow('events', { ...raw, source, sourceFloor: floor, sourceSwipe: swipeId, updatedAt: now });
+    const row = normalizeRow('events', { ...raw, source, sourceFloor: floor, sourceSwipe: swipeId, sourceFloors: normalizedFloors, updatedAt: now });
     if (!row) continue;
     const dup = next.events.find((e) => e.title === row.title && e.sourceFloor === row.sourceFloor);
     if (dup) {
       if (!dup.locked) {
         dup.detail = row.detail || dup.detail;
+        if (normalizedFloors.length) dup.sourceFloors = normalizedFloors;
         dup.updatedAt = now;
         updatedCount += 1;
       }
@@ -890,7 +923,7 @@ export function applySupplementToVault(
 
 export function filterVaultByLiveMessages(vault, liveMessages = null) {
   const v = normalizeVault(vault);
-  if (!Array.isArray(liveMessages) || liveMessages.length === 0) {
+  if (!Array.isArray(liveMessages)) {
     return { filtered: v, hiddenCount: 0 };
   }
   const maxFloor = liveMessages.length - 1;
@@ -899,13 +932,36 @@ export function filterVaultByLiveMessages(vault, liveMessages = null) {
   const keepRow = (row) => {
     if (!row) return false;
     if (row.locked || row.source === 'manual') return true;
+    const floors = Array.isArray(row.sourceFloors) ? row.sourceFloors : [];
+    if (floors.length > 0) {
+      for (const sf of floors) {
+        if (sf.floor > maxFloor) {
+          hiddenCount += 1;
+          return false;
+        }
+        const msg = liveMessages[sf.floor];
+        if (!msg) {
+          hiddenCount += 1;
+          return false;
+        }
+        if (sf.swipeId != null && msg.swipe_id != null && Number(msg.swipe_id) !== Number(sf.swipeId)) {
+          hiddenCount += 1;
+          return false;
+        }
+        if (sf.hash && computeFloorFingerprint(msg) !== sf.hash) {
+          hiddenCount += 1;
+          return false;
+        }
+      }
+      return true;
+    }
     if (row.sourceFloor != null && row.sourceFloor > maxFloor) {
       hiddenCount += 1;
       return false;
     }
     if (row.sourceFloor != null && row.sourceSwipe != null) {
       const msg = liveMessages[row.sourceFloor];
-      if (msg && msg.swipe_id != null && Number(msg.swipe_id) !== Number(row.sourceSwipe)) {
+      if (!msg || (msg.swipe_id != null && Number(msg.swipe_id) !== Number(row.sourceSwipe))) {
         hiddenCount += 1;
         return false;
       }

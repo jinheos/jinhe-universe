@@ -79,6 +79,7 @@ import {
   buildVaultPromptInjection,
   buildVaultSupplementPrompt,
   compactOldVaultEvents,
+  computeFloorFingerprint,
   deleteVaultRow,
   extractLocalVaultSupplement,
   extractMvuDiffToVault,
@@ -89,6 +90,22 @@ import {
   undoLastVaultBatch,
   upsertVaultRow,
 } from '../core/memory_vault.js';
+
+const _vaultLocks = new Map();
+async function withVaultLock(lockKey, fn) {
+  const prev = _vaultLocks.get(lockKey) || Promise.resolve();
+  let release;
+  const next = new Promise((r) => { release = r; });
+  const chain = prev.catch(() => {}).then(() => next);
+  _vaultLocks.set(lockKey, chain);
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (_vaultLocks.get(lockKey) === chain) _vaultLocks.delete(lockKey);
+  }
+}
 import { evaluateLuanhongVisibility, scrubLuanhongLeak } from '../core/luanhong_gate.js';
 import { AI_ROUTER_FEATURES, buildScribeConfigWithRoute, normalizeAiRouterConfig, resolveFeatureAiRoute } from '../core/ai_router.js';
 import {
@@ -981,6 +998,23 @@ export function createJinheUniverseAPI({
               false,
             );
           }
+          if (hostMode) {
+            const ctx = getSessionContext();
+            if (!ctx.cardId || !ctx.chatKey || ctx.isGroup || ctx.source === 'group_disabled') {
+              return errResp(requestId, 'WRONG_SESSION', '仅允许在有效单人会话中刻录石碑', false);
+            }
+            const curMeta = getCardMeta(ctx.cardId);
+            if (curMeta && curMeta.canPublish === false) {
+              return errResp(requestId, 'FORBIDDEN_PUBLISH', `当前卡片「${curMeta.title}」禁止刻录公开石碑`, false);
+            }
+            if (stoneObj?.source?.cardId && stoneObj.source.cardId !== ctx.cardId) {
+              return errResp(requestId, 'WRONG_SESSION', '石碑来源卡片与当前会话卡片不一致，已拒绝跨卡刻碑', false);
+            }
+            const declCaps = Array.isArray(ctx.declaration?.capabilities) ? ctx.declaration.capabilities : [];
+            if (!declCaps.includes('heritage.publish')) {
+              return errResp(requestId, 'NOT_ENABLED', '当前卡片未声明 heritage.publish 刻碑能力', false);
+            }
+          }
           const res = await store.saveStone(stoneObj, { origin: 'local', expectedParent });
           if (!res.ok) {
             return errResp(requestId, res.error.code, res.error.message, Boolean(res.error.retryable), res.error);
@@ -989,17 +1023,56 @@ export function createJinheUniverseAPI({
         });
       },
 
+      async getBranchHead({ timelineId = '', branchId = 'main' } = {}, { requestId = null } = {}) {
+        const tl = String(timelineId || '').trim();
+        const br = String(branchId || 'main').trim() || 'main';
+        if (!tl) return errResp(requestId, 'BAD_PARAMS', '缺少 timelineId');
+        const head = await store.getHead(tl, br);
+        return okResp(requestId, { head: head || null });
+      },
+
       async export(sha256, { requestId = null } = {}) {
         const rec = await store.getStone(sha256);
         if (!rec) return errResp(requestId, 'BAD_CODE', '未找到指定石碑指纹');
-        return okResp(requestId, { code: rec.code, sha256: rec.sha256, byteLength: rec.byteLength });
+        return okResp(requestId, { code: rec.code, sha256: rec.sha256, byteLength: rec.byteLength, stone: rec.stone });
       },
 
       async import(rawCode, { forceForeignSlot = false, requestId = null } = {}) {
         return withIdempotency(requestId, 'heritage.import', { rawCode, forceForeignSlot }, async () => {
-          const decoded = await decodeStoneV1(rawCode);
+          let codeToDecode = rawCode;
+          let declaredSha256 = null;
+          let declaredStone = null;
+          if (rawCode && typeof rawCode === 'object') {
+            codeToDecode = rawCode.code;
+            declaredSha256 = rawCode.sha256 || null;
+            declaredStone = rawCode.stone || null;
+          } else if (typeof rawCode === 'string' && rawCode.trim().startsWith('{')) {
+            try {
+              const parsed = JSON.parse(rawCode.trim());
+              if (parsed && typeof parsed === 'object' && typeof parsed.code === 'string') {
+                if (parsed.format && parsed.format !== 'jinhe-stone-v1') {
+                  return errResp(requestId, 'BAD_CODE', `不支持的石碑文件格式：${parsed.format}`);
+                }
+                codeToDecode = parsed.code;
+                declaredSha256 = parsed.sha256 || null;
+                declaredStone = parsed.stone || null;
+              }
+            } catch {
+              return errResp(requestId, 'BAD_CODE', '石碑 JSON 文件格式损坏，无法解析');
+            }
+          }
+          const decoded = await decodeStoneV1(codeToDecode);
           if (!decoded.ok) {
             return errResp(requestId, decoded.error.code, decoded.error.message, false, decoded.error);
+          }
+          if (declaredSha256 && String(declaredSha256).toLowerCase() !== String(decoded.data.sha256).toLowerCase()) {
+            return errResp(requestId, 'BAD_CODE', '石碑文件中的 sha256 与石碑码内容不一致，已拒绝导入');
+          }
+          if (declaredStone && typeof declaredStone === 'object') {
+            const reEnc = await encodeStoneV1(declaredStone);
+            if (!reEnc.ok || reEnc.data.sha256 !== decoded.data.sha256) {
+              return errResp(requestId, 'BAD_CODE', '石碑文件中的明文 stone 与石碑码不一致，已拒绝导入');
+            }
           }
           const saved = await store.saveStone(decoded.data.stone, {
             origin: 'imported',
@@ -1073,8 +1146,14 @@ export function createJinheUniverseAPI({
         const bkey = branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
         if (!cid || !ckey) return okResp(requestId, null);
         const binding = await store.getBinding(cid, ckey, bkey);
-        if (!binding || binding.originalWorld || !binding.stoneSha256) {
-          return okResp(requestId, { binding: binding || null, stone: null, distortions: [] });
+        if (!binding || binding.originalWorld || binding.rebindStatus === 'pending_rebind' || !binding.stoneSha256) {
+          return okResp(requestId, {
+            binding: binding || null,
+            stone: null,
+            sha256: null,
+            distortions: [],
+            pendingRebind: Boolean(binding?.rebindStatus === 'pending_rebind'),
+          });
         }
         const rec = await store.getStone(binding.stoneSha256);
         return okResp(requestId, {
@@ -1537,11 +1616,13 @@ export function createJinheUniverseAPI({
         const ckey = resolveScopedChatKey(params.chatKey, ctx);
         const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
         if (!cid || !ckey) return errResp(requestId, 'NO_SESSION', '请先打开金河角色卡会话');
-        const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-        const res = upsertVaultRow(raw, params.table, { ...(params.item || {}), source: params.item?.source || 'manual' });
-        if (!res.ok) return errResp(requestId, res.reason || 'INVALID_ROW', '条目内容为空或表名无效');
-        await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: res.vault });
-        return okResp(requestId, { vault: res.vault, row: res.row });
+        return withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
+          const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
+          const res = upsertVaultRow(raw, params.table, { ...(params.item || {}), source: params.item?.source || 'manual' });
+          if (!res.ok) return errResp(requestId, res.reason || 'INVALID_ROW', '条目内容为空或表名无效');
+          await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: res.vault });
+          return okResp(requestId, { vault: res.vault, row: res.row });
+        });
       },
 
       async deleteItem(params = {}, { requestId = null } = {}) {
@@ -1550,10 +1631,12 @@ export function createJinheUniverseAPI({
         const ckey = resolveScopedChatKey(params.chatKey, ctx);
         const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
         if (!cid || !ckey) return errResp(requestId, 'NO_SESSION', '请先打开金河角色卡会话');
-        const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-        const res = deleteVaultRow(raw, params.table, params.id);
-        await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: res.vault });
-        return okResp(requestId, { deleted: res.ok, vault: res.vault });
+        return withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
+          const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
+          const res = deleteVaultRow(raw, params.table, params.id);
+          await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: res.vault });
+          return okResp(requestId, { deleted: res.ok, vault: res.vault });
+        });
       },
 
       async setPlayerMemo(params = {}, { requestId = null } = {}) {
@@ -1562,10 +1645,24 @@ export function createJinheUniverseAPI({
         const ckey = resolveScopedChatKey(params.chatKey, ctx);
         const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
         if (!cid || !ckey) return errResp(requestId, 'NO_SESSION', '请先打开金河角色卡会话');
-        const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-        const vault = normalizeVault({ ...(raw || {}), playerMemo: String(params.memo || '').slice(0, 600), updatedAt: Date.now() });
-        await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault });
-        return okResp(requestId, { vault });
+        const hasMemo = Object.prototype.hasOwnProperty.call(params, 'memo') && params.memo !== undefined;
+        const hasPlayerMemo = Object.prototype.hasOwnProperty.call(params, 'playerMemo') && params.playerMemo !== undefined;
+        if (!hasMemo && !hasPlayerMemo) {
+          return errResp(requestId, 'MISSING_MEMO', '缺少 memo / playerMemo 参数，已拒绝覆写已有备忘');
+        }
+        const rawText = String(hasMemo ? params.memo : params.playerMemo);
+        const trimmed = rawText.trim();
+        return withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
+          const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
+          const existingMemo = String(raw?.playerMemo || '').trim();
+          if (!trimmed && existingMemo && params.allowClear !== true) {
+            return errResp(requestId, 'CLEAR_CONFIRM_REQUIRED', '清空已有备忘需显式传入 allowClear: true');
+          }
+          const truncated = rawText.length > 600;
+          const vault = normalizeVault({ ...(raw || {}), playerMemo: rawText.slice(0, 600), updatedAt: Date.now() });
+          await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault });
+          return okResp(requestId, { vault, truncated, writtenLength: vault.playerMemo.length });
+        });
       },
 
       async syncMvuNow(params = {}, { requestId = null } = {}) {
@@ -1686,13 +1783,29 @@ export function createJinheUniverseAPI({
           });
         }
 
-        const applied = applySupplementToVault(vault, parsedSupplement, {
-          source: usedAssistant ? 'sub_model' : 'local',
-          floor: endFloor,
-          swipeId: messages[endFloor]?.swipe_id ?? null,
-          recordUndo: true,
+        const sourceFloors = [];
+        for (let fi = startFloor; fi <= endFloor; fi += 1) {
+          if (messages[fi]) {
+            sourceFloors.push({
+              floor: fi,
+              swipeId: messages[fi]?.swipe_id ?? null,
+              hash: computeFloorFingerprint(messages[fi]),
+            });
+          }
+        }
+        const applied = await withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
+          const latestRaw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
+          const latestVault = normalizeVault(latestRaw);
+          const merged = applySupplementToVault(latestVault, parsedSupplement, {
+            source: usedAssistant ? 'sub_model' : 'local',
+            floor: endFloor,
+            swipeId: messages[endFloor]?.swipe_id ?? null,
+            sourceFloors,
+            recordUndo: true,
+          });
+          await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: merged.vault });
+          return merged;
         });
-        await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: applied.vault });
         return okResp(requestId, {
           vault: applied.vault,
           usedAssistant,
@@ -1791,7 +1904,11 @@ export function createJinheUniverseAPI({
 
         const binding = cid && ckey ? await store.getBinding(cid, ckey, bkey) : null;
         const stoneRecord =
-          allowCrossEraHistory && binding && !binding.originalWorld && binding.stoneSha256
+          allowCrossEraHistory &&
+          binding &&
+          !binding.originalWorld &&
+          binding.rebindStatus !== 'pending_rebind' &&
+          binding.stoneSha256
             ? await store.getStone(binding.stoneSha256)
             : null;
         const guestStoneRecords = [];
@@ -2197,6 +2314,9 @@ export function createJinheUniverseAPI({
           height = 1216,
           steps = 28,
           scale = 6,
+          seed = null,
+          regenerateKey = null,
+          requestId: paramRequestId = null,
           referenceImageBase64 = '',
           referenceStrength = 0.6,
           referenceFidelity = 0.6,
@@ -2209,6 +2329,7 @@ export function createJinheUniverseAPI({
         const settings = await store.getSettings();
         const cfg = normalizeMediaHubConfig(settings.mediaHub);
         const liveST = stContext || getSTContext();
+        const effectiveReqId = paramRequestId ?? requestId ?? null;
         const res = await generateScheduledImage({
           track,
           channel,
@@ -2218,6 +2339,9 @@ export function createJinheUniverseAPI({
           height,
           steps,
           scale,
+          seed,
+          regenerateKey,
+          requestId: effectiveReqId,
           referenceImageBase64,
           referenceStrength,
           referenceFidelity,
@@ -2936,6 +3060,29 @@ export function createJinheUniverseAPI({
       },
 
       // ── 三期：角色轻量穿搭套组 ──
+      async listOutfits({ cardId = null, actorKey = '', name = '', category = '' } = {}, { requestId = null } = {}) {
+        const ctx = getSessionContext();
+        const cid = cardId || ctx.cardId || 'global';
+        const key = normalizeActorKey(actorKey, name);
+        if (!key) return errResp(requestId, 'BAD_ACTOR_KEY', '请先选择一位人物');
+        const { data } = await api.characterStudio._loadStore(cid);
+        const rec = data.records[key] || createBlankCharacterRecord(key, name);
+        const listed = listCharacterOutfits(rec, { category });
+        const mapOutfit = (o) => ({
+          ...o,
+          isFavorite: Boolean(o.favorite),
+          prompt: [o.clothing, o.accessories, o.tags].filter(Boolean).join(', '),
+        });
+        const outfits = (listed.all || []).map(mapOutfit);
+        return okResp(requestId, {
+          actorKey: key,
+          outfits,
+          custom: (listed.custom || []).map(mapOutfit),
+          builtIn: (listed.builtIn || []).map(mapOutfit),
+          categories: listed.categories || [],
+        });
+      },
+
       async saveOutfit({ cardId = null, actorKey = '', name = '', outfit = {} } = {}, { requestId = null } = {}) {
         const ctx = getSessionContext();
         const cid = cardId || ctx.cardId || 'global';
@@ -5518,11 +5665,18 @@ export function createJinheUniverseAPI({
         try {
           const artRes = await api.characterStudio?.listPromptPresets?.();
           if (artRes?.ok) artistPresets = artRes.data?.custom || artRes.data?.presets?.filter((p) => !p.builtIn) || [];
+          const loaded = await api.characterStudio?._loadStore?.(cid);
+          const records = loaded?.data?.records || {};
           if (actorKey) {
-            const loaded = await api.characterStudio?._loadStore?.(cid);
             const key = normalizeActorKey(actorKey);
-            const rec = loaded?.data?.records?.[key];
-            if (rec) wardrobeOutfits = rec.outfits || [];
+            const rec = records[key];
+            if (rec) wardrobeOutfits = (rec.outfits || []).map((o) => ({ ...o, actorKey: key }));
+          } else {
+            for (const [rk, rec] of Object.entries(records)) {
+              for (const o of rec?.outfits || []) {
+                wardrobeOutfits.push({ ...o, actorKey: rk });
+              }
+            }
           }
         } catch {
           // 忽略可选人物库读取失败
@@ -5547,13 +5701,21 @@ export function createJinheUniverseAPI({
         const prevMp = normalizeMemoryPromptsConfig(prevScribe.memoryPrompts);
         const prevRouter = normalizeAiRouterConfig(settings.aiRouter);
 
+        let importedMemoryPrompts = 0;
         const mergedMpPresets = [...prevMp.customPresets];
         for (const p of b.memoryPromptPresets) {
-          if (!mergedMpPresets.some((x) => x.id === p.id || x.name === p.name)) mergedMpPresets.push(p);
+          if (!mergedMpPresets.some((x) => x.id === p.id || x.name === p.name)) {
+            mergedMpPresets.push(p);
+            importedMemoryPrompts += 1;
+          }
         }
+        let importedAiRouterPresets = 0;
         const mergedRouterPresets = [...prevRouter.presets];
         for (const p of b.aiRouterPresets) {
-          if (!mergedRouterPresets.some((x) => x.id === p.id || x.name === p.name)) mergedRouterPresets.push(p);
+          if (!mergedRouterPresets.some((x) => x.id === p.id || x.name === p.name)) {
+            mergedRouterPresets.push(p);
+            importedAiRouterPresets += 1;
+          }
         }
         await store.updateSettings((s) => {
           s.scribeAssistants = normalizeScribeConfig({
@@ -5575,19 +5737,27 @@ export function createJinheUniverseAPI({
           }
           return s;
         });
+        let importedArtistPresets = 0;
+        for (const ap of b.artistPresets || []) {
+          const r = await api.characterStudio?.savePromptPreset?.(ap);
+          if (r?.ok) importedArtistPresets += 1;
+        }
         let importedOutfits = 0;
-        if (actorKey && b.wardrobeOutfits.length > 0) {
+        if ((b.wardrobeOutfits || []).length > 0) {
           const ctx = getSessionContext();
           const cid = cardId || ctx.cardId || 'global';
           for (const outfit of b.wardrobeOutfits) {
-            const r = await api.characterStudio?.saveOutfit?.({ cardId: cid, actorKey, outfit });
+            const targetActor = actorKey || outfit.actorKey || '';
+            if (!targetActor) continue;
+            const r = await api.characterStudio?.saveOutfit?.({ cardId: cid, actorKey: targetActor, outfit });
             if (r?.ok) importedOutfits += 1;
           }
         }
         return okResp(requestId, {
           title: b.title,
-          importedMemoryPrompts: b.memoryPromptPresets.length,
-          importedAiRouterPresets: b.aiRouterPresets.length,
+          importedMemoryPrompts,
+          importedAiRouterPresets,
+          importedArtistPresets,
           importedOutfits,
           appliedChannelTemplates: Boolean(applyChannelTemplates),
         });

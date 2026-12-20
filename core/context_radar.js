@@ -125,8 +125,14 @@ export function buildSceneContext({
   const pinnedSet = new Set(pinnedEntityIds || []);
   const directorCue = buildDirectorCue(directorConfig);
 
+  const isPendingRebind = Boolean(binding && binding.rebindStatus === 'pending_rebind');
   const hasStoneAccess = Boolean(
-    allowCrossEraHistory && binding && !binding.originalWorld && binding.injectEnabled && stoneRecord?.stone,
+    allowCrossEraHistory &&
+      binding &&
+      !binding.originalWorld &&
+      !isPendingRebind &&
+      binding.injectEnabled &&
+      stoneRecord?.stone,
   );
   const validChronicleItems = (chronicleItems || []).filter((c) => c && !mutedSet.has(c.entityId || c.id));
 
@@ -145,11 +151,13 @@ export function buildSceneContext({
         ? 'MEMORY_MODE_OFF'
         : !binding
           ? 'UNBOUND'
-          : binding.originalWorld
-            ? 'ORIGINAL_WORLD'
-            : !binding.injectEnabled
-              ? 'INJECT_DISABLED'
-              : 'NO_STONE',
+          : isPendingRebind
+            ? 'PENDING_REBIND'
+            : binding.originalWorld
+              ? 'ORIGINAL_WORLD'
+              : !binding.injectEnabled
+                ? 'INJECT_DISABLED'
+                : 'NO_STONE',
     };
   }
 
@@ -177,6 +185,31 @@ export function buildSceneContext({
       for (const s of mainResolved.sites) candidates.push({ ...s, priority: 10, kind: 'stone' });
       for (const r of mainResolved.relics) candidates.push({ ...r, priority: 8, kind: 'stone' });
       if (mainResolved.lawClue) candidates.push({ ...mainResolved.lawClue, priority: 5, kind: 'stone' });
+      for (const fig of mainResolved.figures || []) {
+        if (!fig?.name) continue;
+        const figParts = [fig.role, fig.relation, fig.note].filter(Boolean).join('，');
+        candidates.push({
+          ruleId: 'stone.figure.v1',
+          entityId: `figure.${fig.name}`,
+          keywords: [fig.name],
+          sourceLabel: '跨世旧人录',
+          text: `旧碑记有故人「${fig.name}」${figParts ? `（${figParts}）` : ''}。`,
+          priority: 6,
+          kind: 'stone',
+        });
+      }
+      for (const ev of mainResolved.events || []) {
+        if (!ev?.title) continue;
+        candidates.push({
+          ruleId: 'stone.event.v1',
+          entityId: `event.${ev.title}`,
+          keywords: [ev.title],
+          sourceLabel: '跨世旧事',
+          text: `旧碑载「${ev.title}」${ev.time ? `（${ev.time}）` : ''}：${ev.text || ''}`,
+          priority: 4,
+          kind: 'stone',
+        });
+      }
     }
 
     // 异客碑池候选（低优先级，不抢主线）

@@ -718,16 +718,19 @@ async function bootstrap() {
     eventsBound = true;
 
     const ev = liveCtx.event_types;
+    let uiRefreshSeq = 0;
     const resetAndSync = (reconcile=false) => {
       promptSyncSeq += 1;
+      uiRefreshSeq += 1;
       api.invalidateSessionEpoch();
       api.clearLastTelemetry();
       clearExtensionPrompt(getSTContext());
-      const syncSeq=promptSyncSeq;
-      const cleanup=reconcile ? api.crossCard.reconcile() : Promise.resolve();
-      cleanup.then(()=>syncSeq===promptSyncSeq && syncPromptForCurrentChat()).catch(() => {});
+      const syncSeq = promptSyncSeq;
+      const myUiSeq = uiRefreshSeq;
+      const cleanup = reconcile ? api.crossCard.reconcile() : Promise.resolve();
+      cleanup.then(() => syncSeq === promptSyncSeq && syncPromptForCurrentChat()).catch(() => {});
       setTimeout(() => {
-        if (syncSeq !== promptSyncSeq) return;
+        if (myUiSeq !== uiRefreshSeq) return;
         scanBubblesNow();
         syncSideCompanion();
         floorIllustCtrl?.refreshAll?.();

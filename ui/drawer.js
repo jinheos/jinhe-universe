@@ -1343,16 +1343,48 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
     const settings = await api.store.getSettings();
     const guestSet = new Set(settings.guestStoneHashes || []);
 
-    // 导入石碑码面板
+    // 导入石碑码 / 石碑文件面板
     const textarea = el('textarea', {
       className: 'jh-textarea',
       rows: 3,
       value: pendingConflictCode,
-      placeholder: '在此粘贴 JH1.<正文>.<16位校验> 石碑码（导入前将自动执行 SHA-256 校验与提示词注入检查）',
+      placeholder: '在此粘贴 JH1.<正文>.<16位校验> 石碑码，或粘贴 / 导入 .jinhe-stone.json 石碑文件（自动执行 SHA-256 与字段一致性校验）',
+    });
+    const fileInput = el('input', {
+      type: 'file',
+      accept: '.json,.jinhe-stone.json,application/json',
+      style: { display: 'none' },
+    });
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (!file) return;
+      try {
+        const text = await file.text();
+        textarea.value = text;
+        const res = await api.heritage.import(text);
+        if (!res.ok) {
+          if (res.error.code === 'CONFLICT') {
+            pendingConflictCode = text.trim();
+            toast('发现同号异容冲突：已拒绝覆盖，可点击「以独立外来槽位隔离收藏」并存', 'error');
+            render();
+            return;
+          }
+          toast(`文件导入拒绝 [${res.error.code}]：${res.error.message}`, 'error');
+          return;
+        }
+        pendingConflictCode = '';
+        textarea.value = '';
+        toast(`已从文件收藏：${res.data.record.stone.clan}氏 v${res.data.record.stone.revision}`);
+        render();
+      } catch (err) {
+        toast(`读取石碑文件失败：${err?.message || err}`, 'error');
+      }
     });
     const importBox = el('div', { className: 'jh-card' }, [
-      el('div', { className: 'jh-card-title', text: '导入 / 收藏石碑码（JH1 协议 v1）' }),
+      el('div', { className: 'jh-card-title', text: '导入 / 收藏石碑（JH1 石碑码或 .jinhe-stone.json）' }),
       textarea,
+      fileInput,
       el('div', { className: 'jh-row-actions' }, [
         el('button', {
           type: 'button',
@@ -1376,6 +1408,12 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
             toast(`已收藏：${res.data.record.stone.clan}氏 v${res.data.record.stone.revision}`);
             render();
           },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'jh-btn',
+          text: '从文件导入 (.json)',
+          onClick: () => fileInput.click(),
         }),
         pendingConflictCode
           ? el('button', {

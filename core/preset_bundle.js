@@ -88,12 +88,14 @@ export function exportPresetBundle({
         .slice(0, 40)
         .map((o) => stripSecretsDeep({
           id: String(o.id || '').slice(0, 64),
+          actorKey: String(o.actorKey || '').slice(0, 80),
           name: String(o.name || '').slice(0, 48),
           category: String(o.category || '自定义').slice(0, 24),
           tags: String(o.tags || '').slice(0, 600),
           clothing: String(o.clothing || '').slice(0, 400),
           accessories: String(o.accessories || '').slice(0, 400),
           note: String(o.note || '').slice(0, 200),
+          favorite: Boolean(o.favorite),
         }))
     : [];
 

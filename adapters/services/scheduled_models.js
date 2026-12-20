@@ -71,7 +71,7 @@ export function jobHistory(store, { storage = null, nowFn = () => Date.now() } =
   return {
     loadJobs() {
       try {
-        return readSync();
+        return retainRelevant(readSync(), nowFn());
       } catch {
         return [];
       }

@@ -583,14 +583,32 @@ export class JinheStore {
     return all.filter((r) => r.userSpace === this.userSpace);
   }
 
+  async _withStoneLock(lockKey, fn) {
+    if (!this._stoneLocks) this._stoneLocks = new Map();
+    const prev = this._stoneLocks.get(lockKey) || Promise.resolve();
+    let release;
+    const next = new Promise((r) => { release = r; });
+    const chain = prev.catch(() => {}).then(() => next);
+    this._stoneLocks.set(lockKey, chain);
+    await prev.catch(() => {});
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this._stoneLocks.get(lockKey) === chain) this._stoneLocks.delete(lockKey);
+    }
+  }
+
   /**
-   * 刻碑 / 收藏石碑（含防覆盖、版本连续性与父子谱系校验）
+   * 刻碑 / 收藏石碑（含防覆盖、版本连续性与父子谱系校验，同分支串行锁防并发覆写）
    */
   async saveStone(stoneObj, { origin = 'local', expectedParent = undefined, forceForeignSlot = false } = {}) {
     const encoded = await encodeStoneV1(stoneObj);
     if (!encoded.ok) return encoded;
 
     const { stone, sha256, code, byteLength } = encoded.data;
+    const lockKey = `${this.userSpace}::${stone.timelineId}::${stone.branchId}`;
+    return this._withStoneLock(lockKey, async () => {
     const existingSameHash = await this.getStone(sha256);
     if (existingSameHash) {
       return {
@@ -723,6 +741,7 @@ export class JinheStore {
         code,
       },
     };
+    });
   }
 
   async importStoneCode(rawCode, options = {}) {

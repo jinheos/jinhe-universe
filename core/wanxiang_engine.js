@@ -148,9 +148,10 @@ export const BUILTIN_CARD_PRESETS = Object.freeze({
       { id: 'memory', label: '旧日留痕', icon: '痕', order: 6 },
     ],
     metrics: [
-      { id: 'day', label: '学期日程', path: ['时间', '校园.日期', 'scene.time'], kind: 'badge', priority: 'pin' },
-      { id: 'place', label: '校园位置', path: ['地点', 'scene.placeName'], kind: 'badge', priority: 'pin' },
-      { id: 'energy', label: '精力值', path: ['主角.精力', '精力'], kind: 'meter', max: 100, priority: 'pin' },
+      { id: 'day', label: '学期日程', path: ['世界.日期', '世界.时间', '世界.时段', '时间', '校园.日期', 'scene.time'], kind: 'badge', priority: 'pin' },
+      { id: 'place', label: '校园位置', path: ['世界.当前地点', '环境.当前位置', '地点', 'scene.placeName'], kind: 'badge', priority: 'pin' },
+      { id: 'cash', label: '持有金钱', path: ['主角.持有金钱', '主角.金钱', 'cash'], kind: 'counter', priority: 'pin' },
+      { id: 'weather', label: '天气', path: ['世界.天气', '环境.天气'], kind: 'badge', priority: 'normal' },
     ],
     slots: [],
   },
@@ -632,7 +633,7 @@ export function buildWanxiangSnapshot({
   const timeText = [datePart, periodPart, weatherPart].filter(Boolean).join(' · ');
   const placeName = String(
     sniff?.placeName ||
-      resolvePathValue(activeStat, ['地点', 'scene.placeName', 'scene.location_name', '世界.地点', '当前地点']) ||
+      resolvePathValue(activeStat, ['世界.当前地点', '环境.当前位置', '地点', 'scene.placeName', 'scene.location_name', '世界.地点', '当前地点']) ||
       '',
   ).trim();
   const placeId = String(
@@ -697,6 +698,20 @@ export function buildWanxiangSnapshot({
           !isPhysicallyPresentActor(person, { cardId }) ||
           typeof person.name !== 'string' || !person.name.trim() || person.name.includes('_')) continue;
       rawObj = person;
+    } else if (cardId === 'jinhe.modern.campus' && !rawObj) {
+      const focusHit = Array.isArray(activeStat['在场焦点状态'])
+        ? activeStat['在场焦点状态'].find((it) => it && typeof it === 'object' && String(it['角色'] || it['姓名'] || it.name || '').trim() === a.name)
+        : null;
+      const affVal = activeStat['好感度']?.[a.name];
+      const rivalObj = activeStat['男配']?.[a.name];
+      rawObj = {
+        姓名: a.name,
+        ...(affVal !== undefined ? { 好感度: affVal } : {}),
+        ...(focusHit?.['状态'] || focusHit?.['当前状态'] ? { 当前状态: focusHit['状态'] || focusHit['当前状态'] } : {}),
+        ...(focusHit?.['衣着'] ? { 衣着: focusHit['衣着'] } : {}),
+        ...(focusHit?.['心声'] || focusHit?.['内心独白'] ? { 内心独白: focusHit['心声'] || focusHit['内心独白'] } : {}),
+        ...(rivalObj && typeof rivalObj === 'object' ? { 阶段: rivalObj['阶段'], 阵营: rivalObj['阵营'] } : {}),
+      };
     } else if (rawObj) {
       if (!visibleRecord(rawObj)) continue;
       if (!isPhysicallyPresentActor(rawObj, { cardId })) continue;
@@ -762,6 +777,16 @@ export function buildWanxiangSnapshot({
   if ((cardId === 'jinhe.modern.county' || cardId === 'jinhe.modern.carnation') && visibleRecord(activeStat.active_girls) && offStageCast.length < 6) {
     for (const [k, rawObj] of Object.entries(activeStat.active_girls)) {
       pushOffStage(k, rawObj, { requireCleanName: true });
+      if (offStageCast.length >= 6) break;
+    }
+  }
+  if (cardId === 'jinhe.modern.campus' && offStageCast.length < 6) {
+    const appeared = activeStat['已出场角色'] && typeof activeStat['已出场角色'] === 'object' ? activeStat['已出场角色'] : {};
+    const affMap = activeStat['好感度'] && typeof activeStat['好感度'] === 'object' ? activeStat['好感度'] : {};
+    for (const [name, isApp] of Object.entries(appeared)) {
+      if (isApp !== true) continue;
+      const synth = { 姓名: name, ...(affMap[name] !== undefined ? { 好感度: affMap[name] } : {}) };
+      pushOffStage(name, synth);
       if (offStageCast.length >= 6) break;
     }
   }

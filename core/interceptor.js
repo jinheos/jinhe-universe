@@ -554,14 +554,44 @@ export function sniffSessionStateFromChat(cardId, messages = []) {
         : '';
     result.placeName = envPlace || worldPlace || scenePlace;
 
-    extractGenericPresentActors(result, cardId, stat);
-
     const lhState = parseCampusLuanhongState(stat);
     result.campusStage = lhState.campusStage;
     result.campusStageLabel = lhState.campusStageLabel;
     result.tianyiLockReleased = lhState.tianyiLockReleased;
     result.ancientMemoryUnlocked = lhState.ancientMemoryUnlocked;
     result.luanhongUnlocked = lhState.canRevealName;
+
+    // 优先读取《金河大学·浮世绘》真实在场字段 stat['在场焦点状态']（数组元素可为字符串或 { 角色, 状态 }）
+    const seenIds = new Set();
+    if (Array.isArray(stat['在场焦点状态'])) {
+      for (const item of stat['在场焦点状态']) {
+        const rawName = typeof item === 'string'
+          ? item.trim()
+          : item && typeof item === 'object'
+            ? String(item['角色'] || item['姓名'] || item.name || '').trim()
+            : '';
+        if (!rawName) continue;
+        if (/乱红|luanhong/i.test(rawName) && !lhState.canRevealName) continue;
+        const stableId = `${cardId}::${rawName}`;
+        if (seenIds.has(stableId)) continue;
+        seenIds.add(stableId);
+        result.presentActors.push({
+          actorId: stableId,
+          sourceKey: rawName,
+          name: rawName,
+        });
+        result.presentActorIds.push(rawName);
+      }
+    }
+    if (result.presentActors.length === 0) {
+      extractGenericPresentActors(result, cardId, stat);
+      if (!lhState.canRevealName) {
+        result.presentActors = result.presentActors.filter(
+          (a) => !/乱红|luanhong/i.test(String(a?.actorId || '')) && !/乱红/.test(String(a?.name || '')),
+        );
+        result.presentActorIds = result.presentActorIds.filter((id) => !/乱红|luanhong/i.test(String(id || '')));
+      }
+    }
     return result;
   }
 

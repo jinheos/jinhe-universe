@@ -460,25 +460,29 @@ export function buildCompactMvuSnapshot(statData) {
 export function extractMvuDiffToVault(
   vault,
   currentStatData,
-  { floor = null, swipeId = null, recordUndo = false } = {},
+  { floor = null, swipeId = null, recordUndo = false, allowFloorRollback = false } = {},
 ) {
   const v = normalizeVault(vault);
   const curr = buildCompactMvuSnapshot(currentStatData);
   if (!curr) {
-    return { vault: v, changes: [], diffSummary: '', anchors: { date: '', place: '', presentActors: [] } };
+    return { vault: v, synced: false, changes: [], diffSummary: '', anchors: { date: '', place: '', presentActors: [] } };
   }
-  // 单调楼层保护：禁止旧楼层异步回包覆盖更新楼层的 MVU 快照
-  if (v.lastMvuFloor != null && floor != null && Number.isFinite(Number(floor)) && Number(floor) < Number(v.lastMvuFloor)) {
+  const hasNumericFloor = floor != null && Number.isFinite(Number(floor));
+  const isLowerFloor = v.lastMvuFloor != null && hasNumericFloor && Number(floor) < Number(v.lastMvuFloor);
+  // 单调楼层保护：禁止旧楼层异步回包覆盖更新楼层的 MVU 快照；真实删楼后的主动同步（allowFloorRollback）允许按当前有效楼重建
+  if (isLowerFloor && !allowFloorRollback) {
     return {
       vault: v,
+      synced: false,
       changes: [],
       diffSummary: '',
       skippedStaleFloor: true,
       anchors: { date: curr.date || '', place: curr.place || '', presentActors: curr.presentActors || [] },
     };
   }
+  const rolledBackFromFloor = isLowerFloor && allowFloorRollback ? Number(v.lastMvuFloor) : null;
 
-  const prev = v.lastMvuSnapshot;
+  const prev = rolledBackFromFloor !== null ? null : v.lastMvuSnapshot;
   const changes = [];
   const next = normalizeVault(v);
   if (recordUndo) {
@@ -631,6 +635,9 @@ export function extractMvuDiffToVault(
 
   return {
     vault: next,
+    synced: true,
+    skippedStaleFloor: false,
+    rolledBackFromFloor,
     changes,
     diffSummary: changes.join('\n'),
     anchors: {

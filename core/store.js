@@ -454,6 +454,55 @@ class IndexedDbDriver {
       tx.onabort = () => fail(tx.error || new Error('STORAGE_ABORTED'));
     });
   }
+  /**
+   * 单跨表读写事务内原子完成 heads 冲突检查、stones 正文写入与 heads 推进
+   */
+  async commitStoneAtomic(headKey, stoneKey, checkAndBuild) {
+    const db = await this._open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['heads', 'stones'], 'readwrite');
+      const headsStore = tx.objectStore('heads');
+      const stonesStore = tx.objectStore('stones');
+      let decision = null;
+      let settled = false;
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
+      const getReq = headsStore.get(headKey);
+      getReq.onerror = () => fail(getReq.error || new Error('STORAGE_DENIED'));
+      getReq.onsuccess = () => {
+        const existing = getReq.result ? clone(getReq.result.value) : null;
+        try {
+          decision = checkAndBuild(existing);
+        } catch (err) {
+          try {
+            tx.abort();
+          } catch {
+            // 忽略已中止事务的二次异常
+          }
+          fail(err);
+          return;
+        }
+        if (decision && decision.allow) {
+          const putStoneReq = stonesStore.put({ _pk: stoneKey, value: clone(decision.stoneRecord) });
+          putStoneReq.onerror = () => fail(putStoneReq.error || new Error('STORAGE_DENIED'));
+          if (decision.shouldWriteHead && decision.headValue) {
+            const putHeadReq = headsStore.put({ _pk: headKey, value: clone(decision.headValue) });
+            putHeadReq.onerror = () => fail(putHeadReq.error || new Error('STORAGE_DENIED'));
+          }
+        }
+      };
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve(decision);
+      };
+      tx.onerror = () => fail(tx.error || new Error('STORAGE_DENIED'));
+      tx.onabort = () => fail(tx.error || new Error('STORAGE_ABORTED'));
+    });
+  }
 }
 
 import { createServerLedger } from './server_ledger.js';
@@ -704,6 +753,7 @@ export class JinheStore {
     }
 
     const headKey = this._headKey(stone.timelineId, stone.branchId);
+    const stoneKey = this._stoneKey(sha256);
     const shouldAdvanceHead = !conflictRec || !forceForeignSlot;
     let head = null;
 
@@ -712,76 +762,6 @@ export class JinheStore {
         ok: false,
         error: { code: 'WRONG_SESSION', message: '刻碑前检测到会话或授权状态变化，已取消写入', retryable: false },
       };
-    }
-
-    if (shouldAdvanceHead && typeof this.driver.compareAndPut === 'function') {
-      const headDecision = await this.driver.compareAndPut('heads', headKey, (currentHead) => {
-        if (typeof verifySession === 'function' && !verifySession()) {
-          return { allow: false, code: 'WRONG_SESSION', message: '刻碑前检测到会话已切换，已取消写入', retryable: false };
-        }
-        const currentHeadHash = currentHead ? currentHead.headSha256 : null;
-        if (expectedParent !== undefined && currentHeadHash !== expectedParent) {
-          return {
-            allow: false,
-            code: 'CONFLICT',
-            message: '检测到并发续刻冲突：当前分支头已变化，请刷新后重试',
-            retryable: true,
-          };
-        }
-        if (origin === 'local' && currentHead && stone.revision <= currentHead.revision && currentHead.headSha256 !== sha256) {
-          return {
-            allow: false,
-            code: 'CONFLICT',
-            message: `检测到同版或旧版并发刻碑冲突（分支已有 v${currentHead.revision}），请刷新后重试`,
-            retryable: true,
-          };
-        }
-        const nextHead =
-          !currentHead || stone.revision > currentHead.revision
-            ? {
-                userSpace: this.userSpace,
-                timelineId: stone.timelineId,
-                branchId: stone.branchId,
-                revision: stone.revision,
-                headSha256: sha256,
-                clan: stone.clan,
-                updatedAt: Date.now(),
-              }
-            : currentHead;
-        return { allow: true, value: nextHead, prevHead: currentHead };
-      });
-      if (!headDecision.allow) {
-        return {
-          ok: false,
-          error: {
-            code: headDecision.code || 'CONFLICT',
-            message: headDecision.message || '检测到并发续刻冲突，请刷新后重试',
-            retryable: Boolean(headDecision.retryable),
-          },
-        };
-      }
-      head = headDecision.prevHead || null;
-    } else {
-      head = await this.getHead(stone.timelineId, stone.branchId);
-      if (typeof verifySession === 'function' && !verifySession()) {
-        return {
-          ok: false,
-          error: { code: 'WRONG_SESSION', message: '刻碑前检测到会话已切换，已取消写入', retryable: false },
-        };
-      }
-      if (expectedParent !== undefined) {
-        const currentHeadHash = head ? head.headSha256 : null;
-        if (currentHeadHash !== expectedParent) {
-          return {
-            ok: false,
-            error: {
-              code: 'CONFLICT',
-              message: '检测到并发续刻冲突：当前分支头已变化，请刷新后重试',
-              retryable: true,
-            },
-          };
-        }
-      }
     }
 
     const record = {
@@ -797,7 +777,143 @@ export class JinheStore {
       savedAt: Date.now(),
     };
 
-    await this.driver.put('stones', this._stoneKey(sha256), record);
+    const evaluateHeadTransition = (currentHead) => {
+      if (typeof verifySession === 'function' && !verifySession()) {
+        return { allow: false, code: 'WRONG_SESSION', message: '刻碑前检测到会话已切换，已取消写入', retryable: false };
+      }
+      const currentHeadHash = currentHead ? currentHead.headSha256 : null;
+      if (expectedParent !== undefined && currentHeadHash !== expectedParent) {
+        return {
+          allow: false,
+          code: 'CONFLICT',
+          message: '检测到并发续刻冲突：当前分支头已变化，请刷新后重试',
+          retryable: true,
+        };
+      }
+      if (origin === 'local' && currentHead && stone.revision <= currentHead.revision && currentHead.headSha256 !== sha256) {
+        return {
+          allow: false,
+          code: 'CONFLICT',
+          message: `检测到同版或旧版并发刻碑冲突（分支已有 v${currentHead.revision}），请刷新后重试`,
+          retryable: true,
+        };
+      }
+      const willAdvance = shouldAdvanceHead && (!currentHead || stone.revision > currentHead.revision);
+      const nextHead = willAdvance
+        ? {
+            userSpace: this.userSpace,
+            timelineId: stone.timelineId,
+            branchId: stone.branchId,
+            revision: stone.revision,
+            headSha256: sha256,
+            clan: stone.clan,
+            updatedAt: Date.now(),
+          }
+        : currentHead;
+      return {
+        allow: true,
+        value: nextHead,
+        headValue: nextHead,
+        shouldWriteHead: willAdvance,
+        prevHead: currentHead || null,
+        stoneRecord: record,
+      };
+    };
+
+    // 1) 优先使用支持跨表原子事务的驱动（IndexedDB 单事务同时写 stones + heads）
+    if (typeof this.driver.commitStoneAtomic === 'function') {
+      const atomicDecision = await this.driver.commitStoneAtomic(headKey, stoneKey, evaluateHeadTransition);
+      if (!atomicDecision?.allow) {
+        return {
+          ok: false,
+          error: {
+            code: atomicDecision?.code || 'CONFLICT',
+            message: atomicDecision?.message || '检测到并发续刻冲突，请刷新后重试',
+            retryable: Boolean(atomicDecision?.retryable),
+          },
+        };
+      }
+      return {
+        ok: true,
+        data: {
+          status: 'saved',
+          record,
+          sha256,
+          code,
+        },
+      };
+    }
+
+    // 2) 兼容内存驱动或自定义模拟驱动：compareAndPut 判重推进 heads，写 stones 前再验会话，失败立即回滚 heads
+    let headAdvanced = false;
+    let prevHeadSnapshot = null;
+    const rollbackHead = async () => {
+      if (!headAdvanced) return;
+      try {
+        if (typeof this.driver.compareAndPut === 'function') {
+          await this.driver.compareAndPut('heads', headKey, (cur) => {
+            if (!cur || cur.headSha256 !== sha256) return { allow: false };
+            return { allow: true, value: prevHeadSnapshot };
+          });
+        } else if (prevHeadSnapshot) {
+          await this.driver.put('heads', headKey, prevHeadSnapshot);
+        }
+        if (prevHeadSnapshot === null && typeof this.driver.delete === 'function') {
+          const cur = await this.driver.get('heads', headKey);
+          if (!cur || cur.headSha256 === sha256) {
+            await this.driver.delete('heads', headKey);
+          }
+        }
+      } catch {
+        // 回滚失败不掩盖原始错误
+      }
+    };
+
+    if (shouldAdvanceHead && typeof this.driver.compareAndPut === 'function') {
+      const headDecision = await this.driver.compareAndPut('heads', headKey, evaluateHeadTransition);
+      if (!headDecision.allow) {
+        return {
+          ok: false,
+          error: {
+            code: headDecision.code || 'CONFLICT',
+            message: headDecision.message || '检测到并发续刻冲突，请刷新后重试',
+            retryable: Boolean(headDecision.retryable),
+          },
+        };
+      }
+      head = headDecision.prevHead || null;
+      prevHeadSnapshot = headDecision.prevHead || null;
+      headAdvanced = Boolean(headDecision.shouldWriteHead);
+    } else {
+      head = await this.getHead(stone.timelineId, stone.branchId);
+      const check = evaluateHeadTransition(head);
+      if (!check.allow) {
+        return {
+          ok: false,
+          error: {
+            code: check.code || 'CONFLICT',
+            message: check.message || '检测到并发续刻冲突，请刷新后重试',
+            retryable: Boolean(check.retryable),
+          },
+        };
+      }
+    }
+
+    // 写正文前最后一次会话检查：若在判重后发生切聊，立刻回滚 heads 并拒写正文
+    if (typeof verifySession === 'function' && !verifySession()) {
+      await rollbackHead();
+      return {
+        ok: false,
+        error: { code: 'WRONG_SESSION', message: '刻碑写入正文前检测到会话已切换，已回滚分支头并取消写入', retryable: false },
+      };
+    }
+
+    try {
+      await this.driver.put('stones', stoneKey, record);
+    } catch (err) {
+      await rollbackHead();
+      throw err;
+    }
 
     if (shouldAdvanceHead && typeof this.driver.compareAndPut !== 'function' && (!head || stone.revision > head.revision)) {
       await this.driver.put('heads', headKey, {

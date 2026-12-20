@@ -3,7 +3,7 @@ import { buildSameEraPublicPreview } from '../../core/context_radar.js';
 import { resolveSourceValidity } from '../../core/source_validity.js';
 import { pruneInvalidCommitments } from '../../core/memo_goals_engine.js';
 
-const pair = ['jinhe.modern.county', 'jinhe.modern.campus'];
+const MODERN_PEERS = ['jinhe.modern.county', 'jinhe.modern.campus', 'jinhe.modern.carnation'];
 
 function scope(ctx) {
   if (!ctx?.cardId || !ctx.chatKey || ctx.isGroup || ctx.isGroupChat) return null;
@@ -68,25 +68,29 @@ export function createCrossCard({
   function state() {
     expireIfNeeded();
     const here = scope(context());
-    if (!pair.includes(here?.cardId)) return 'disabled';
+    if (!MODERN_PEERS.includes(here?.cardId)) return 'disabled';
     if (!grant) return 'offer';
     if (same(here, grant.from) || same(here, grant.to)) return 'revoke';
-    return !grant.to && here.cardId === grant.target ? 'accept' : 'unrelated';
+    return !grant.to && here.cardId !== grant.from.cardId && (!grant.target || here.cardId === grant.target)
+      ? 'accept'
+      : 'unrelated';
   }
 
-  async function offer(eventId) {
+  async function offer(eventId, targetCardId = null) {
     expireIfNeeded();
     const from = scope(context());
     if (state() !== 'offer' || !eventId) return false;
     const event = await store.getEvent({ ...from, eventId });
     if (!eligible(event) || state() !== 'offer' || !same(scope(context()), from)) return false;
+    const explicitTarget =
+      targetCardId && MODERN_PEERS.includes(targetCardId) && targetCardId !== from.cardId ? targetCardId : null;
     grant = {
       from,
       eventId,
       revision: event.revision,
       hash: event.source?.contentHash,
       summary: event.summary,
-      target: pair.find((k) => k !== from.cardId),
+      target: explicitTarget,
       expires: nowFn() + 3600000,
     };
     armExpiryTimer();

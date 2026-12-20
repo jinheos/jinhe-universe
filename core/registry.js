@@ -32,7 +32,7 @@ export const CARD_REGISTRY = {
     defaultAtlasLayer: 'county',
     canPublish: true,
     canBindHistory: true,
-    acceptsFromEras: ['ancient'],
+    acceptsFromEras: ['ancient', 'modern'],
     legacyTakeover: true, // 支持无缝接管《金河县的精神小妹们》旧控制台与配置
     nameHints: ['金河县的精神小妹们', '精神小妹', '金河夜市'],
   },
@@ -45,9 +45,9 @@ export const CARD_REGISTRY = {
     skin: 'modern',
     atlasWorldKey: 'campus',
     defaultAtlasLayer: 'county',
-    canPublish: false,
+    canPublish: true,
     canBindHistory: true,
-    acceptsFromEras: ['ancient'],
+    acceptsFromEras: ['ancient', 'modern'],
     legacyTakeover: false,
     protectedUniPhone: true, // 严禁改动 UniPhone 六个受保护官方脚本
     luanhongStrictGate: true, // 0 阶段严禁泄密乱红真名
@@ -62,9 +62,9 @@ export const CARD_REGISTRY = {
     skin: 'modern',
     atlasWorldKey: 'carnation',
     defaultAtlasLayer: 'county',
-    canPublish: false, // 隐私与会员名单永不导出
+    canPublish: true,
     canBindHistory: true,
-    acceptsFromEras: ['ancient'],
+    acceptsFromEras: ['ancient', 'modern'],
     legacyTakeover: false,
     nameHints: ['康乃馨俱乐部', '缘染之京', '康乃馨'],
   },
@@ -290,8 +290,11 @@ export function evaluateInheritancePolicy(sourceCardId, targetCardId, { allowCro
   if (src.cardId === dst.cardId) {
     return { allowed: false, mode: 'denied', reason: 'SAME_CARD' };
   }
-  // 同轴正史：必须满足纪元先后（未来史料不得进入古代人物记忆）
+  // 同轴正史：同代全面互通（如现代三卡互相认读）或顺向纪元传承（未来史料不得逆向进入古代）
   if (src.axis === dst.axis) {
+    if (src.era === dst.era && dst.acceptsFromEras.includes(src.era)) {
+      return { allowed: true, mode: 'same_era_mutual', reason: 'OK' };
+    }
     if (src.epoch < dst.epoch && dst.acceptsFromEras.includes(src.era)) {
       return { allowed: true, mode: 'same_axis', reason: 'OK' };
     }

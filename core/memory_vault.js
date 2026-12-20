@@ -467,6 +467,16 @@ export function extractMvuDiffToVault(
   if (!curr) {
     return { vault: v, changes: [], diffSummary: '', anchors: { date: '', place: '', presentActors: [] } };
   }
+  // 单调楼层保护：禁止旧楼层异步回包覆盖更新楼层的 MVU 快照
+  if (v.lastMvuFloor != null && floor != null && Number.isFinite(Number(floor)) && Number(floor) < Number(v.lastMvuFloor)) {
+    return {
+      vault: v,
+      changes: [],
+      diffSummary: '',
+      skippedStaleFloor: true,
+      anchors: { date: curr.date || '', place: curr.place || '', presentActors: curr.presentActors || [] },
+    };
+  }
 
   const prev = v.lastMvuSnapshot;
   const changes = [];

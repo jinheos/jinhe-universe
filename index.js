@@ -846,14 +846,11 @@ async function bootstrap() {
               if (!text) return '用法：/jinhe-memo 请填写要置顶的备忘内容';
               const sess = resolveCurrentSession(getSTContext());
               if (!sess?.chatKey) return '请先打开一局聊天后再添加备忘';
-              const cur = await api.memoryVault?.get?.({ cardId: sess.cardId, chatKey: sess.chatKey, branchKey: sess.branchKey });
-              const prevMemo = cur?.data?.vault?.playerMemo || '';
-              const merged = prevMemo ? `${prevMemo}\n- ${text}` : `- ${text}`;
               const saveRes = await api.memoryVault?.setPlayerMemo?.({
                 cardId: sess.cardId,
                 chatKey: sess.chatKey,
                 branchKey: sess.branchKey,
-                playerMemo: merged,
+                appendEntry: text,
               });
               return saveRes?.ok ? `已加入常驻备忘：${text}` : saveRes?.error?.message || '备忘保存失败';
             },

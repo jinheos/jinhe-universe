@@ -153,8 +153,19 @@ export function resolveStoneForCard(stone, targetCardId, { allowCrossAxis = fals
     const anchorClass = inferAnchorClass(site);
     const anchor = ANCHOR_CLASSES[anchorClass];
 
+    const isModernSource = stone?.source?.era === 'modern';
     if (targetCardId === 'jinhe.modern.county') {
-      if (site.kind === 'bridge' && site.state === 'built') {
+      if (isModernSource) {
+        sites.push({
+          ruleId: 'county.modern.peer.v1',
+          entityId: site.id,
+          anchorClass,
+          modernPlaceIds: anchor.modernIds,
+          keywords: [...anchor.keywords, sName, clan],
+          sourceLabel: `同城档案 · ${clan}记录`,
+          text: `同城公开记录提及「${sName}」（来源：${clan}，状态：${site.state}），可作现代街区背景参考。`,
+        });
+      } else if (site.kind === 'bridge' && site.state === 'built') {
         const lawSuffix = stone.law
           ? `底座背面隐约可见半行旧刻：「${sanitizeLoreText(stone.law.text, 30)}」。`
           : '';
@@ -195,20 +206,34 @@ export function resolveStoneForCard(stone, targetCardId, { allowCrossAxis = fals
           entityId: site.id,
           anchorClass: 'academy',
           modernPlaceIds: ANCHOR_CLASSES.academy.modernIds,
-          keywords: [...ANCHOR_CLASSES.academy.keywords, sName, `${clan}氏`],
-          sourceLabel: `校史展陈 · ${clan}氏石碑`,
-          text: `金河图书馆校史展提及旧日${clan}氏曾办「${sName}」，作为地方文教旧闻陈列，未断言直接前身关系。`,
+          keywords: [...ANCHOR_CLASSES.academy.keywords, sName, isModernSource ? clan : `${clan}氏`],
+          sourceLabel: isModernSource ? `同城文教 · ${clan}记录` : `校史展陈 · ${clan}氏石碑`,
+          text: isModernSource
+            ? `金河同城资料提及「${sName}」（${clan}记录），可作校园文教参考。`
+            : `金河图书馆校史展提及旧日${clan}氏曾办「${sName}」，作为地方文教旧闻陈列，未断言直接前身关系。`,
+        });
+      } else if (isModernSource && site.state === 'built') {
+        sites.push({
+          ruleId: 'campus.modern.peer.v1',
+          entityId: site.id,
+          anchorClass,
+          modernPlaceIds: anchor.modernIds,
+          keywords: [...anchor.keywords, sName, clan],
+          sourceLabel: `同城风闻 · ${clan}记录`,
+          text: `同城现代记录提及金河地标「${sName}」（来源：${clan}），仅作校外背景风闻参考。`,
         });
       }
     } else if (targetCardId === 'jinhe.modern.carnation') {
       sites.push({
-        ruleId: 'carnation.district.note.v1',
+        ruleId: isModernSource ? 'carnation.modern.peer.v1' : 'carnation.district.note.v1',
         entityId: site.id,
         anchorClass,
         modernPlaceIds: anchor.modernIds,
         keywords: [...anchor.keywords, sName],
-        sourceLabel: `旧城掌故 · ${clan}氏石碑`,
-        text: `老街掌故提及旧日${clan}氏与「${sName}」渊源，仅作公开街区背景。`,
+        sourceLabel: isModernSource ? `同城档案 · ${clan}记录` : `旧城掌故 · ${clan}氏石碑`,
+        text: isModernSource
+          ? `金河同城公开记录提及「${sName}」（来源：${clan}），仅作现代街区公开背景。`
+          : `老街掌故提及旧日${clan}氏与「${sName}」渊源，仅作公开街区背景。`,
       });
     } else if (targetCardId === 'jinhe.wasteland.torch' || targetMeta.axis === 'meta') {
       sites.push({

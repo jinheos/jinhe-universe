@@ -35,16 +35,31 @@ export async function renderBackupDoctorPanel({
         onRenderRequested?.();
       }});
     const items=mode==='offer' ? (await api.events.list()).data.events.filter(e=>e.visibility==='public' && e.status==='confirmed' && e.summary) : [];
-    const controls=[];
-    if(mode==='accept') controls.push(shareAction('same-era-accept','同意本局旁读一条公开事件',()=>share.accept()));
+    const peerLabels = {
+      'jinhe.modern.county': '金河夜市',
+      'jinhe.modern.campus': '金河大学',
+      'jinhe.modern.carnation': '康乃馨俱乐部',
+    };
+    const controls = [];
+    const otherPeers = Object.keys(peerLabels).filter((k) => k !== scope?.cardId);
+    let selectedTarget = '';
+    const targetSelect = mode === 'offer' && otherPeers.length > 0
+      ? el('select', { className: 'jh-input', onChange: (e) => { selectedTarget = e.target.value; } }, [
+          el('option', { value: '', text: '任意现代同城卡均可接收' }),
+          ...otherPeers.map((cid) => el('option', { value: cid, text: `仅限 ${peerLabels[cid]} 接收` })),
+        ])
+      : null;
+    if (targetSelect) controls.push(targetSelect);
+    if(mode==='accept') controls.push(shareAction('same-era-accept',`同意本局（${peerLabels[scope?.cardId] || '当前卡'}）旁读一条公开事件`,()=>share.accept()));
     if(mode==='revoke') controls.push(shareAction('same-era-revoke','撤销同代旁读',()=>share.revoke()));
     for(const event of items.slice(0,5)) controls.push(shareAction('same-era-offer','分享 · '+event.summary,()=>{
-      if(!globalThis.confirm?.('同意向另一部作品分享这一条公开事件？切换到对方聊天确认后才会引用。')) return;
-      return share.offer(event.eventId);
+      const targetName = selectedTarget ? peerLabels[selectedTarget] : '其他现代同城卡';
+      if(!globalThis.confirm?.(`同意向「${targetName}」分享这一条玩家确认的公开摘要？切换到对方聊天确认后才会引用。`)) return;
+      return share.offer(event.eventId, selectedTarget || null);
     }));
     container.appendChild(el('div',{className:'jh-card'},[
-      el('div',{className:'jh-card-title',text:'同代公开旁读 · 夜市与大学'}),
-      el('div',{className:'jh-muted',text:mode==='offer' && !items.length?'本局暂无可分享的已确认公开事件。':'仅当前窗口和双方选定分支有效，最多一小时，刷新即失效。已有史料优先，关闭历史后不引用。'}),
+      el('div',{className:'jh-card-title',text:'同代公开旁读 · 现代三卡（夜市 / 大学 / 康乃馨）'}),
+      el('div',{className:'jh-muted',text:mode==='offer' && !items.length?'本局暂无可分享的已确认公开事件。':'仅限玩家逐项确认的公开摘要，当前窗口和双方选定分支有效，最多一小时，刷新即失效。已有史料优先，关闭历史后不引用。'}),
       ...controls]));
   }
   const server = api.store?.serverLedger;

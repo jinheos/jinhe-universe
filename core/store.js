@@ -616,7 +616,7 @@ export class JinheStore {
   /**
    * 刻碑 / 收藏石碑（含防覆盖、版本连续性与父子谱系校验，同分支串行锁防并发覆写）
    */
-  async saveStone(stoneObj, { origin = 'local', expectedParent = undefined, forceForeignSlot = false } = {}) {
+  async saveStone(stoneObj, { origin = 'local', expectedParent = undefined, forceForeignSlot = false, verifySession = null } = {}) {
     const encoded = await encodeStoneV1(stoneObj);
     if (!encoded.ok) return encoded;
 
@@ -703,18 +703,84 @@ export class JinheStore {
       }
     }
 
-    const head = await this.getHead(stone.timelineId, stone.branchId);
-    if (expectedParent !== undefined) {
-      const currentHeadHash = head ? head.headSha256 : null;
-      if (currentHeadHash !== expectedParent) {
-        return {
-          ok: false,
-          error: {
+    const headKey = this._headKey(stone.timelineId, stone.branchId);
+    const shouldAdvanceHead = !conflictRec || !forceForeignSlot;
+    let head = null;
+
+    if (typeof verifySession === 'function' && !verifySession()) {
+      return {
+        ok: false,
+        error: { code: 'WRONG_SESSION', message: '刻碑前检测到会话或授权状态变化，已取消写入', retryable: false },
+      };
+    }
+
+    if (shouldAdvanceHead && typeof this.driver.compareAndPut === 'function') {
+      const headDecision = await this.driver.compareAndPut('heads', headKey, (currentHead) => {
+        if (typeof verifySession === 'function' && !verifySession()) {
+          return { allow: false, code: 'WRONG_SESSION', message: '刻碑前检测到会话已切换，已取消写入', retryable: false };
+        }
+        const currentHeadHash = currentHead ? currentHead.headSha256 : null;
+        if (expectedParent !== undefined && currentHeadHash !== expectedParent) {
+          return {
+            allow: false,
             code: 'CONFLICT',
             message: '检测到并发续刻冲突：当前分支头已变化，请刷新后重试',
             retryable: true,
+          };
+        }
+        if (origin === 'local' && currentHead && stone.revision <= currentHead.revision && currentHead.headSha256 !== sha256) {
+          return {
+            allow: false,
+            code: 'CONFLICT',
+            message: `检测到同版或旧版并发刻碑冲突（分支已有 v${currentHead.revision}），请刷新后重试`,
+            retryable: true,
+          };
+        }
+        const nextHead =
+          !currentHead || stone.revision > currentHead.revision
+            ? {
+                userSpace: this.userSpace,
+                timelineId: stone.timelineId,
+                branchId: stone.branchId,
+                revision: stone.revision,
+                headSha256: sha256,
+                clan: stone.clan,
+                updatedAt: Date.now(),
+              }
+            : currentHead;
+        return { allow: true, value: nextHead, prevHead: currentHead };
+      });
+      if (!headDecision.allow) {
+        return {
+          ok: false,
+          error: {
+            code: headDecision.code || 'CONFLICT',
+            message: headDecision.message || '检测到并发续刻冲突，请刷新后重试',
+            retryable: Boolean(headDecision.retryable),
           },
         };
+      }
+      head = headDecision.prevHead || null;
+    } else {
+      head = await this.getHead(stone.timelineId, stone.branchId);
+      if (typeof verifySession === 'function' && !verifySession()) {
+        return {
+          ok: false,
+          error: { code: 'WRONG_SESSION', message: '刻碑前检测到会话已切换，已取消写入', retryable: false },
+        };
+      }
+      if (expectedParent !== undefined) {
+        const currentHeadHash = head ? head.headSha256 : null;
+        if (currentHeadHash !== expectedParent) {
+          return {
+            ok: false,
+            error: {
+              code: 'CONFLICT',
+              message: '检测到并发续刻冲突：当前分支头已变化，请刷新后重试',
+              retryable: true,
+            },
+          };
+        }
       }
     }
 
@@ -733,9 +799,8 @@ export class JinheStore {
 
     await this.driver.put('stones', this._stoneKey(sha256), record);
 
-    // 仅当新版本大于当前头且非隔离外来冲突副本时推进分支头（不会改动任何已有聊天绑定）
-    if (!record.isolatedForeign && (!head || stone.revision > head.revision)) {
-      await this.driver.put('heads', this._headKey(stone.timelineId, stone.branchId), {
+    if (shouldAdvanceHead && typeof this.driver.compareAndPut !== 'function' && (!head || stone.revision > head.revision)) {
+      await this.driver.put('heads', headKey, {
         userSpace: this.userSpace,
         timelineId: stone.timelineId,
         branchId: stone.branchId,

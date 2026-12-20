@@ -126,10 +126,10 @@ export const BUILTIN_CARD_PRESETS = Object.freeze({
       { id: 'archive', label: '余烬石碑', icon: '碑', order: 12 },
     ],
     metrics: [
-      { id: 'order', label: '秩序读数', path: ['聚落.秩序', '秩序'], kind: 'meter', max: 100, priority: 'pin' },
-      { id: 'fuel', label: '燃料储备', path: ['物资.燃料', '燃料'], kind: 'counter', priority: 'pin' },
-      { id: 'rad', label: '辐射等级', path: ['环境.辐射', '辐射'], kind: 'alert', priority: 'pin' },
-      { id: 'pop', label: '营地人口', path: ['聚落.人口', '人口'], kind: 'counter', priority: 'normal' },
+      { id: 'order', label: '秩序浓度', path: ['结算面板.当前秩序浓度', '聚落.秩序', '秩序'], kind: 'meter', max: 100, priority: 'pin' },
+      { id: 'rad', label: '天象与辐射', path: ['世界.天象与辐射', '环境.辐射', '辐射'], kind: 'badge', priority: 'pin' },
+      { id: 'pop', label: '实控人口', path: ['结算面板.实控总人口', '聚落.人口', '人口'], kind: 'counter', priority: 'pin' },
+      { id: 'place', label: '当前地点', path: ['世界.地点', '世界.当前地点', '地点'], kind: 'badge', priority: 'normal' },
     ],
     slots: [
       { id: 'radio_937', label: '93.7 地下电台', icon: '波', action: 'card:open_radio' },

@@ -1033,7 +1033,19 @@ export function createJinheUniverseAPI({
               return errResp(requestId, 'WRONG_SESSION', '刻碑前检测到会话或授权状态变化，已取消写入', false);
             }
           }
-          const res = await store.saveStone(stoneObj, { origin: 'local', expectedParent });
+          const verifySession = hostMode
+            ? () => {
+                const cur = getSessionContext();
+                return (
+                  sessionEpoch === epochAtStart &&
+                  Boolean(startCtx) &&
+                  cur.cardId === startCtx.cardId &&
+                  cur.chatKey === startCtx.chatKey &&
+                  currentCapabilities().includes('heritage.publish')
+                );
+              }
+            : null;
+          const res = await store.saveStone(stoneObj, { origin: 'local', expectedParent, verifySession });
           if (!res.ok) {
             return errResp(requestId, res.error.code, res.error.message, Boolean(res.error.retryable), res.error);
           }
@@ -1599,12 +1611,15 @@ export function createJinheUniverseAPI({
     },
 
     landmarks: {
-      async resolve({ cardId, chatKey, branchKey = null } = {}, { requestId = null } = {}) {
+      async resolve({ cardId, chatKey, branchKey = null, forPromptInjection = false } = {}, { requestId = null } = {}) {
         const ctx = getSessionContext();
         const cid = cardId || ctx.cardId;
         const ckey = resolveScopedChatKey(chatKey, ctx);
         const binding = await store.getBinding(cid, ckey, branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY);
         if (!binding || binding.originalWorld || binding.rebindStatus === 'pending_rebind' || !binding.stoneSha256) {
+          return okResp(requestId, []);
+        }
+        if (forPromptInjection && !binding.injectEnabled) {
           return okResp(requestId, []);
         }
         const rec = await store.getStone(binding.stoneSha256);
@@ -1663,21 +1678,50 @@ export function createJinheUniverseAPI({
         const ckey = resolveScopedChatKey(params.chatKey, ctx);
         const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
         if (!cid || !ckey) return errResp(requestId, 'NO_SESSION', '请先打开金河角色卡会话');
+        const hasAppend = Object.prototype.hasOwnProperty.call(params, 'appendEntry') && params.appendEntry !== undefined;
         const hasMemo = Object.prototype.hasOwnProperty.call(params, 'memo') && params.memo !== undefined;
         const hasPlayerMemo = Object.prototype.hasOwnProperty.call(params, 'playerMemo') && params.playerMemo !== undefined;
-        if (!hasMemo && !hasPlayerMemo) {
-          return errResp(requestId, 'MISSING_MEMO', '缺少 memo / playerMemo 参数，已拒绝覆写已有备忘');
+        if (!hasAppend && !hasMemo && !hasPlayerMemo) {
+          return errResp(requestId, 'MISSING_MEMO', '缺少 memo / playerMemo / appendEntry 参数，已拒绝覆写已有备忘');
         }
-        const rawText = String(hasMemo ? params.memo : params.playerMemo);
-        const trimmed = rawText.trim();
         return withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
           const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
           const existingMemo = String(raw?.playerMemo || '').trim();
-          if (!trimmed && existingMemo && params.allowClear !== true) {
-            return errResp(requestId, 'CLEAR_CONFIRM_REQUIRED', '清空已有备忘需显式传入 allowClear: true');
+          if (hasAppend) {
+            const cleanEntry = normalizeVault({ playerMemo: String(params.appendEntry || '') }).playerMemo.replace(/\n+/g, ' ').trim();
+            if (!cleanEntry) {
+              return errResp(requestId, 'EMPTY_MEMO_ENTRY', '备忘条目清洗后为空，未写入');
+            }
+            const candidate = existingMemo ? `${existingMemo}\n- ${cleanEntry}` : `- ${cleanEntry}`;
+            if (candidate.length > 600) {
+              return errResp(requestId, 'MEMO_LIMIT_EXCEEDED', '常驻备忘剩余字数不足以完整写入本条（上限 600 字），请先精简旧备忘');
+            }
+            const vault = normalizeVault({ ...(raw || {}), playerMemo: candidate, updatedAt: Date.now() });
+            await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault });
+            return okResp(requestId, { vault, truncated: false, writtenLength: vault.playerMemo.length });
           }
-          const truncated = rawText.length > 600;
-          const vault = normalizeVault({ ...(raw || {}), playerMemo: rawText.slice(0, 600), updatedAt: Date.now() });
+          const rawText = String(hasMemo ? params.memo : params.playerMemo);
+          const cleanedFull = normalizeVault({ playerMemo: rawText }).playerMemo;
+          if (!cleanedFull && existingMemo && params.allowClear !== true) {
+            return errResp(requestId, 'CLEAR_CONFIRM_REQUIRED', '输入清洗后为空，清空已有备忘需显式传入 allowClear: true');
+          }
+          let finalMemo = cleanedFull;
+          let truncated = rawText.length > 600 || cleanedFull.length > 600;
+          if (rawText.length > 600 && rawText.includes('\n')) {
+            // 按完整行裁剪，防止末尾只剩几字时截出半行假新增
+            const lines = rawText.split(/\r?\n/);
+            const kept = [];
+            let acc = 0;
+            for (const line of lines) {
+              const add = (kept.length ? 1 : 0) + line.length;
+              if (acc + add > 600) break;
+              kept.push(line);
+              acc += add;
+            }
+            finalMemo = normalizeVault({ playerMemo: kept.join('\n') }).playerMemo;
+            truncated = true;
+          }
+          const vault = normalizeVault({ ...(raw || {}), playerMemo: finalMemo, updatedAt: Date.now() });
           await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault });
           return okResp(requestId, { vault, truncated, writtenLength: vault.playerMemo.length });
         });
@@ -1705,6 +1749,7 @@ export function createJinheUniverseAPI({
       },
 
       async supplementRecentNow(params = {}, { requestId = null } = {}) {
+        const epochAtStart = sessionEpoch;
         const ctx = getSessionContext();
         const cid = params.cardId || ctx.cardId;
         const ckey = resolveScopedChatKey(params.chatKey, ctx);
@@ -1740,6 +1785,17 @@ export function createJinheUniverseAPI({
           endFloor = endFloorMax;
         }
         const floorRange = [startFloor, endFloor];
+        // 发起异步补记前冻结来源楼层指纹，等待回包后必须逐楼复验未修改/重抽/切聊
+        const sourceFloors = [];
+        for (let fi = startFloor; fi <= endFloor; fi += 1) {
+          if (messages[fi]) {
+            sourceFloors.push({
+              floor: fi,
+              swipeId: messages[fi]?.swipe_id ?? null,
+              hash: computeFloorFingerprint(messages[fi]),
+            });
+          }
+        }
         const settings = await store.getSettings();
         const scribeCfg = normalizeScribeConfig(settings.scribeAssistants || {});
         const promptPack = buildVaultSupplementPrompt({
@@ -1803,20 +1859,36 @@ export function createJinheUniverseAPI({
           });
         }
 
-        const sourceFloors = [];
-        for (let fi = startFloor; fi <= endFloor; fi += 1) {
-          if (messages[fi]) {
-            sourceFloors.push({
-              floor: fi,
-              swipeId: messages[fi]?.swipe_id ?? null,
-              hash: computeFloorFingerprint(messages[fi]),
-            });
+        // 异步回包写入前复验会话未切聊且来源楼层未被修改/重抽/删除
+        const latestCtx = getSessionContext();
+        const liveMsgsAfter = Array.isArray(params.getLiveMessages?.())
+          ? params.getLiveMessages()
+          : Array.isArray(latestCtx.messages)
+            ? latestCtx.messages
+            : Array.isArray(params.messages)
+              ? params.messages
+              : null;
+        if (hostMode && (sessionEpoch !== epochAtStart || latestCtx.cardId !== cid || resolveScopedChatKey(params.chatKey, latestCtx) !== ckey)) {
+          return errResp(requestId, 'STALE_SESSION', '补记等待期间会话已切换，已丢弃过期补记', false);
+        }
+        if (Array.isArray(liveMsgsAfter)) {
+          for (const sf of sourceFloors) {
+            const liveMsg = liveMsgsAfter[sf.floor];
+            if (!liveMsg) {
+              return errResp(requestId, 'STALE_SOURCE', `补记等待期间第 ${sf.floor} 楼已删除，已丢弃过期补记`, false);
+            }
+            const liveSwipe = liveMsg?.swipe_id ?? null;
+            const liveHash = computeFloorFingerprint(liveMsg);
+            if (liveSwipe !== sf.swipeId || liveHash !== sf.hash) {
+              return errResp(requestId, 'STALE_SOURCE', `补记等待期间第 ${sf.floor} 楼已修改或重抽，已丢弃过期补记`, false);
+            }
           }
         }
         const applied = await withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
           const latestRaw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
           let latestVault = normalizeVault(latestRaw);
-          if (statData && typeof statData === 'object') {
+          // 禁止旧楼层异步回包回退更新楼层的 MVU 快照
+          if (statData && typeof statData === 'object' && (latestVault.lastMvuFloor == null || endFloorMax >= latestVault.lastMvuFloor)) {
             const latestDiff = extractMvuDiffToVault(latestVault, statData, { floor: endFloorMax, swipeId, recordUndo: false });
             latestVault = latestDiff.vault;
             if (latestDiff.changes.length) mvuChanges = latestDiff.changes;

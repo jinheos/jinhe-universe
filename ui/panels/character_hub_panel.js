@@ -934,6 +934,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
           extraPrompt: uiState.extraPrompt,
           customPrompt: uiState.promptDirty ? uiState.customPrompt : '',
           customNegative: uiState.promptDirty ? uiState.customNegative : '',
+          regenerateKey: `portrait_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         });
         if (res?.ok) {
           toast(`已为「${active.name}」生成并收录新立绘`);

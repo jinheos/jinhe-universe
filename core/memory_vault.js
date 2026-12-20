@@ -54,6 +54,20 @@ function cleanText(raw, maxLen = 420) {
     .slice(0, maxLen);
 }
 
+function cleanMultilineText(raw, maxLen = 600) {
+  return String(raw ?? '')
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, '')
+    .replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, '')
+    .replace(/<JSONPatch>[\s\S]*?<\/JSONPatch>/gi, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, maxLen);
+}
+
 function normalizeStrList(val, maxItems = 12, itemMaxLen = 32) {
   if (!val) return [];
   const raw = Array.isArray(val)
@@ -105,7 +119,7 @@ export function normalizeVault(raw) {
     threads: Array.isArray(raw.threads) ? raw.threads.map((x) => normalizeRow('threads', x)).filter(Boolean) : [],
     world: Array.isArray(raw.world) ? raw.world.map((x) => normalizeRow('world', x)).filter(Boolean) : [],
     items: Array.isArray(raw.items) ? raw.items.map((x) => normalizeRow('items', x)).filter(Boolean) : [],
-    playerMemo: cleanText(raw.playerMemo || '', 600),
+    playerMemo: cleanMultilineText(raw.playerMemo || '', 600),
     lastMvuSnapshot: raw.lastMvuSnapshot && typeof raw.lastMvuSnapshot === 'object' ? raw.lastMvuSnapshot : null,
     lastMvuFloor: Number.isFinite(Number(raw.lastMvuFloor)) ? Number(raw.lastMvuFloor) : -1,
     lastSupplementFloor: Number.isFinite(Number(raw.lastSupplementFloor)) ? Number(raw.lastSupplementFloor) : -1,
@@ -819,7 +833,7 @@ export function applySupplementToVault(
 
   // characters: 按人物名合并（尊重锁定）
   for (const raw of supplement.characters || []) {
-    const row = normalizeRow('characters', { ...raw, source, sourceFloor: floor, sourceSwipe: swipeId, updatedAt: now });
+    const row = normalizeRow('characters', { ...raw, source, sourceFloor: floor, sourceSwipe: swipeId, sourceFloors: normalizedFloors, updatedAt: now });
     if (!row) continue;
     const existing = next.characters.find((c) => c.name === row.name);
     if (existing) {
@@ -833,6 +847,7 @@ export function applySupplementToVault(
         }
         existing.sourceFloor = floor ?? existing.sourceFloor;
         existing.sourceSwipe = swipeId ?? existing.sourceSwipe;
+        if (normalizedFloors.length) existing.sourceFloors = normalizedFloors;
         existing.updatedAt = now;
         updatedCount += 1;
       }
@@ -844,7 +859,7 @@ export function applySupplementToVault(
 
   // threads: 按标题合并状态与详情
   for (const raw of supplement.threads || []) {
-    const row = normalizeRow('threads', { ...raw, source, sourceFloor: floor, sourceSwipe: swipeId, updatedAt: now });
+    const row = normalizeRow('threads', { ...raw, source, sourceFloor: floor, sourceSwipe: swipeId, sourceFloors: normalizedFloors, updatedAt: now });
     if (!row) continue;
     const existing = next.threads.find((t) => t.title === row.title);
     if (existing) {
@@ -854,6 +869,7 @@ export function applySupplementToVault(
         if (row.witnesses.length) existing.witnesses = Array.from(new Set([...existing.witnesses, ...row.witnesses]));
         existing.sourceFloor = floor ?? existing.sourceFloor;
         existing.sourceSwipe = swipeId ?? existing.sourceSwipe;
+        if (normalizedFloors.length) existing.sourceFloors = normalizedFloors;
         existing.updatedAt = now;
         updatedCount += 1;
       }
@@ -865,7 +881,7 @@ export function applySupplementToVault(
 
   // world: 按 topic 合并
   for (const raw of supplement.world || []) {
-    const row = normalizeRow('world', { ...raw, source, sourceFloor: floor, sourceSwipe: swipeId, updatedAt: now });
+    const row = normalizeRow('world', { ...raw, source, sourceFloor: floor, sourceSwipe: swipeId, sourceFloors: normalizedFloors, updatedAt: now });
     if (!row) continue;
     const existing = next.world.find((w) => w.topic === row.topic);
     if (existing) {
@@ -874,6 +890,7 @@ export function applySupplementToVault(
         if (row.impact) existing.impact = row.impact;
         existing.sourceFloor = floor ?? existing.sourceFloor;
         existing.sourceSwipe = swipeId ?? existing.sourceSwipe;
+        if (normalizedFloors.length) existing.sourceFloors = normalizedFloors;
         existing.updatedAt = now;
         updatedCount += 1;
       }
@@ -885,7 +902,7 @@ export function applySupplementToVault(
 
   // items: 按 name 合并
   for (const raw of supplement.items || []) {
-    const row = normalizeRow('items', { ...raw, source, sourceFloor: floor, sourceSwipe: swipeId, updatedAt: now });
+    const row = normalizeRow('items', { ...raw, source, sourceFloor: floor, sourceSwipe: swipeId, sourceFloors: normalizedFloors, updatedAt: now });
     if (!row) continue;
     const existing = next.items.find((it) => it.name === row.name);
     if (existing) {
@@ -896,6 +913,7 @@ export function applySupplementToVault(
         if (row.heirloom) existing.heirloom = true;
         existing.sourceFloor = floor ?? existing.sourceFloor;
         existing.sourceSwipe = swipeId ?? existing.sourceSwipe;
+        if (normalizedFloors.length) existing.sourceFloors = normalizedFloors;
         existing.updatedAt = now;
         updatedCount += 1;
       }

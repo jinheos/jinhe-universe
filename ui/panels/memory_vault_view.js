@@ -262,12 +262,22 @@ export async function renderMemoryVaultView({
             className: 'jh-btn jh-btn-primary jh-btn-xs',
             text: '保存备忘',
             onClick: async () => {
-              const res = await api.memoryVault.setPlayerMemo({ ...scope, memo: memoArea.value });
+              const nextVal = String(memoArea.value || '');
+              const prevVal = String(filtered.playerMemo || '').trim();
+              let allowClear = false;
+              if (!nextVal.trim() && prevVal) {
+                const ok = typeof window !== 'undefined' && typeof window.confirm === 'function'
+                  ? window.confirm('确认清空已有的玩家置顶备忘吗？')
+                  : true;
+                if (!ok) return;
+                allowClear = true;
+              }
+              const res = await api.memoryVault.setPlayerMemo({ ...scope, memo: nextVal, allowClear });
               if (!res?.ok) {
                 toast(res?.error?.message || '保存失败', 'error');
                 return;
               }
-              toast('已保存玩家置顶备忘');
+              toast(allowClear ? '已清空玩家置顶备忘' : '已保存玩家置顶备忘');
               if (onBindingChanged) await onBindingChanged();
               onRefresh?.();
             },

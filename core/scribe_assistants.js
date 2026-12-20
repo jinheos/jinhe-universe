@@ -605,6 +605,18 @@ export function createModelJobScheduler({
   const inFlightPromises = new Map();
   const abortControllers = new Map();
   let seq = 0;
+  const STALE_RUNNING_MS = 10 * 60 * 1000;
+  const UNKNOWN_RETAIN_MS = 24 * 60 * 60 * 1000;
+  const SUCCEEDED_RETAIN_MS = 24 * 60 * 60 * 1000;
+  function isJobExpired(job, now) {
+    if (!job || typeof job !== 'object') return true;
+    const createdAt = Number(job.createdAt) || 0;
+    const endedAt = Number(job.endedAt || createdAt) || 0;
+    if (job.status === 'running') return createdAt <= now - STALE_RUNNING_MS;
+    if (job.status === 'unknown') return endedAt <= now - UNKNOWN_RETAIN_MS;
+    if (job.status === 'succeeded') return createdAt <= now - SUCCEEDED_RETAIN_MS;
+    return true;
+  }
   let spentBudget = 0;
   let budgetDay = new Date(nowFn()).toDateString();
   function refreshDay(){
@@ -927,12 +939,16 @@ export function createModelJobScheduler({
       return Promise.resolve({ ok: false, reason: 'BAD_JOB_PARAMS' });
     }
 
+    const now = nowFn();
     const existingId = jobIdByFingerprint.get(fp);
     if (existingId && jobsById.has(existingId)) {
       const existingJob = jobsById.get(existingId);
-      if (['failed', 'cancelled'].includes(existingJob.status)) jobIdByFingerprint.delete(fp);
-      else if (inFlightPromises.has(existingId)) {
+      if (inFlightPromises.has(existingId)) {
         return inFlightPromises.get(existingId).then((res) => ({ ...res, deduplicated: true }));
+      }
+      if (['failed', 'cancelled'].includes(existingJob.status) || isJobExpired(existingJob, now)) {
+        jobIdByFingerprint.delete(fp);
+        if (isJobExpired(existingJob, now)) jobsById.delete(existingId);
       } else {
         return Promise.resolve({
           ok: existingJob.status === 'succeeded',
@@ -952,7 +968,7 @@ export function createModelJobScheduler({
         extList = [];
       }
       const extHit = extList.find(
-        (r) => r?.requestFingerprint === fp && ['running', 'succeeded', 'unknown'].includes(r.status),
+        (r) => r?.requestFingerprint === fp && ['running', 'succeeded', 'unknown'].includes(r.status) && !isJobExpired(r, now),
       );
       if (extHit) {
         const safeExt = sanitizeJobLogRecord(extHit);

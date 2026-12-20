@@ -210,6 +210,49 @@ export function buildSceneContext({
           kind: 'stone',
         });
       }
+      const extractKeywords = (rawText, defaults = []) => {
+        const rawTokens = String(rawText || '')
+          .split(/[\s,，、。；;：:（）()【】「」"'·\-—]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const out = [];
+        for (const tok of rawTokens) {
+          if (tok.length >= 2 && tok.length <= 12) out.push(tok);
+          const trimmedQty = tok.replace(/[一二三四五六七八九十百千万两半数几\d]+[间处座栋亩贯元块条个件套幅张本份座]+$/u, '').trim();
+          if (trimmedQty.length >= 2 && trimmedQty.length <= 12) out.push(trimmedQty);
+          if (trimmedQty.length > 5) {
+            out.push(trimmedQty.slice(0, 4), trimmedQty.slice(-4));
+          }
+          for (const sub of trimmedQty.split(/[的了与和及在于为被将把有留下曾]+/u)) {
+            const s = sub.trim();
+            if (s.length >= 2 && s.length <= 10) out.push(s);
+            if (s.length > 5) out.push(s.slice(0, 4), s.slice(-4));
+          }
+        }
+        return Array.from(new Set([...out.slice(0, 24), ...defaults]));
+      };
+      if (mainResolved.assets) {
+        candidates.push({
+          ruleId: 'stone.assets.v1',
+          entityId: `assets.${stoneRecord.sha256?.slice(0, 12) || 'main'}`,
+          keywords: extractKeywords(mainResolved.assets, ['资产', '家产', '产业', '商铺']),
+          sourceLabel: '跨世旧产录',
+          text: `旧碑记有旧产：${mainResolved.assets}`,
+          priority: 3,
+          kind: 'stone',
+        });
+      }
+      if (mainResolved.summary) {
+        candidates.push({
+          ruleId: 'stone.summary.v1',
+          entityId: `summary.${stoneRecord.sha256?.slice(0, 12) || 'main'}`,
+          keywords: extractKeywords(mainResolved.summary, ['旧史', '纪事', '前世', '渊源']),
+          sourceLabel: '跨世纪事摘要',
+          text: `旧碑总记：${mainResolved.summary}`,
+          priority: 3,
+          kind: 'stone',
+        });
+      }
     }
 
     // 异客碑池候选（低优先级，不抢主线）

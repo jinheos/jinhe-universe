@@ -14,6 +14,7 @@ import { defaultMediaHubConfig, normalizeMediaHubConfig } from './media_hub.js';
 export const IDB_NAME = 'jinhe-universe-os-v1';
 export const IDB_VERSION = 4;
 export const DEFAULT_BRANCH_KEY = 'b.main';
+const DRIVER_STONE_LOCKS = new WeakMap();
 
 export const MEMORY_MODES = ['off', 'cross_era_only', 'manual_only', 'full_scribe'];
 export const MEMORY_MODE_INFO = {
@@ -583,19 +584,32 @@ export class JinheStore {
     return all.filter((r) => r.userSpace === this.userSpace);
   }
 
-  async _withStoneLock(lockKey, fn) {
+  _getStoneLockMap() {
+    if (this.driver && typeof this.driver === 'object') {
+      let map = DRIVER_STONE_LOCKS.get(this.driver);
+      if (!map) {
+        map = new Map();
+        DRIVER_STONE_LOCKS.set(this.driver, map);
+      }
+      return map;
+    }
     if (!this._stoneLocks) this._stoneLocks = new Map();
-    const prev = this._stoneLocks.get(lockKey) || Promise.resolve();
+    return this._stoneLocks;
+  }
+
+  async _withStoneLock(lockKey, fn) {
+    const locks = this._getStoneLockMap();
+    const prev = locks.get(lockKey) || Promise.resolve();
     let release;
     const next = new Promise((r) => { release = r; });
     const chain = prev.catch(() => {}).then(() => next);
-    this._stoneLocks.set(lockKey, chain);
+    locks.set(lockKey, chain);
     await prev.catch(() => {});
     try {
       return await fn();
     } finally {
       release();
-      if (this._stoneLocks.get(lockKey) === chain) this._stoneLocks.delete(lockKey);
+      if (locks.get(lockKey) === chain) locks.delete(lockKey);
     }
   }
 

@@ -67,13 +67,23 @@ export function createStoredZip(entries = []) {
 
   for (const raw of entries) {
     if (!raw || !raw.name) continue;
-    const nameBytes = encodeUtf8(String(raw.name).replace(/^\/+/, ''));
+    const safeEntryPath = String(raw.name)
+      .replace(/\\/g, '/')
+      .split('/')
+      .map((seg) => seg.trim().replace(/:/g, '_'))
+      .filter((seg) => seg && seg !== '.' && seg !== '..')
+      .join('/');
+    if (!safeEntryPath) continue;
+    const nameBytes = encodeUtf8(safeEntryPath);
     const dataBytes =
       raw.data instanceof Uint8Array
         ? raw.data
         : typeof raw.data === 'string'
           ? encodeUtf8(raw.data)
           : new Uint8Array(0);
+    if (dataBytes.length > 0xffffffff || offset + 30 + nameBytes.length + dataBytes.length > 0xffffffff) {
+      throw new RangeError('ZIP32_SIZE_OVERFLOW');
+    }
     const crc = crc32(dataBytes);
     const size = dataBytes.length >>> 0;
 
@@ -152,9 +162,10 @@ function sanitizeFileSegment(s, fallback = 'item') {
   const clean = String(s || '')
     .replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_')
     .replace(/\s+/g, '_')
-    .replace(/^_+|_+$/g, '')
+    .replace(/^[_.\s]+|[_.\s]+$/g, '')
     .slice(0, 48);
-  return clean || fallback;
+  if (!clean || clean === '.' || clean === '..') return fallback;
+  return clean;
 }
 
 function extFromMime(mime) {
@@ -175,16 +186,26 @@ async function resolveImageBytes(imageUrl, fetchImpl) {
     if (!bytes.length) throw new Error('Base64 图片内容为空');
     return { bytes, ext: extFromMime(dataMatch[1]) };
   }
-  if (/^javascript:/i.test(url)) {
+  if (!/^(?:https?:\/\/|\/|blob:)/i.test(url)) {
     throw new Error('拒绝非法协议地址');
   }
   const fn = typeof fetchImpl === 'function' ? fetchImpl : typeof globalThis.fetch === 'function' ? globalThis.fetch : null;
   if (!fn) throw new Error('当前环境不支持读取远程图片');
-  const resp = await fn(url);
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => { try { controller.abort(); } catch {} }, 15000) : null;
+  let resp;
+  try {
+    resp = await fn(url, controller ? { signal: controller.signal } : undefined);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   if (!resp || !resp.ok) {
     throw new Error(`图片读取失败（HTTP ${resp?.status || 'ERR'}）`);
   }
-  const ct = resp.headers?.get?.('content-type') || '';
+  const ct = String(resp.headers?.get?.('content-type') || '').toLowerCase();
+  if (ct && !ct.startsWith('image/') && !ct.includes('octet-stream')) {
+    throw new Error(`远程地址返回非图片类型（${ct.split(';')[0]}）`);
+  }
   const ab = await resp.arrayBuffer();
   const bytes = new Uint8Array(ab);
   if (!bytes.length) throw new Error('远程图片返回空字节');

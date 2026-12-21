@@ -14,11 +14,17 @@ import { AI_ROUTER_FEATURES } from '../../core/ai_router.js';
 import { MEMORY_BUDGET_PRESETS } from '../../core/context_radar.js';
 import { BUILTIN_MEMORY_PROMPT_PRESETS, normalizeMemoryPromptsConfig } from '../../core/memory_prompts.js';
 import { VAULT_BUDGET_CHARS } from '../../core/memory_vault.js';
+import {
+  BUDGET_FEATURE_SPECS,
+  PROMPT_FEATURE_SPECS,
+} from '../../core/prompt_budget_center.js';
 import { SCRIBE_PRESETS } from '../../core/scribe_assistants.js';
 import { renderMemoryVaultView } from './memory_vault_view.js';
 
 const uiState = {
   subTab: 'vault', // 'vault' | 'policy' | 'assistants'
+  selectedPromptFeature: 'dossier',
+  editingPresetId: '',
 };
 
 function makeSecretRow(el, placeholder, hasKey, onClear) {
@@ -287,20 +293,33 @@ export async function renderChronicleHubPanel({
       {
         className: 'jh-input',
         onChange: async () => {
-          await api.chronicle.configureAssistants({ memoryBudgetPreset: budgetSelect.value }, {});
-          const p = MEMORY_BUDGET_PRESETS[budgetSelect.value];
-          toast(`记忆注入预算已切换为：${p?.label || budgetSelect.value}`);
+          const nextVal = budgetSelect.value;
+          await api.chronicle.configureAssistants({ memoryBudgetPreset: nextVal }, {});
+          if (api.promptBudget?.saveBudgets) {
+            await api.promptBudget.saveBudgets({
+              memoryInjection: { mode: nextVal === 'custom' ? 'custom' : 'preset' },
+            });
+          }
+          const p = MEMORY_BUDGET_PRESETS[nextVal];
+          toast(`记忆注入预算已切换为：${nextVal === 'custom' ? '自定义预算（可在「文房副手 · 预算上限自定义中心」精确调节）' : p?.label || nextVal}`);
           if (onBindingChanged) await onBindingChanged();
           onRefresh?.();
         },
       },
-      Object.values(MEMORY_BUDGET_PRESETS).map((p) =>
+      [
+        ...Object.values(MEMORY_BUDGET_PRESETS).map((p) =>
+          el('option', {
+            value: p.id,
+            text: `${p.label}（本局记忆表 ${VAULT_BUDGET_CHARS[p.id] || p.chronicleMaxChars} 字 + 跨世 ${p.stoneMaxChars} 字）`,
+            selected: p.id === (scribeCfg.memoryBudgetPreset || 'balanced'),
+          }),
+        ),
         el('option', {
-          value: p.id,
-          text: `${p.label}（本局记忆表 ${VAULT_BUDGET_CHARS[p.id] || p.chronicleMaxChars} 字 + 跨世 ${p.stoneMaxChars} 字）`,
-          selected: p.id === (scribeCfg.memoryBudgetPreset || 'balanced'),
+          value: 'custom',
+          text: '自定义预算（可在「文房副手 · 预算上限自定义中心」自由设定，支持 0 = 不限）',
+          selected: scribeCfg.memoryBudgetPreset === 'custom',
         }),
-      ),
+      ],
     );
 
     const stepInput = el('input', {
@@ -884,6 +903,354 @@ export async function renderChronicleHubPanel({
                   }
                 },
               }),
+            ]),
+          ]),
+        ]),
+      ]),
+    );
+  }
+
+  // ── 全插件预算上限自定义中心 + 全功能多套提示词预设管理中心（v5.3）──
+  if (api.promptBudget) {
+    const pbcRes = await api.promptBudget.getConfig().catch(() => null);
+    const pbcCfg = pbcRes?.data?.config || {
+      budgets: { dailyJobBudget: 20, memoryInjection: {}, featureMaxTokens: {} },
+      promptPresets: [],
+      activePresetByFeature: {},
+    };
+    const budgets = pbcCfg.budgets || {};
+    const memInj = budgets.memoryInjection || {};
+    const tokenMap = budgets.featureMaxTokens || {};
+
+    const dailyInput = el('input', {
+      type: 'number',
+      className: 'jh-input',
+      min: 0,
+      value: String(budgets.dailyJobBudget ?? 20),
+    });
+    const memModeCheck = el('input', {
+      type: 'checkbox',
+      checked: memInj.mode === 'custom',
+    });
+    const memInputs = {
+      vaultBudgetChars: el('input', { type: 'number', className: 'jh-input', min: 0, value: String(memInj.vaultBudgetChars ?? 1400) }),
+      stoneMaxItems: el('input', { type: 'number', className: 'jh-input', min: 0, value: String(memInj.stoneMaxItems ?? 2) }),
+      stoneMaxChars: el('input', { type: 'number', className: 'jh-input', min: 0, value: String(memInj.stoneMaxChars ?? 240) }),
+      chronicleMaxItems: el('input', { type: 'number', className: 'jh-input', min: 0, value: String(memInj.chronicleMaxItems ?? 4) }),
+      chronicleMaxChars: el('input', { type: 'number', className: 'jh-input', min: 0, value: String(memInj.chronicleMaxChars ?? 650) }),
+      itemMaxChars: el('input', { type: 'number', className: 'jh-input', min: 0, value: String(memInj.itemMaxChars ?? 220) }),
+    };
+
+    const tokenInputs = {};
+    const tokenRows = BUDGET_FEATURE_SPECS.map((spec) => {
+      const inp = el('input', {
+        type: 'number',
+        className: 'jh-input',
+        min: 0,
+        value: String(tokenMap[spec.key] ?? spec.defaultMaxTokens),
+        placeholder: '0 = 不限',
+      });
+      tokenInputs[spec.key] = inp;
+      return el('label', { className: 'jh-field', title: spec.desc }, [
+        el('span', { text: `${spec.label}（默认 ${spec.defaultMaxTokens === 0 ? '不限' : spec.defaultMaxTokens}）` }),
+        inp,
+      ]);
+    });
+
+    const saveAllBudgets = async (overrideTokens = null) => {
+      const nextTokens = {};
+      for (const spec of BUDGET_FEATURE_SPECS) {
+        nextTokens[spec.key] = overrideTokens !== null
+          ? overrideTokens
+          : Number(tokenInputs[spec.key]?.value ?? spec.defaultMaxTokens);
+      }
+      const r = await api.promptBudget.saveBudgets({
+        dailyJobBudget: Number(dailyInput.value),
+        memoryInjection: {
+          mode: memModeCheck.checked ? 'custom' : 'preset',
+          vaultBudgetChars: Number(memInputs.vaultBudgetChars.value),
+          stoneMaxItems: Number(memInputs.stoneMaxItems.value),
+          stoneMaxChars: Number(memInputs.stoneMaxChars.value),
+          chronicleMaxItems: Number(memInputs.chronicleMaxItems.value),
+          chronicleMaxChars: Number(memInputs.chronicleMaxChars.value),
+          itemMaxChars: Number(memInputs.itemMaxChars.value),
+        },
+        featureMaxTokens: nextTokens,
+      });
+      if (r?.ok) {
+        toast('已保存全插件自定义预算上限');
+        if (onBindingChanged) await onBindingChanged();
+        onRefresh?.();
+      }
+    };
+
+    container.appendChild(
+      el('div', { className: 'jh-card' }, [
+        el('div', { className: 'jh-card-title', text: '🎛️ 全插件预算上限自定义中心（支持 0 = 不限制）' }),
+        el('div', {
+          className: 'jh-muted',
+          text: '开放调节每日副模型调用额度、记忆注入条数/字数上限，以及全部 12 项 AI 功能的 Max Tokens；填 0 即彻底解除上限（适配 DeepSeek 4.1 1M 等长上下文模型）。',
+        }),
+        el('div', { className: 'jh-form-grid' }, [
+          el('label', { className: 'jh-field' }, [
+            el('span', { text: '每日副模型调用额度上限（0 = 不限）' }),
+            dailyInput,
+          ]),
+          el('label', { className: 'jh-check-inline' }, [
+            memModeCheck,
+            el('span', { text: '启用下方自定义记忆注入预算（覆盖省流/均衡/丰厚三档）' }),
+          ]),
+        ]),
+        el('details', { className: 'jh-char-subdetails', open: memInj.mode === 'custom' }, [
+          el('summary', { text: '📏 自定义记忆注入字数与条数上限（填 0 = 不截断）' }),
+          el('div', { className: 'jh-form-grid' }, [
+            el('label', { className: 'jh-field' }, [el('span', { text: '本局 5+1 记忆表总字数' }), memInputs.vaultBudgetChars]),
+            el('label', { className: 'jh-field' }, [el('span', { text: '跨世石碑最大条数' }), memInputs.stoneMaxItems]),
+            el('label', { className: 'jh-field' }, [el('span', { text: '跨世石碑最大字数' }), memInputs.stoneMaxChars]),
+            el('label', { className: 'jh-field' }, [el('span', { text: '太史令卷宗最大条数' }), memInputs.chronicleMaxItems]),
+            el('label', { className: 'jh-field' }, [el('span', { text: '太史令卷宗最大字数' }), memInputs.chronicleMaxChars]),
+            el('label', { className: 'jh-field' }, [el('span', { text: '单条记忆最大字数' }), memInputs.itemMaxChars]),
+          ]),
+        ]),
+        el('details', { className: 'jh-char-subdetails' }, [
+          el('summary', { text: '⚡ 全部 12 项 AI 功能 Max Tokens 独立上限（填 0 = 不限）' }),
+          el('div', { className: 'jh-row-actions' }, [
+            el('button', { type: 'button', className: 'jh-btn jh-btn-xs', text: '全部设为不限 (0)', onClick: () => saveAllBudgets(0) }),
+            el('button', { type: 'button', className: 'jh-btn jh-btn-xs', text: '全部设为 4096', onClick: () => saveAllBudgets(4096) }),
+            el('button', { type: 'button', className: 'jh-btn jh-btn-xs', text: '全部设为 16384', onClick: () => saveAllBudgets(16384) }),
+          ]),
+          el('div', { className: 'jh-form-grid' }, tokenRows),
+        ]),
+        el('div', { className: 'jh-row-actions' }, [
+          el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-primary jh-btn-xs',
+            text: '保存全部预算设置',
+            onClick: () => saveAllBudgets(null),
+          }),
+          el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: '恢复默认预算',
+            onClick: async () => {
+              const r = await api.promptBudget.resetDefaults({ scope: 'budgets' });
+              if (r?.ok) {
+                toast('已恢复全插件默认预算');
+                onRefresh?.();
+              }
+            },
+          }),
+        ]),
+      ]),
+    );
+
+    const curFeatKey = PROMPT_FEATURE_SPECS.some((s) => s.key === uiState.selectedPromptFeature)
+      ? uiState.selectedPromptFeature
+      : 'dossier';
+    const curSpec = PROMPT_FEATURE_SPECS.find((s) => s.key === curFeatKey) || PROMPT_FEATURE_SPECS[0];
+    const featPresets = (pbcCfg.promptPresets || []).filter((p) => p.featureKey === curFeatKey);
+    const activePresetId = pbcCfg.activePresetByFeature?.[curFeatKey] || '';
+    const editingObj = featPresets.find((p) => p.id === uiState.editingPresetId) || null;
+
+    const featSelect = el(
+      'select',
+      {
+        className: 'jh-select',
+        onChange: () => {
+          uiState.selectedPromptFeature = featSelect.value;
+          uiState.editingPresetId = '';
+          onRefresh?.();
+        },
+      },
+      PROMPT_FEATURE_SPECS.map((sp) =>
+        el('option', {
+          value: sp.key,
+          text: `${sp.label}${pbcCfg.activePresetByFeature?.[sp.key] ? ' [已启用自定义预设]' : ''}`,
+          selected: sp.key === curFeatKey,
+        }),
+      ),
+    );
+
+    const activeSelect = el(
+      'select',
+      {
+        className: 'jh-select',
+        onChange: async () => {
+          const r = await api.promptBudget.setActivePromptPreset({
+            featureKey: curFeatKey,
+            presetId: activeSelect.value,
+          });
+          if (r?.ok) {
+            toast(`已切换「${curSpec.label}」当前激活提示词预设`);
+            onRefresh?.();
+          }
+        },
+      },
+      [
+        el('option', { value: '', text: '系统默认提示词', selected: !activePresetId }),
+        ...featPresets.map((p) =>
+          el('option', { value: p.id, text: `自定义：${p.name}`, selected: p.id === activePresetId }),
+        ),
+      ],
+    );
+
+    const pNameInput = el('input', {
+      type: 'text',
+      className: 'jh-input',
+      value: editingObj?.name || '',
+      placeholder: `新预设名称（如：${curSpec.label} · 电影感深描版）`,
+    });
+    const pSysArea = el('textarea', {
+      className: 'jh-input',
+      rows: 4,
+      value: editingObj?.systemPrompt || '',
+      placeholder: '自定义 System Prompt（留空则沿用系统默认提示词）',
+    });
+    const pExtraArea = el('textarea', {
+      className: 'jh-input',
+      rows: 2,
+      value: editingObj?.extraRules || '',
+      placeholder: '附加规则 Extra Rules（自动追加在 System 末尾，推荐用于文风/视角/禁忌微调而不破坏 JSON 契约）',
+    });
+    const pUserArea = el('textarea', {
+      className: 'jh-input',
+      rows: 3,
+      value: editingObj?.userPromptTemplate || '',
+      placeholder: '自定义 User Prompt 模板（支持 {{user}} 或 {{context}} 占位符，留空沿用默认）',
+    });
+
+    const presetCards = featPresets.map((p) =>
+      el('div', { className: 'jh-row-between' }, [
+        el('span', {
+          className: 'jh-muted',
+          text: `${p.id === activePresetId ? '★ [当前激活] ' : '· '}${p.name}`,
+        }),
+        el('div', { className: 'jh-row-actions' }, [
+          el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: p.id === activePresetId ? '已激活' : '启用',
+            disabled: p.id === activePresetId,
+            onClick: async () => {
+              const r = await api.promptBudget.setActivePromptPreset({ featureKey: curFeatKey, presetId: p.id });
+              if (r?.ok) {
+                toast(`已启用预设「${p.name}」`);
+                onRefresh?.();
+              }
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: '编辑',
+            onClick: () => {
+              uiState.editingPresetId = p.id;
+              onRefresh?.();
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: '复制',
+            onClick: async () => {
+              const r = await api.promptBudget.savePromptPreset({
+                featureKey: curFeatKey,
+                name: `${p.name}（副本）`,
+                systemPrompt: p.systemPrompt,
+                extraRules: p.extraRules,
+                userPromptTemplate: p.userPromptTemplate,
+              });
+              if (r?.ok) {
+                toast(`已复制为新预设「${p.name}（副本）」`);
+                onRefresh?.();
+              }
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-warn jh-btn-xs',
+            text: '删除',
+            onClick: async () => {
+              const r = await api.promptBudget.deletePromptPreset({ id: p.id });
+              if (r?.ok) {
+                if (uiState.editingPresetId === p.id) uiState.editingPresetId = '';
+                toast(`已删除预设「${p.name}」`);
+                onRefresh?.();
+              }
+            },
+          }),
+        ]),
+      ]),
+    );
+
+    container.appendChild(
+      el('div', { className: 'jh-card' }, [
+        el('div', { className: 'jh-card-title', text: '📝 全功能提示词自定义与多套预设管理中心' }),
+        el('div', {
+          className: 'jh-muted',
+          text: '为细察密档、人物心声、暗室私访、世间听风、行动灵感、外貌提炼、封存此生、岁月推演全部 8 大提示词功能独立创建、切换与管理多套预设。',
+        }),
+        el('div', { className: 'jh-form-grid' }, [
+          el('label', { className: 'jh-field' }, [el('span', { text: '选择功能模块' }), featSelect]),
+          el('label', { className: 'jh-field' }, [el('span', { text: '当前生效预设' }), activeSelect]),
+        ]),
+        el('div', { className: 'jh-muted', text: `默认说明：${curSpec.defaultHint}` }),
+        presetCards.length ? el('div', { className: 'jh-stack-sm' }, presetCards) : null,
+        el('details', { className: 'jh-char-subdetails', open: Boolean(editingObj) }, [
+          el('summary', { text: editingObj ? `✏️ 正在编辑预设：${editingObj.name}` : `＋ 为「${curSpec.label}」新建提示词预设` }),
+          el('div', { className: 'jh-stack-sm' }, [
+            el('label', { className: 'jh-field' }, [el('span', { text: '预设名称' }), pNameInput]),
+            el('label', { className: 'jh-field' }, [el('span', { text: 'System Prompt（留空沿用默认）' }), pSysArea]),
+            el('label', { className: 'jh-field' }, [el('span', { text: '附加规则 Extra Rules（追加在末尾，不破坏格式契约）' }), pExtraArea]),
+            el('label', { className: 'jh-field' }, [el('span', { text: 'User Prompt 模板（支持 {{user}} / {{context}}）' }), pUserArea]),
+            el('div', { className: 'jh-row-actions' }, [
+              el('button', {
+                type: 'button',
+                className: 'jh-btn jh-btn-xs',
+                text: '载入默认蓝本',
+                onClick: () => {
+                  pSysArea.value = curSpec.defaultSystemSummary;
+                  toast('已填入系统默认提示词蓝本，可按需修改');
+                },
+              }),
+              el('button', {
+                type: 'button',
+                className: 'jh-btn jh-btn-primary jh-btn-xs',
+                text: editingObj ? '保存预设修改' : '创建并启用此预设',
+                onClick: async () => {
+                  const name = pNameInput.value.trim();
+                  if (!name) return toast('请填写预设名称', 'error');
+                  const r = await api.promptBudget.savePromptPreset({
+                    id: editingObj?.id || '',
+                    featureKey: curFeatKey,
+                    name,
+                    systemPrompt: pSysArea.value,
+                    extraRules: pExtraArea.value,
+                    userPromptTemplate: pUserArea.value,
+                  });
+                  if (!r?.ok) return toast(r?.error?.message || '保存预设失败', 'error');
+                  if (!editingObj && r.data?.preset?.id) {
+                    await api.promptBudget.setActivePromptPreset({
+                      featureKey: curFeatKey,
+                      presetId: r.data.preset.id,
+                    });
+                  }
+                  uiState.editingPresetId = '';
+                  toast(`已保存提示词预设「${name}」`);
+                  onRefresh?.();
+                },
+              }),
+              editingObj
+                ? el('button', {
+                    type: 'button',
+                    className: 'jh-btn jh-btn-xs',
+                    text: '取消编辑',
+                    onClick: () => {
+                      uiState.editingPresetId = '';
+                      onRefresh?.();
+                    },
+                  })
+                : null,
             ]),
           ]),
         ]),

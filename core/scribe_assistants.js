@@ -20,7 +20,7 @@ export const SCRIBE_SLOTS = ['inkSearch', 'diaryClerk', 'chiefEditor', 'reranker
 export const DEFAULT_RETRIEVAL_TIMEOUT_MS = 2500;
 export const RATE_LIMIT_COOLDOWN_MS = 60_000;
 export const SECRET_STORAGE_KEY = 'jinhe-os-scribe-secrets-v1';
-export const MEMORY_BUDGET_PRESET_IDS = ['compact', 'balanced', 'rich'];
+export const MEMORY_BUDGET_PRESET_IDS = ['compact', 'balanced', 'rich', 'custom'];
 
 export const SCRIBE_PRESETS = {
   siliconflow_free: {
@@ -137,29 +137,32 @@ export class ScribeSecretVault {
   constructor(storageObj = null) {
     this._storage = storageObj || (typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null);
     this._mem = {};
+    this._fallbackMem = false;
   }
 
   _readAll() {
-    if (!this._storage) return { ...this._mem };
+    if (!this._storage || this._fallbackMem) return { ...this._mem };
     try {
       const raw = this._storage.getItem(SECRET_STORAGE_KEY);
       if (!raw) return {};
       const parsed = JSON.parse(raw);
       return parsed && typeof parsed === 'object' ? parsed : {};
     } catch {
-      return {};
+      return { ...this._mem };
     }
   }
 
   _writeAll(obj) {
+    this._mem = { ...obj };
     if (!this._storage) {
-      this._mem = { ...obj };
+      this._fallbackMem = true;
       return;
     }
     try {
       this._storage.setItem(SECRET_STORAGE_KEY, JSON.stringify(obj));
+      this._fallbackMem = false;
     } catch {
-      this._mem = { ...obj };
+      this._fallbackMem = true;
     }
   }
 
@@ -250,7 +253,7 @@ export function createScribeAssistants({
       return { ok: false, degraded: true, reason: 'NO_FETCH' };
     }
     const cleanUrl = String(url || '').trim();
-    if (!/^(?:https?:\/\/|\/)/i.test(cleanUrl)) {
+    if (!/^(?:https?:\/\/|\/(?!\/))/i.test(cleanUrl)) {
       return { ok: false, degraded: true, reason: 'INVALID_ENDPOINT_PROTOCOL' };
     }
     if (externalSignal?.aborted) {
@@ -271,10 +274,14 @@ export function createScribeAssistants({
     }
     let timer = null;
     try {
-      const fetchPromise = doFetch(url, {
-        ...init,
-        signal: controller ? controller.signal : undefined,
-      });
+      const fetchPromise = Promise.resolve().then(() =>
+        doFetch(url, {
+          ...init,
+          signal: controller ? controller.signal : undefined,
+        }),
+      );
+      // 防止超时先结算后 fetchPromise 以 AbortError reject 触发 UnhandledPromiseRejection
+      fetchPromise.catch(() => {});
       const timeoutPromise = new Promise((resolve) => {
         timer = setTimeout(() => {
           if (controller) {
@@ -288,10 +295,6 @@ export function createScribeAssistants({
         }, timeoutMs);
       });
       const resp = await Promise.race([fetchPromise, timeoutPromise]);
-      if (timer) clearTimeout(timer);
-      if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
-        externalSignal.removeEventListener('abort', onExternalAbort);
-      }
 
       if (abortedByUser) {
         return { ok: false, degraded: true, reason: 'ABORTED' };
@@ -307,18 +310,28 @@ export function createScribeAssistants({
         }
         return { ok: false, degraded: true, reason: 'HTTP_ERROR', status };
       }
-      const json = await resp.json();
+      // resp.json() 同样受超时与外部取消保护，防响应体卡死永久锁死通道槽
+      const jsonPromise = Promise.resolve().then(() => resp.json());
+      jsonPromise.catch(() => {});
+      const json = await Promise.race([jsonPromise, timeoutPromise]);
+      if (abortedByUser) {
+        return { ok: false, degraded: true, reason: 'ABORTED' };
+      }
+      if (json && json.__timedOut) {
+        return { ok: false, degraded: true, reason: 'TIMEOUT' };
+      }
       return { ok: true, degraded: false, data: json };
     } catch (err) {
-      if (timer) clearTimeout(timer);
-      if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
-        externalSignal.removeEventListener('abort', onExternalAbort);
-      }
       if (abortedByUser || externalSignal?.aborted) {
         return { ok: false, degraded: true, reason: 'ABORTED' };
       }
       const isAbort = err?.name === 'AbortError' || String(err?.message || '').toLowerCase().includes('abort');
       return { ok: false, degraded: true, reason: isAbort ? 'TIMEOUT' : 'NETWORK_ERROR' };
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
     }
   }
 
@@ -395,18 +408,22 @@ export function createScribeAssistants({
       const headers = { 'Content-Type': 'application/json' };
       if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
+      const payload = {
+        model: slotCfg.model,
+        messages,
+        temperature,
+      };
+      if (Number.isFinite(maxTokens) && maxTokens > 0) {
+        payload.max_tokens = Math.round(maxTokens);
+      }
+
       const res = await timedFetch(
         slot,
         url,
         {
           method: 'POST',
           headers,
-          body: JSON.stringify({
-            model: slotCfg.model,
-            messages,
-            temperature,
-            max_tokens: maxTokens,
-          }),
+          body: JSON.stringify(payload),
         },
         timeoutMs,
         signal,
@@ -554,7 +571,7 @@ export const MODEL_JOB_STATUSES = Object.freeze([
   'unknown',
 ]);
 
-const SECRET_SCRUB_RE = /(sk-[A-Za-z0-9_-]{6,}|Bearer\s+[A-Za-z0-9._-]+|api[_-]?key\s*[:=]\s*[^\s,;]+|[?&](?:sig|signature|token|key|auth)=[^&\s]+)/gi;
+const SECRET_SCRUB_RE = /(sk-[A-Za-z0-9_-]{6,}|AIza[0-9A-Za-z_-]{20,}|pst-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|Bearer\s+[A-Za-z0-9._-]+|api[_-]?key\s*[:=]\s*[^\s,;]+|[?&](?:sig|signature|token|key|api_key|auth)=[^&\s]+)/gi;
 
 export function scrubSecretFromLogText(text) {
   return String(text || '').replace(SECRET_SCRUB_RE, '[REDACTED]');
@@ -598,6 +615,9 @@ export function createModelJobScheduler({
   onActivityStart = null,
   nowFn = () => Date.now(),
 } = {}) {
+  let activeDailyBudget = Number.isFinite(Number(dailyBudget))
+    ? (Number(dailyBudget) <= 0 ? 0 : Math.max(1, Math.round(Number(dailyBudget))))
+    : 20;
   const jobsById = new Map();
   const jobIdByFingerprint = new Map();
   const activeCountByChannel = new Map();
@@ -679,14 +699,23 @@ export function createModelJobScheduler({
     return extra;
   }
 
+  function setDailyBudget(nextLimit) {
+    const n = Number(nextLimit);
+    if (!Number.isFinite(n)) return activeDailyBudget;
+    activeDailyBudget = n <= 0 ? 0 : Math.max(1, Math.round(n));
+    return activeDailyBudget;
+  }
+
   function getBudgetState() {
     refreshDay();
     const totalSpent = spentBudget + getExternalTodaySpent();
+    const unlimited = activeDailyBudget <= 0;
     return {
-      dailyBudget,
+      dailyBudget: activeDailyBudget,
+      unlimited,
       spentBudget: totalSpent,
       reservedBudget,
-      availableBudget: Math.max(0, dailyBudget - totalSpent - reservedBudget),
+      availableBudget: unlimited ? Number.MAX_SAFE_INTEGER : Math.max(0, activeDailyBudget - totalSpent - reservedBudget),
     };
   }
 
@@ -780,6 +809,16 @@ export function createModelJobScheduler({
         activeCountByChannel.set(ch, Math.max(0, (activeCountByChannel.get(ch) || 1) - 1));
         inFlightPromises.delete(job.jobId);
         if (existing) {
+          if (!jobsById.has(existing.jobId)) {
+            refreshDay();
+            const today = new Date(nowFn()).toDateString();
+            if (
+              ['succeeded', 'unknown', 'running'].includes(existing.status) &&
+              new Date(existing.createdAt).toDateString() === today
+            ) {
+              spentBudget += Number(existing.estimatedCost) || 0;
+            }
+          }
           jobsById.set(existing.jobId, existing);
           jobIdByFingerprint.set(job.requestFingerprint, existing.jobId);
         } else if (jobIdByFingerprint.get(job.requestFingerprint) === job.jobId) {
@@ -972,6 +1011,16 @@ export function createModelJobScheduler({
       );
       if (extHit) {
         const safeExt = sanitizeJobLogRecord(extHit);
+        if (!jobsById.has(safeExt.jobId)) {
+          refreshDay();
+          const today = new Date(nowFn()).toDateString();
+          if (
+            ['succeeded', 'unknown', 'running'].includes(safeExt.status) &&
+            new Date(safeExt.createdAt).toDateString() === today
+          ) {
+            spentBudget += Number(safeExt.estimatedCost) || 0;
+          }
+        }
         jobsById.set(safeExt.jobId, safeExt);
         jobIdByFingerprint.set(fp, safeExt.jobId);
         return Promise.resolve({
@@ -990,7 +1039,7 @@ export function createModelJobScheduler({
 
     const cost = Math.max(0, Number(estimatedCost) || 0);
     const budgetNow = getBudgetState();
-    if (budgetNow.spentBudget + budgetNow.reservedBudget + cost > dailyBudget) {
+    if (activeDailyBudget > 0 && budgetNow.spentBudget + budgetNow.reservedBudget + cost > activeDailyBudget) {
       return Promise.resolve({ ok: false, reason: 'BUDGET_EXCEEDED', budget: budgetNow });
     }
 
@@ -1039,5 +1088,6 @@ export function createModelJobScheduler({
     getJob: (jobId) => (jobsById.has(jobId) ? sanitizeJobLogRecord(jobsById.get(jobId)) : null),
     listJobLogs: () => Array.from(jobsById.values()).map(sanitizeJobLogRecord),
     getBudgetState,
+    setDailyBudget,
   };
 }

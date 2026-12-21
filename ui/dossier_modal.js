@@ -404,12 +404,15 @@ export function closeDossierModal() {
   restoreFocus(prev);
 }
 
+let dossierOpenSeq = 0;
+
 export async function openDossierModal({
   api,
   actor,
   era = 'ancient',
   onBack,
 } = {}) {
+  const mySeq = ++dossierOpenSeq;
   const trigger = captureFocusTrigger();
   closeDossierModal();
   activeFocusTrigger = trigger;
@@ -423,6 +426,7 @@ export async function openDossierModal({
   } catch {
     portraitUrl = '';
   }
+  if (mySeq !== dossierOpenSeq) return;
 
   let history = [];
   let selectedIdx = 0;

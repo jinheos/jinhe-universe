@@ -45,11 +45,11 @@ export function buildPawnshopInventory({
     items.push({
       id: relic.id,
       kind: destroyed ? 'receipt_only' : 'relic_trace',
-      name: sanitizeLoreText(relic.name, 28),
-      clan: sanitizeLoreText(rec.stone.clan, 12),
-      owner: sanitizeLoreText(relic.owner, 24),
+      name: scrubLuanhongLeak(sanitizeLoreText(relic.name, 28), visibility),
+      clan: scrubLuanhongLeak(sanitizeLoreText(rec.stone.clan, 12), visibility),
+      owner: scrubLuanhongLeak(sanitizeLoreText(relic.owner, 24), visibility),
       state: relic.state,
-      trail: (relic.trail || []).map((t) => sanitizeLoreText(t, 48)),
+      trail: (relic.trail || []).map((t) => scrubLuanhongLeak(sanitizeLoreText(t, 48), visibility)),
       sourceStoneHash: rec.shortHash || '',
       voucherText: scrubLuanhongLeak(
         destroyed
@@ -69,11 +69,11 @@ export function buildPawnshopInventory({
     items.push({
       id: relicAnchor,
       kind: 'chronicle_relic',
-      name: relicAnchor,
+      name: scrubLuanhongLeak(relicAnchor, visibility),
       clan: '',
       owner: '本局实录',
       state: 'recorded',
-      trail: [sanitizeLoreText(ch.truthText, 48)],
+      trail: [scrubLuanhongLeak(sanitizeLoreText(ch.truthText, 48), visibility)],
       sourceStoneHash: '',
       voucherText: scrubLuanhongLeak(`【太史令留底】${sanitizeLoreText(ch.truthText, 80)}`, visibility),
     });

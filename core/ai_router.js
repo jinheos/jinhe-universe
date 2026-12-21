@@ -17,6 +17,8 @@ export const AI_ROUTER_FEATURES = Object.freeze([
   { key: 'portraitDiff', label: '外貌穿搭提炼' },
   { key: 'diaryClerk', label: '起居注 / 5+1 自动补记' },
   { key: 'chiefEditor', label: '县志归并（大总结）' },
+  { key: 'chronicleSeal', label: '封存此生（史志编纂）' },
+  { key: 'eraEvolution', label: '岁月推演（跨世演化与世界书）' },
 ]);
 
 export const MAX_AI_ROUTER_PRESETS = 20;
@@ -44,6 +46,8 @@ export function defaultAiRouterConfig() {
       portraitDiff: '',
       diaryClerk: '',
       chiefEditor: '',
+      chronicleSeal: '',
+      eraEvolution: '',
     },
     scenePresetIds: {
       daily: '',
@@ -70,7 +74,9 @@ export function normalizeAiRouterPreset(raw, idx = 0) {
     baseUrl,
     model,
     temperature: clampNum(raw.temperature, 0.35, 0, 2),
-    maxTokens: Math.round(clampNum(raw.maxTokens, 900, 128, 8192)),
+    maxTokens: (raw.maxTokens === undefined || raw.maxTokens === null || raw.maxTokens === '' || !Number.isFinite(Number(raw.maxTokens)))
+      ? 900
+      : (Number(raw.maxTokens) <= 0 ? 0 : Math.max(1, Math.round(Number(raw.maxTokens)))),
     updatedAt: Number(raw.updatedAt) || Date.now(),
   };
 }

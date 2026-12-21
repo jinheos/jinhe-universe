@@ -322,10 +322,19 @@ export function createFloorIllustController({ api, getSession, onToast } = {}) {
     if (typeof document === 'undefined') return;
     const sess = typeof getSession === 'function' ? getSession() : null;
     if (!sess?.cardId) return;
+    const startCardId = sess.cardId;
+    const startChatKey = sess.chatKey || '';
+    const startBranchKey = sess.branchKey || '';
     api?.media?.listFloorIllustrations?.().then((res) => {
+      const live = typeof getSession === 'function' ? getSession() : null;
+      if (!live || live.cardId !== startCardId || (live.chatKey || '') !== startChatKey || (live.branchKey || '') !== startBranchKey) {
+        return;
+      }
       if (!res?.ok || !Array.isArray(res.data?.history) || res.data.history.length === 0) return;
       for (const item of res.data.history) {
-        const floor = document.querySelector?.(`#chat > .mes[mesid="${item.floorId}"]`);
+        const fid = Number(item?.floorId);
+        if (!Number.isInteger(fid) || fid < 0) continue;
+        const floor = document.querySelector?.(`#chat > .mes[mesid="${fid}"]`);
         if (floor && !floor.querySelector?.(`.${CARD_CLASS}`)) {
           mountFloorImageCard(floor, item, res.data.history);
         }

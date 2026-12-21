@@ -56,7 +56,10 @@ export function closePrivateVisitModal() {
   restoreFocus(prev);
 }
 
+let visitOpenSeq = 0;
+
 export async function openPrivateVisitModal({ api, actor, actors = null, era = 'ancient', onToast } = {}) {
+  const mySeq = ++visitOpenSeq;
   const trigger = captureFocusTrigger();
   closePrivateVisitModal();
   activeFocusTrigger = trigger;
@@ -67,11 +70,16 @@ export async function openPrivateVisitModal({ api, actor, actors = null, era = '
   if (candidateActors.length === 0 && api?.wanxiang?.buildSnapshot) {
     try {
       const snapRes = await api.wanxiang.buildSnapshot();
-      if (snapRes?.ok && Array.isArray(snapRes.data?.actors)) candidateActors = snapRes.data.actors;
+      if (snapRes?.ok) {
+        candidateActors = Array.isArray(snapRes.data?.actors)
+          ? snapRes.data.actors
+          : [...(snapRes.data?.cast || []), ...(snapRes.data?.offStageCast || [])];
+      }
     } catch {
       candidateActors = [];
     }
   }
+  if (mySeq !== visitOpenSeq) return;
   const partnerOptions = candidateActors.filter((a) => {
     const nm = String(a?.name || '').trim();
     const aid = String(a?.actorId || nm).trim();
@@ -90,6 +98,7 @@ export async function openPrivateVisitModal({ api, actor, actors = null, era = '
   } catch {
     portraitUrl = '';
   }
+  if (mySeq !== visitOpenSeq) return;
 
   let spiceLevel = 'intimate';
   let turns = [];
@@ -261,14 +270,14 @@ export async function openPrivateVisitModal({ api, actor, actors = null, era = '
         text: '🗂 收入记忆表',
         title: '将本场暗室进展记入结构化记忆表（自动按在场人物做耳目司隔离，外人不知情）',
         onClick: async () => {
-          const recentTurns = turns.filter((t) => t.kind === 'speech' || t.kind === 'whisper' || t.kind === 'player').slice(-4);
+          const recentTurns = turns.filter((t) => t.kind === 'speech' || t.kind === 'whisper' || t.kind === 'user' || t.kind === 'player').slice(-4);
           if (recentTurns.length === 0) {
             if (typeof onToast === 'function') onToast('先聊上一句再收入记忆表吧');
             return;
           }
           const witnesses = [actorName, partnerActor?.name].filter(Boolean);
           const summary = recentTurns
-            .map((t) => `${t.kind === 'player' ? '主角' : t.speaker || actorName}：${String(t.text || '').slice(0, 70)}`)
+            .map((t) => `${t.kind === 'user' || t.kind === 'player' ? '主角' : t.speaker || actorName}：${String(t.text || '').slice(0, 70)}`)
             .join(' / ')
             .slice(0, 240);
           const res = await api?.memoryVault?.upsertItem?.({

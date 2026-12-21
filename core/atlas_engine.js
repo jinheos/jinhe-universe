@@ -95,20 +95,17 @@ const DEFAULT_FOG_SEEDS = {
 let cachedAtlasData = null;
 
 /**
- * 加载分时代舆图数据（浏览器用相对 import.meta.url fetch，Node 用 fs.readFileSync）
+ * 加载分时代舆图数据（纯浏览器 ESM fetch；离线测试通过 setAtlasDataForTest 注入）
  */
 export async function loadAtlasData() {
   if (cachedAtlasData) return cachedAtlasData;
   const url = new URL('../data/atlas_v1.json', import.meta.url);
-  if (typeof globalThis.fetch === 'function' && typeof window !== 'undefined') {
-    const resp = await globalThis.fetch(url);
-    if (!resp.ok) throw new Error(`ATLAS_LOAD_FAILED:${resp.status}`);
-    cachedAtlasData = await resp.json();
-    return cachedAtlasData;
+  if (typeof globalThis.fetch !== 'function') {
+    throw new Error('ATLAS_FETCH_UNAVAILABLE');
   }
-  const fs = await import('node:fs');
-  const raw = fs.readFileSync(url, 'utf8');
-  cachedAtlasData = JSON.parse(raw);
+  const resp = await globalThis.fetch(url);
+  if (!resp.ok) throw new Error(`ATLAS_LOAD_FAILED:${resp.status}`);
+  cachedAtlasData = await resp.json();
   return cachedAtlasData;
 }
 
@@ -237,6 +234,8 @@ export function buildAtlasOverlayState({
   chronicles = [],
   capsules = [],
   packPlaces = [],
+  eraCanons = [],
+  allowCrossEraHistory = true,
   exploredNodeIds = [],
   creatorFullView = false,
   volumeIndex = getWorldVolumeForCard(cardId),
@@ -341,6 +340,68 @@ export function buildAtlasOverlayState({
       text: safeDesc,
       entityId: pp.id,
     });
+  }
+
+  // 3.6 v5.1 岁月定史地标演变投影（placeEvolutions，仅叠加朱砂留痕，绝不改写母图原名）
+  if (allowCrossEraHistory !== false && Array.isArray(eraCanons) && eraCanons.length > 0) {
+    const findNodeByHint = (nodesList, hints) => {
+      for (const h of hints) {
+        const clean = String(h || '').trim();
+        if (!clean || clean.length < 2) continue;
+        const hit = (nodesList || []).find((n) => {
+          const names = [n.name, ...(Array.isArray(n.names) ? n.names : [])].filter(Boolean);
+          return names.some((nm) => nm.includes(clean) || clean.includes(nm));
+        });
+        if (hit) return hit.id;
+      }
+      return null;
+    };
+
+    for (const canon of eraCanons) {
+      if (!canon || !Array.isArray(canon.placeEvolutions)) continue;
+      const clanName = canon.familyFate?.clanName || '旧族';
+      const isWastelandCanon = canon.targetEra === 'wasteland' || cardId === 'jinhe.wasteland.torch';
+      for (const pe of canon.placeEvolutions) {
+        if (!pe || !pe.modernName) continue;
+        const rawNodeId = String(pe.atlasNodeId || '').trim();
+        let targetLayer = null;
+        let targetNodeId = null;
+        if (rawNodeId) {
+          if (countyIds.has(rawNodeId)) { targetLayer = 'county'; targetNodeId = rawNodeId; }
+          else if (surfaceIds.has(rawNodeId)) { targetLayer = 'surface'; targetNodeId = rawNodeId; }
+          else if (underIds.has(rawNodeId)) { targetLayer = 'underground'; targetNodeId = rawNodeId; }
+          else if (planetIds.has(rawNodeId)) { targetLayer = 'planet'; targetNodeId = rawNodeId; }
+          else if (worldIds.has(rawNodeId)) { targetLayer = 'world'; targetNodeId = rawNodeId; }
+        }
+        if (!targetNodeId) {
+          const hints = [pe.modernName, pe.originName, pe.areaHint];
+          if (isWastelandCanon) {
+            const hitSurf = findNodeByHint(atlas?.surface, hints);
+            if (hitSurf) { targetLayer = 'surface'; targetNodeId = hitSurf; }
+          }
+          if (!targetNodeId) {
+            const hitCounty = findNodeByHint(atlas?.places, hints);
+            if (hitCounty) { targetLayer = 'county'; targetNodeId = hitCounty; }
+          }
+          if (!targetNodeId) {
+            if (isWastelandCanon && surfaceIds.has('town_hall')) {
+              targetLayer = 'surface'; targetNodeId = 'town_hall';
+            } else if (countyIds.has('xihe_dyke')) {
+              targetLayer = 'county'; targetNodeId = 'xihe_dyke';
+            }
+          }
+        }
+        if (targetLayer && targetNodeId) {
+          addStamp(targetLayer, targetNodeId, {
+            kind: 'era_canon',
+            label: `岁月遗迹 · ${clanName}`,
+            text: `${pe.modernName}${pe.description ? `：${pe.description}` : ''}`,
+            entityId: pe.id || canon.canonKey || pe.modernName,
+            canonKey: canon.canonKey || '',
+          });
+        }
+      }
+    }
   }
 
   // 4. 探索迷雾可见集合（创作者全览 vs 玩家迷雾）

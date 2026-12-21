@@ -18,6 +18,7 @@ import { sanitizeLoreText, sha256Hex, utf8ToBytes } from './protocol_v1.js';
 import { ANCHOR_CLASSES } from './registry.js';
 import { evaluateLuanhongVisibility, scrubLuanhongLeak } from './luanhong_gate.js';
 import { classifyScribeDegradeReason, composeMemoryMessages } from './memory_prompts.js';
+import { resolveFeatureMaxTokens } from './prompt_budget_center.js';
 import { cosineSimilarity, normalizeScribeConfig } from './scribe_assistants.js';
 import { buildMessageSourceRef, resolveSourceValidity } from './source_validity.js';
 
@@ -153,7 +154,7 @@ export async function computeFloorFingerprint(messages, endFloor = null) {
     swipe: m?.swipe_id ?? 0,
     mes: String(m?.mes || '').slice(0, 240),
   }));
-  const hash = await sha256Hex(utf8ToBytes(JSON.stringify({ len: messages.length, hi, slice })));
+  const hash = await sha256Hex(utf8ToBytes(JSON.stringify({ hi, slice })));
   return hash.slice(0, 24);
 }
 
@@ -486,7 +487,8 @@ export function createChronicleEngine({ store, assistants, getSTContext = () => 
           stContext: getSTContext?.() || null,
         });
         promptPreset = composed.resolvedPreset;
-        const comp = await assistants.runCompletion('diaryClerk', composed.messages, scribeCfg);
+        const diaryMaxTokens = resolveFeatureMaxTokens(settings.promptBudgetCenter, 'diaryClerk');
+        const comp = await assistants.runCompletion('diaryClerk', composed.messages, scribeCfg, { maxTokens: diaryMaxTokens });
         if (comp.ok) {
           draft = parseAssistantJsonDraft(comp.text);
           if (draft) usedAssistant = true;
@@ -611,7 +613,8 @@ export function createChronicleEngine({ store, assistants, getSTContext = () => 
           stContext: getSTContext?.() || null,
         });
         promptPreset = composed.resolvedPreset;
-        const comp = await assistants.runCompletion('chiefEditor', composed.messages, scribeCfg);
+        const chiefMaxTokens = resolveFeatureMaxTokens(settings.promptBudgetCenter, 'chiefEditor');
+        const comp = await assistants.runCompletion('chiefEditor', composed.messages, scribeCfg, { maxTokens: chiefMaxTokens });
         let parsed = null;
         if (comp.ok) {
           parsed = parseAssistantJsonDraft(comp.text);

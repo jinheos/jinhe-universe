@@ -119,8 +119,22 @@ export function enhanceImageEl(imgEl, { fallbackText = '绘卷暂未加载成功
       if (imgEl.dataset) delete imgEl.dataset.jhImgBroken;
       imgEl.hidden = false;
       if (rawSrc && !rawSrc.startsWith('data:') && !rawSrc.startsWith('blob:')) {
-        const sep = rawSrc.includes('?') ? '&' : '?';
-        imgEl.setAttribute('src', `${rawSrc.replace(/([?&])_jhRetry=\d+/, '')}${sep}_jhRetry=${Date.now()}`);
+        try {
+          const base = typeof window !== 'undefined' && window.location?.href ? window.location.href : 'http://localhost/';
+          const parsedUrl = new URL(rawSrc, base);
+          parsedUrl.searchParams.set('_jhRetry', String(Date.now()));
+          const nextSrc = /^https?:\/\//i.test(rawSrc)
+            ? parsedUrl.href
+            : `${parsedUrl.pathname}${parsedUrl.search}${parsedUrl.hash}`;
+          imgEl.setAttribute('src', nextSrc);
+        } catch {
+          const hashIdx = rawSrc.indexOf('#');
+          const noHash = hashIdx >= 0 ? rawSrc.slice(0, hashIdx) : rawSrc;
+          const hashPart = hashIdx >= 0 ? rawSrc.slice(hashIdx) : '';
+          const cleaned = noHash.replace(/([?&])_jhRetry=\d+(&?)/, (_, p1, p2) => (p1 === '?' && p2 ? '?' : p2 ? p1 : ''));
+          const sep = cleaned.includes('?') ? '&' : '?';
+          imgEl.setAttribute('src', `${cleaned}${sep}_jhRetry=${Date.now()}${hashPart}`);
+        }
       } else {
         imgEl.setAttribute('src', rawSrc);
       }

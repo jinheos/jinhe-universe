@@ -48,24 +48,32 @@ function findBlockingRecord(list, fp, excludeJobId) {
 }
 
 export function jobHistory(store, { storage = null, nowFn = () => Date.now() } = {}) {
-  const key = 'jinhe.jobs.v1.' + (store?.userSpace || 'default');
+  const getKey = () => 'jinhe.jobs.v1.' + (store?.userSpace || 'default');
   const getBackingStorage = () => storage || (typeof window !== 'undefined' ? window.localStorage : null);
 
   function readSync() {
     const ls = getBackingStorage();
     if (!ls) return fallback.get(store) || [];
-    const data = JSON.parse(ls.getItem(key) || '[]');
-    if (!Array.isArray(data)) throw new Error('JOB_HISTORY_UNAVAILABLE');
-    return data;
+    try {
+      const raw = ls.getItem(getKey());
+      if (!raw) return [];
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data)) return [];
+      return data;
+    } catch {
+      return fallback.get(store) || [];
+    }
   }
 
   function writeSync(list) {
+    if (store && typeof store === 'object') fallback.set(store, list);
     const ls = getBackingStorage();
-    if (!ls) {
-      if (store && typeof store === 'object') fallback.set(store, list);
-      return;
+    if (!ls) return;
+    try {
+      ls.setItem(getKey(), JSON.stringify(list));
+    } catch {
+      // 隐私模式或配额满时已同步保留在内存 fallback，不阻断调度
     }
-    ls.setItem(key, JSON.stringify(list));
   }
 
   return {
@@ -95,7 +103,7 @@ export function jobHistory(store, { storage = null, nowFn = () => Date.now() } =
 
       // 2) 底层存储单事务原子 compareAndPut 占位（兼容真实浏览器跨标签 IndexedDB 及共享驱动并发）
       if (typeof store?.driver?.compareAndPut === 'function') {
-        const decision = await store.driver.compareAndPut('settings', key, (existingList) => {
+        const decision = await store.driver.compareAndPut('settings', getKey(), (existingList) => {
           const retained = retainRelevant(existingList, now);
           const conflict = findBlockingRecord(retained, record.requestFingerprint, record.jobId);
           if (conflict) return { allow: false, existing: conflict };
@@ -137,7 +145,7 @@ export function jobHistory(store, { storage = null, nowFn = () => Date.now() } =
       if (typeof store?.driver?.compareAndPut === 'function') {
         // 同步/异步回写底层存储，确保跨标签页即时可见最新状态（失败或取消自动释放占位）
         Promise.resolve(
-          store.driver.compareAndPut('settings', key, (existingList) => ({
+          store.driver.compareAndPut('settings', getKey(), (existingList) => ({
             allow: true,
             value: applyUpdate(existingList),
           })),
@@ -192,11 +200,28 @@ export function scheduledModels(raw, image, scheduler, context) {
         [...args.slice(0, count), config?.slots?.[channel]?.model, options.maxTokens, options.topN, regenToken],
         ({ signal }) => {
           if (options.signal?.aborted) return { ok: false, reason: 'ABORTED' };
-          const combined =
-            options.signal && globalThis.AbortSignal?.any
-              ? AbortSignal.any([signal, options.signal])
-              : options.signal || signal;
-          return raw[name](...args.slice(0, count + 1), { ...options, signal: combined });
+          let combined = signal;
+          let cleanupSignalBridge = null;
+          if (options.signal) {
+            if (typeof globalThis.AbortSignal?.any === 'function') {
+              combined = globalThis.AbortSignal.any([signal, options.signal]);
+            } else if (typeof AbortController === 'function') {
+              const bridgeCtrl = new AbortController();
+              const onAbort = () => { try { bridgeCtrl.abort(); } catch {} };
+              signal?.addEventListener?.('abort', onAbort, { once: true });
+              options.signal?.addEventListener?.('abort', onAbort, { once: true });
+              combined = bridgeCtrl.signal;
+              cleanupSignalBridge = () => {
+                signal?.removeEventListener?.('abort', onAbort);
+                options.signal?.removeEventListener?.('abort', onAbort);
+              };
+            } else {
+              combined = options.signal;
+            }
+          }
+          return Promise.resolve(raw[name](...args.slice(0, count + 1), { ...options, signal: combined })).finally(() => {
+            cleanupSignalBridge?.();
+          });
         },
         { priority: options.priority || 'background' },
       );

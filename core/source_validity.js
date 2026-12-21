@@ -115,10 +115,10 @@ export function resolveSourceValidity(sourceRef, liveSessionOrMessages = null) {
   }
 
   const floorIndex = sourceRef.floorIndex ?? sourceRef.sourceFloorIndex;
-  const hasFloor = floorIndex !== undefined && floorIndex !== null && Number.isFinite(Number(floorIndex));
+  const hasFloor = floorIndex !== undefined && floorIndex !== null && floorIndex !== '' && Number.isFinite(Number(floorIndex));
   const numFloor = hasFloor ? Number(floorIndex) : -1;
   const swipeId = sourceRef.swipeId ?? sourceRef.sourceSwipeId;
-  const hasSwipe = swipeId !== undefined && swipeId !== null && Number.isFinite(Number(swipeId));
+  const hasSwipe = swipeId !== undefined && swipeId !== null && swipeId !== '' && Number.isFinite(Number(swipeId));
   const numSwipe = hasSwipe ? Number(swipeId) : null;
   const contentHash = sourceRef.contentHash || sourceRef.sourceContentHash || null;
   const messageId = sourceRef.messageId || sourceRef.sourceMessageId || null;

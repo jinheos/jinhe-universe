@@ -23,6 +23,7 @@ export function createBackupDoctorService({
   getLastTelemetry,
   getCurrentCapabilities,
   getApiMeta,
+  onStoreRestored = null,
   hostMode = false,
   okResp,
   errResp,
@@ -40,6 +41,9 @@ export function createBackupDoctorService({
     async import(payload, options = {}, { requestId = null } = {}) {
       const res = await store.importArchive(payload, options);
       if (!res.ok) return errResp(requestId, res.error?.code || 'IMPORT_FAILED', res.error?.message || '导入失败');
+      if (typeof onStoreRestored === 'function') {
+        await Promise.resolve(onStoreRestored({ kind: 'archive_v3' })).catch(() => {});
+      }
       return okResp(requestId, res.data);
     },
   };
@@ -51,22 +55,25 @@ export function createBackupDoctorService({
 
     async export(options = {}, { requestId = null } = {}) {
       const res = await exportFullBackup(store, options);
-      if (!res.ok) return errResp(requestId, res.error.code, res.error.message);
+      if (!res.ok) return errResp(requestId, res.error?.code || 'BACKUP_EXPORT_FAILED', res.error?.message || '备份导出失败');
       return okResp(requestId, res.data);
     },
 
     async inspect(bundle, options = {}, { requestId = null } = {}) {
       const res = await inspectFullBackup(bundle, options);
-      if (!res.ok) return errResp(requestId, res.error.code, res.error.message);
+      if (!res.ok) return errResp(requestId, res.error?.code || 'BACKUP_INSPECT_FAILED', res.error?.message || '备份校验失败');
       return okResp(requestId, res.data);
     },
 
     async restore(bundle, options = {}, { requestId = null } = {}) {
       const res = await restoreFullBackup(store, bundle, options);
       if (!res.ok) {
-        return errResp(requestId, res.error.code, res.error.message, false, {
-          rolledBack: Boolean(res.error.rolledBack),
+        return errResp(requestId, res.error?.code || 'RESTORE_FAILED', res.error?.message || '恢复失败', false, {
+          rolledBack: Boolean(res.error?.rolledBack),
         });
+      }
+      if (typeof onStoreRestored === 'function') {
+        await Promise.resolve(onStoreRestored({ kind: 'backup_v4' })).catch(() => {});
       }
       return okResp(requestId, res.data);
     },
@@ -90,7 +97,7 @@ export function createBackupDoctorService({
 
     buildSupportReport(params = {}, { requestId = null } = {}) {
       const liveSess = getSessionContext();
-      const meta = typeof getApiMeta === 'function' ? getApiMeta() : { version: '2.0.1', protocolVersion: 1 };
+      const meta = typeof getApiMeta === 'function' ? getApiMeta() : { version: '4.2.2', protocolVersion: 1 };
       const report = buildSupportReport({
         osVersion: meta.version,
         protocolVersion: meta.protocolVersion,

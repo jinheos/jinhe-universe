@@ -1,4 +1,4 @@
-# 金河宇宙通用扩展《万世留痕 · Jinhe Universe OS》（v4.2.2 · 适配 SillyTavern 1.19.1）
+# 金河宇宙通用扩展《万世留痕 · Jinhe Universe OS》（v5.0「万世流芳」· 适配 SillyTavern 1.19.1）
 
 SillyTavern 前端扩展，将「日常随身伴侣浮窗 + 万相原创画屏 + 跨世历史舆图 + MVU 变量护航」融为一体。旧卡可独立游玩，金河卡名只用于识别。默认采用**非独占「仅跨世历史」模式**：外部记忆插件与原卡控制台、手机、状态栏默认全部保留，绝不自动隐藏或强行接管；未声明专属能力或未开启对应独立开关时，插件不运行自动记事、软收卷或统一气泡；楼层旁「🖼 绘此一幕」按钮默认严格关闭。
 
@@ -58,10 +58,10 @@ SillyTavern 前端扩展，将「日常随身伴侣浮窗 + 万相原创画屏 +
 | 顶部 5 大主入口 | 收纳子页与核心能力 |
 |---|---|
 | **世界启动器** | 卡带启动器（四级可靠新开档与历史档改名）+ 3 步图解平行时空树 + 跨卡宇宙快捷向导 |
-| **此刻与听风** | 完整版万相动态状态栏、世间听风（街谈巷议 / 圈子 / 人散之后）、随身手账 |
-| **万世留痕** | `JH1` v1 石碑与时间胶囊（单碑支持最多 100 处地标、`figures/relics/events/assets/summary` 扩展跨世继承，支持一键复制石碑码与直接导出 `.jinhe-stone.json` 文件）、108 项实证成就殿与《万世列传》无人物长卷导出、金河太史令 |
-| **万世舆图** | 真实地球底图与多时代探索迷雾、30 段远洋航季试算、工坊地标与石碑朱砂投影 |
-| **工具与设置** | **人物管理与多形态立绘中心（一～三期全完成）**（角色 DNA / 同人标签、4 构图×6 主题与默认关闭的高级开关、画师串与正负向命名预设、轻量穿搭套组一键换装、近几楼正文外貌穿搭差异对比提炼、单角色多图库/随机池/参数回填/多选批量 ZIP 打包导出、6 组可视化字段，并与万相人物卡/细察/私访浮窗直连主立绘与随机池）+ 场景/遗物工坊与 5 渠道路由（含 NAI V3/V4/V4.5/V5）、文房副手四槽独立模型配置、`.jinhe-pack.json` 创意工坊、通用设置与轻拟音、MVU 护航体检与白名单脱敏客服报告 |
+| **此刻与听风** | 完整版万相动态状态栏、**人物管理与多形态立绘中心**（角色 DNA / 同人标签、4 构图×6 主题与默认关闭的高级开关、画师串与正负向命名预设、轻量穿搭套组一键换装、近几楼正文外貌穿搭差异对比提炼、单角色多图库/随机池/参数回填/多选批量 ZIP 打包导出、场景/遗物工坊与 5 渠道路由含 NAI V3/V4/V4.5/V5）、世间听风（街谈巷议 / 圈子 / 人散之后）、本卡剧情（仅声明 `pawnshop` 卡片显示） |
+| **万世留痕** | 本局记忆（金河太史令 5+1 结构化记忆表、文房副手四槽独立模型与记忆提示词预设）、**万世史志（《岁月史书》v5.0：「封存此生」八大史志含《浮生录》与密封管理、7 大内置+本地自定义 AI 推演方向限定、自定义 System/User Prompt 与不限封顶 Max Tokens、副模型/本地确定性定史锁盘、SillyTavern 原生蓝绿灯世界书编译/防覆盖绑定/五档频率切换与 `.json` 导出）**、`JH1` v1 石碑与时间胶囊（单碑支持最多 100 处地标、`figures/relics/events/assets/summary` 扩展跨世继承，一键复制石碑码与直接导出 `.jinhe-stone.json`）、随身手账、108 项实证成就殿与《万世列传》无人物长卷导出 |
+| **万世舆图** | 真实地球底图与多时代探索迷雾、30 段远洋航季试算、工坊地标、实时人物行踪与石碑朱砂投影 |
+| **工具与设置** | 通用设置与轻拟音、副模型统一路由与 `.jinhe-pack.json` 创意工坊、诊断与维修（MVU 护航体检、v4 完整插件备份/空库恢复、白名单脱敏客服报告与手动选装后端探测） |
 
 *(单卡声明能力 `sandbox` / `relationship` / `economy` / `pawnshop` / `chronicle.auto` / `bubbles` 契约不变，按需对当前卡当前聊天生效。)*
 
@@ -74,7 +74,8 @@ SillyTavern 前端扩展，将「日常随身伴侣浮窗 + 万相原创画屏 +
 - `index.js`：ST 1.19.1 宿主入口（同步拦截器、切聊纪元推进与异步取消、侧边可拖拽器物、轻伴侣栏、`openDrawer` / `openCompanion` 跨卡直达入口、108 成就流光弹窗、默认关闭的楼层绘卷控制器、手机返回键护航）
 - `style.css`：宣纸墨韵 / 玄墨鎏金 / 微醺绯夜 / 现代轻透 / 废土荧光多套皮肤、暗绯画屏人物卡、全套可拖拽浮窗、灯箱与 320px 窄屏响应式样式
 - `data/atlas_v1.json`：与《金河万世舆图》同源的分层坐标、12 卷世界卷拟名与 30 段航路数据
-- `adapters/bridge.js` & `adapters/services/`：`window.JinheUniverse` 全套标准接口（含 `wanxiang` / `tingfeng` / `journal` / `memo` / `media` / `mvuGuard` / `atlas` / `launcher` / `multiverse` / `events` / `backup` / `modelJobs` / `crossCard` / `runtime`），拆出 `backup_doctor_service.js`、`scheduled_models.js` 与 `cross_card.js`
+- `adapters/bridge.js` & `adapters/services/`：`window.JinheUniverse` 全套标准接口（含 `annals` / `wanxiang` / `tingfeng` / `journal` / `memo` / `media` / `mvuGuard` / `atlas` / `launcher` / `multiverse` / `events` / `backup` / `modelJobs` / `crossCard` / `runtime`），拆出 `worldbook_sync.js`、`backup_doctor_service.js`、`scheduled_models.js` 与 `cross_card.js`
+- `core/annals_schema.js` / `core/annals_lineage_graph.js` / `core/era_evolution_engine.js` / `core/worldbook_compiler.js`：v5.0～v5.2「万世流芳」八大史志协议、跨世岁月推演引擎（自定义方向/Prompt/不限 Max Tokens）、岁月脉络可视化引擎（兴衰星图/器物三世链/文明年表）与 SillyTavern 原生蓝绿灯世界书编译器
 - `core/source_validity.js` / `core/event_bus.js` / `core/backup_v4.js` / `core/server_probe.js` / `core/server_ledger.js`：v4.0 楼层内容指纹有效性、统一事件与双消费者、新版 v4 完整插件备份与空库恢复、手动同源后端探测及本局完整账本受控迁移客户端（纯浏览器零 Node 导入）
 
 ### 核心引擎（`core/`）
@@ -87,14 +88,15 @@ SillyTavern 前端扩展，将「日常随身伴侣浮窗 + 万相原创画屏 +
 - `core/private_visit_engine.js`：「🕯 暗室私访」四时代闭门互动引擎（三档尺度、多轮感官对白/旁白解析、游离主线零存档污染）
 - `core/relation_graph.js`：确定性力导向「人物羁绊图谱」引擎（FNV-1a 哈希种子 + mulberry32 稳定布局 + 爱意/信任/修罗场/戒备分类）
 - `core/memo_goals_engine.js`：「约定锦囊 × 行动灵感 × 只读岁时历」核心引擎（潜在约定嗅探、到期检测、5 风格 3 灵感规划、只读日历聚合）
-- `core/ai_activity.js`：零轮询纯内存后台 AI 任务活动注册表（支持单条/批量 `AbortController` 终止与按 `chatKey` 过滤）
+- `core/ai_activity.js` / `core/ai_router.js`：零轮询纯内存后台 AI 任务活动注册表（支持单条/批量 `AbortController` 终止与按 `chatKey` 过滤）及副模型统一预设池与分功能路由
+- `core/memory_vault.js` / `core/memory_prompts.js` / `core/session_memory.js` / `core/preset_bundle.js`：5+1 结构化记忆表引擎、太史令/酒馆实时提示词预设、本局听风记忆源只读适配与零密钥配置分享包
 - `core/chat_scope.js`：切聊防串台会话作用域与纪元守卫（`captureChatScope` / `bumpChatScopeEpoch`）
 - `core/protocol_v1.js` / `core/registry.js` / `core/transformer.js` / `core/luanhong_gate.js`：`JH1` v1 石碑协议（上限 100 处地标、64 KB 标准负载 / 128 KB 石碑码，向后兼容旧版并扩展 `figures/relics/events/assets/summary` 跨世字段）、世界树卡片识别、四重史书失真与乱红防剧透总闸
 - `core/store.js`：浏览器 IndexedDB（v4：13 张表，复用 `settings` 分域键存密档/私访/绘卷/约定）与 Node 内存双驱动
 - `core/interceptor.js` / `core/chronicle.js` / `core/scribe_assistants.js` / `core/context_radar.js`：ST 1.19.1 生成拦截器、金河太史令、四槽文房副手（支持外部 `AbortSignal`）与场景雷达
 - `core/geography.js` / `core/atlas_engine.js` / `core/launcher.js` / `core/multiverse.js`：平行地球底图、万世舆图、世界启动器、平行时空树与跨卡宇宙
 - `core/character_studio.js` / `core/zip_pack.js`：人物管理与多形态立绘中心引擎（角色外貌 DNA 与同人标签、4 构图×6 主题、默认关闭的双人同框/私密尺度硬护栏、画师串与正负向命名预设、轻量穿搭套组一键换装、近楼外貌穿搭差异提炼与原文逐字引文校验、单角色多图库与随机轮换池）及零依赖纯前端 Stored ZIP 批量打包器
-- `core/media_hub.js` / `core/chronicle_scroll.js` / `core/pack_workshop.js` / `core/bubble_renderer.js` / `core/sound_fx.js` / `core/doctor.js`：立绘工坊（含 NAI V3/V4/V4.5/V5）、108 成就长卷、创意工坊、统一气泡、轻拟音与脱敏诊断医生
+- `core/media_hub.js` / `core/story_images.js` / `core/chronicle_scroll.js` / `core/pack_workshop.js` / `core/bubble_renderer.js` / `core/sound_fx.js` / `core/doctor.js`：立绘工坊（含 NAI V3/V4/V4.5/V5）、剧情插图定位、108 成就长卷、创意工坊、统一气泡、轻拟音与脱敏诊断医生
 - `core/sandbox_sim.js` / `core/ledger_engine.js` / `core/bond_network.js` / `core/pawnshop.js` / `core/director_mixer.js`：按卡声明开放的可复用推演/账本/关系/当铺底座
 
 ### 纯 DOM 界面模块（`ui/`，零 `innerHTML`）
@@ -109,7 +111,7 @@ SillyTavern 前端扩展，将「日常随身伴侣浮窗 + 万相原创画屏 +
 - `ui/modal_a11y.js`：全局 `Esc` 逐层关闭浮层栈、打开移入焦点与关闭归还焦点、图片 `loading="lazy"` / `decoding="async"` 与破图重试兜底
 - `ui/ai_activity_bar.js` / `ui/achievement_toast.js` / `ui/back_guard.js`：常驻零轮询 AI 进度条、108 成就 4 档流光弹窗栈、手机返回键逐层关浮窗护航
 - `ui/tingfeng_view.js` / `ui/journal_view.js` / `ui/mvu_guard.js` / `ui/nav_v3.js`：听风四时代载体视图、留痕三合一视图、MVU 自助体检视图与顶部 5 主入口导航映射
-- `ui/panels/character_hub_panel.js`：纯 DOM 人物管理与多形态立绘面板（角色名册、DNA/同人标签编辑、多形态生成与默认关闭开关、单角色图库/随机池/回填参数/灯箱、6 组视觉字段）
+- `ui/panels/annals_panel.js` / `ui/panels/character_hub_panel.js` / `ui/panels/chronicle_hub_panel.js` / `ui/panels/memory_vault_view.js` / `ui/panels/backup_doctor_panel.js`：纯 DOM《岁月史书》万世史志面板、人物管理与多形态立绘面板、太史令记忆中枢面板、5+1 结构化记忆表视图与完整备份/诊断面板
 - `ui/drawer.js` / `ui/atlas_view.js` / `ui/bubble_mount.js`：大中枢主抽屉（同页滚动位置保留、石碑藏馆支持一键复制石碑码与直接导出 `.jinhe-stone.json` 文件、立绘工坊内含「人物管理」与「场景/渠道配置」双子页、支持「轻浮窗」一键切回）、万世舆图视图与统一气泡挂载器
 
 ## 安装方式
@@ -118,4 +120,10 @@ SillyTavern 前端扩展，将「日常随身伴侣浮窗 + 万相原创画屏 +
 2. **手动安装**：将本仓库克隆或解压至 SillyTavern 目录 `public/scripts/extensions/third-party/jinhe-universe/`。
 3. 在酒馆页面按 **`Ctrl + Shift + R`** 强制刷新，右侧出现可拖拽 **`印 金河`** 入口即安装成功。
 
-> 当前版本 **`v4.2.2`**，石碑协议保持 `JH1` v1 向后兼容（支持最多 100 处地标、`figures/relics/events/assets/summary` 扩展继承与 `.jinhe-stone.json` 直接导出），所有 API 密钥仅保存在浏览器本地独立密钥仓，绝不随预设分享包或备份导出。
+### 史志采集与启封（5.0.1）
+
+- 「采集本局」只自动选取来源匹配的手账。旧手账若无法确认来源，可在原手账中查看，按需亲笔补录。切换聊天后请重新采集。
+- 密封卷宗暂不对外展示整卷摘要。未启封时可见器物名称和解锁提示，正文不用于推演、脉络图或世界书。启封按源卷与源条目定位，重名物品互不影响。
+- 本次更新不会重写已经导出的世界书或已锁定的历史。旧档曾发生串入或提前剧透时，请先备份，在原卷核对公开范围，再重新推演并更新挂卷。
+
+> 当前版本 **`v5.0.1「万世流芳」`**（前端 45/45 + 选装后端 6/6 离线体检通过，IDB 保持 `v4` 不变，待隔离 SillyTavern 1.19.1 真机验收），石碑协议保持 `JH1` v1 向后兼容，所有 API 密钥仅保存在浏览器本地独立密钥仓，绝不随预设分享包或备份导出。

@@ -157,16 +157,18 @@ export function evaluateCrossEraAchievements({
 
   // 太史令统计
   const diaryCount = activeChronicles.filter((c) => c.tier === 'diary').length;
-  const gazetteCount = activeChronicles.filter((c) => c.tier === 'gazette' || c.tier === 'chronicle').length;
+  const gazetteCount = activeChronicles.filter((c) => c.tier === 'gazette' || c.tier === 'gazetteer' || c.tier === 'chronicle').length;
   const lockedChronicles = activeChronicles.filter((c) => Boolean(c.locked));
-  const linkedChronicles = activeChronicles.filter((c) => Array.isArray(c.links) && c.links.length > 0);
+  const linkedChronicles = activeChronicles.filter(
+    (c) => (Array.isArray(c.links) && c.links.length > 0) || (Array.isArray(c.anchors) && c.anchors.length >= 2),
+  );
   const anchorSet = new Set();
   for (const c of activeChronicles) {
     for (const a of c.anchors || []) anchorSet.add(a);
   }
   const scribeCfg = settings?.scribeAssistants;
   const scribeSlotCount = scribeCfg?.slots
-    ? Object.values(scribeCfg.slots).filter((sl) => Boolean(sl?.enabled && (sl?.base || sl?.model))).length
+    ? Object.values(scribeCfg.slots).filter((sl) => Boolean(sl?.enabled && (sl?.baseUrl || sl?.base || sl?.model))).length
     : 0;
 
   // 平行时空与卡带统计

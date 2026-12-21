@@ -58,6 +58,17 @@ export function validateJinhePack(rawInput) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
     return { ok: false, error: { code: 'BAD_CODE', message: '扩展包必须为 JSON 对象' } };
   }
+  if (typeof rawInput !== 'string') {
+    let serialized = '';
+    try {
+      serialized = JSON.stringify(obj);
+    } catch {
+      return { ok: false, error: { code: 'BAD_CODE', message: '扩展包对象无法序列化为 JSON' } };
+    }
+    if (serialized.length > PACK_MAX_BYTES) {
+      return { ok: false, error: { code: 'TOO_LARGE', message: `扩展包体积超出 ${PACK_MAX_BYTES} 字节上限` } };
+    }
+  }
 
   const errors = [];
   const packId = String(obj.packId || obj.modId || '').trim();

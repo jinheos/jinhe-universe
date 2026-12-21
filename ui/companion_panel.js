@@ -97,6 +97,7 @@ export function createCompanionPanel({
   let scaleLabelEl = null;
   let aiBar = null;
   let unbindPanelDrag = null;
+  let unbindPanelResize = null;
   let activeTab = 'now';
   let isOpen = false;
   let renderSeq = 0;
@@ -245,7 +246,7 @@ export function createCompanionPanel({
           onDragEnd: () => panelEl?.classList.remove('is-dragging'),
         },
       );
-      bindFloatingResize(panelEl, COMPANION_SIZE_KEY, {
+      unbindPanelResize = bindFloatingResize(panelEl, COMPANION_SIZE_KEY, {
         minWidth: 280,
         minHeight: 300,
         pad: 8,
@@ -410,6 +411,8 @@ export function createCompanionPanel({
     close();
     if (typeof unbindPanelDrag === 'function') unbindPanelDrag();
     unbindPanelDrag = null;
+    if (typeof unbindPanelResize === 'function') unbindPanelResize();
+    unbindPanelResize = null;
     if (aiBar) {
       aiBar.destroy();
       aiBar = null;

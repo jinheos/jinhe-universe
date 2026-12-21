@@ -266,38 +266,47 @@ export function diagnoseFloorVariableState({
   };
 }
 
-function getByPath(obj, pathStr) {
+const UNSAFE_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function splitSafePath(pathStr) {
   const parts = String(pathStr || '').split('.').filter(Boolean);
+  if (parts.some((p) => UNSAFE_PATH_KEYS.has(p))) return null;
+  return parts;
+}
+
+function getByPath(obj, pathStr) {
+  const parts = splitSafePath(pathStr);
+  if (!parts) return undefined;
   let cur = obj;
   for (const p of parts) {
-    if (!cur || typeof cur !== 'object') return undefined;
+    if (!cur || typeof cur !== 'object' || !Object.prototype.hasOwnProperty.call(cur, p)) return undefined;
     cur = cur[p];
   }
   return cur;
 }
 
 function setByPath(obj, pathStr, value) {
-  const parts = String(pathStr || '').split('.').filter(Boolean);
-  if (parts.length === 0) return;
+  const parts = splitSafePath(pathStr);
+  if (!parts || parts.length === 0) return;
   let cur = obj;
   for (let i = 0; i < parts.length - 1; i += 1) {
     const p = parts[i];
-    if (!cur[p] || typeof cur[p] !== 'object') cur[p] = {};
+    if (!Object.prototype.hasOwnProperty.call(cur, p) || !cur[p] || typeof cur[p] !== 'object') cur[p] = {};
     cur = cur[p];
   }
   cur[parts[parts.length - 1]] = value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 }
 
 function deleteByPath(obj, pathStr) {
-  const parts = String(pathStr || '').split('.').filter(Boolean);
-  if (parts.length === 0) return;
+  const parts = splitSafePath(pathStr);
+  if (!parts || parts.length === 0) return;
   let cur = obj;
   for (let i = 0; i < parts.length - 1; i += 1) {
     const p = parts[i];
-    if (!cur || typeof cur !== 'object') return;
+    if (!cur || typeof cur !== 'object' || !Object.prototype.hasOwnProperty.call(cur, p)) return;
     cur = cur[p];
   }
-  if (cur && typeof cur === 'object') {
+  if (cur && typeof cur === 'object' && Object.prototype.hasOwnProperty.call(cur, parts[parts.length - 1])) {
     delete cur[parts[parts.length - 1]];
   }
 }
@@ -508,7 +517,7 @@ export function createSnapshotGuard({ storageObj = null, now = () => Date.now() 
     };
   }
 
-  function undoLastRollback({ cardId, liveTarget, applyStat } = {}) {
+  function undoLastRollback({ cardId, liveTarget, applyStat, isPendingMvu = false } = {}) {
     if (isLegacyReadonlyCard(cardId)) {
       return {
         ok: false,
@@ -527,6 +536,7 @@ export function createSnapshotGuard({ storageObj = null, now = () => Date.now() 
       targetSnapshotStat: record.snapshot,
       authorizedPaths: record.authorizedPaths,
       applyStat,
+      isPendingMvu,
     });
     if (res.ok) undoStack.delete(sk);
     return res;

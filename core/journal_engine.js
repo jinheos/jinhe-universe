@@ -12,6 +12,15 @@ import { evaluateLuanhongVisibility, scrubLuanhongLeak } from './luanhong_gate.j
 export const MAX_JOURNAL_ENTRIES = 80;
 export const MAX_QUOTE_CHARS = 240;
 
+const SAFE_JOURNAL_MEDIA_URL_RE = /^(?:https?:\/\/|\/(?!\/)|blob:|data:image\/(?:png|jpe?g|webp|gif|avif);base64,)/i;
+
+function sanitizeJournalMediaUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  return SAFE_JOURNAL_MEDIA_URL_RE.test(trimmed) ? trimmed : null;
+}
+
 export function createJournalEngine({
   initialEntries = null,
   storageObj = null,
@@ -24,6 +33,8 @@ export function createJournalEngine({
     if (!raw || typeof raw !== 'object' || !raw.id) return null;
     return {
       id: String(raw.id),
+      ...(raw.isPrivate || raw.private || ['private', 'secret', 'dark_visit', 'excluded', 'sealed'].includes(raw.visibility)
+        ? { isPrivate: true } : {}),
       cardId: String(raw.cardId || 'generic'),
       chatKey: String(raw.chatKey || 'default'),
       branchKey: String(raw.branchKey || 'b.main'),
@@ -33,7 +44,7 @@ export function createJournalEngine({
       placeName: String(raw.placeName || ''),
       timeText: String(raw.timeText || ''),
       actorNames: Array.isArray(raw.actorNames) ? raw.actorNames.map((n) => String(n || '').trim()).filter(Boolean).slice(0, 6) : [],
-      mediaUrl: typeof raw.mediaUrl === 'string' && raw.mediaUrl.length <= 2048 ? raw.mediaUrl : null,
+      mediaUrl: sanitizeJournalMediaUrl(raw.mediaUrl),
       createdAt: String(raw.createdAt || new Date().toISOString()),
     };
   }
@@ -49,6 +60,20 @@ export function createJournalEngine({
     }
     if (entries.length > MAX_JOURNAL_ENTRIES) {
       entries.length = MAX_JOURNAL_ENTRIES;
+    }
+    return entries.length;
+  }
+
+  function replaceAll(records = []) {
+    entries.length = 0;
+    if (!Array.isArray(records) || records.length === 0) return 0;
+    const seen = new Set();
+    for (const raw of records) {
+      const rec = normalizeStoredRecord(raw);
+      if (!rec || seen.has(rec.id)) continue;
+      seen.add(rec.id);
+      entries.push(rec);
+      if (entries.length >= MAX_JOURNAL_ENTRIES) break;
     }
     return entries.length;
   }
@@ -137,7 +162,7 @@ export function createJournalEngine({
       placeName: scrub(placeName),
       timeText: scrub(timeText),
       actorNames: safeActors,
-      mediaUrl: typeof mediaUrl === 'string' && mediaUrl.length <= 2048 ? mediaUrl : null,
+      mediaUrl: sanitizeJournalMediaUrl(mediaUrl),
       createdAt: new Date().toISOString(),
     };
 
@@ -159,9 +184,9 @@ export function createJournalEngine({
     if (!target) {
       return { ok: false, error: { code: 'NOT_FOUND', message: '未找到对应的手账条目' } };
     }
-    const url = String(mediaUrl || '').trim();
-    if (!url || /^javascript:/i.test(url) || url.length > 2048) {
-      return { ok: false, error: { code: 'INVALID_MEDIA_URL', message: '配图地址无效或超长' } };
+    const url = sanitizeJournalMediaUrl(mediaUrl);
+    if (!url) {
+      return { ok: false, error: { code: 'INVALID_MEDIA_URL', message: '配图地址协议不安全、无效或超长' } };
     }
     target.mediaUrl = url;
     persistNow();
@@ -193,5 +218,6 @@ export function createJournalEngine({
     removeMoment,
     listMoments,
     hydrate,
+    replaceAll,
   };
 }

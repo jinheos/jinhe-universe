@@ -68,6 +68,9 @@ const uiState = {
   diffBusy: false,
   selectedPortraitIds: new Set(),
   zipBusy: false,
+  packUrlInput: '',
+  packTagFilter: '',
+  packLoading: false,
 };
 
 export function selectCharacterInHub(actorKey) {
@@ -1169,7 +1172,105 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
     );
     galleryCard.appendChild(grid);
   }
-  if (uiState.activeSubTab === 'gallery') wrap.appendChild(galleryCard);
+  if (uiState.activeSubTab === 'gallery') {
+    wrap.appendChild(galleryCard);
+
+    // ── 5.5 外部云端图包画廊（读取 api.media.listPacks / queryPack） ──
+    if (api.media?.listPacks && api.media?.queryPack) {
+      const packCard = el('div', { className: 'jh-card' });
+      const packsRes = api.media.listPacks({});
+      const packs = packsRes?.ok ? packsRes.data || [] : [];
+      const totalPackImgs = packs.reduce((acc, pk) => acc + (pk.counts?.total || 0), 0);
+
+      packCard.appendChild(
+        el('div', { className: 'jh-card-title', text: `☁ 外部图包立绘（已加载 ${packs.length} 个图包 · 共 ${totalPackImgs} 张）` }),
+      );
+
+      const urlInput = el('input', {
+        type: 'text',
+        className: 'jh-input',
+        placeholder: '粘贴图包 manifest.json 网址（如 https://.../manifest.json）',
+        value: uiState.packUrlInput,
+        onInput: (e) => { uiState.packUrlInput = e.target.value; },
+      });
+      const loadBtn = el('button', {
+        type: 'button',
+        className: 'jh-btn jh-btn-xs',
+        disabled: uiState.packLoading,
+        text: uiState.packLoading ? '加载中…' : '加载图包',
+        onClick: async () => {
+          const u = String(uiState.packUrlInput || '').trim();
+          if (!u) return toast('请先粘贴 manifest.json 地址', 'warn');
+          uiState.packLoading = true;
+          onRefresh?.();
+          try {
+            const res = await api.media.registerPack(u);
+            if (!res?.ok) toast(res?.error?.message || '图包加载失败', 'error');
+            else toast(`已加载图包「${res.data.title}」（${res.data.counts?.total || 0} 张）`);
+          } finally {
+            uiState.packLoading = false;
+            onRefresh?.();
+          }
+        },
+      });
+      packCard.appendChild(el('div', { className: 'jh-row', style: 'gap:6px;margin-bottom:8px;' }, [urlInput, loadBtn]));
+
+      if (packs.length > 0) {
+        const tagInput = el('input', {
+          type: 'text',
+          className: 'jh-input',
+          placeholder: `按标签筛选「${active.name}」的云端图（如：护士服、旗袍、POV…）`,
+          value: uiState.packTagFilter,
+          onInput: (e) => {
+            uiState.packTagFilter = e.target.value;
+          },
+          onKeydown: (e) => {
+            if (e.key === 'Enter') onRefresh?.();
+          },
+        });
+        const filterBtn = el('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-xs',
+          text: '筛选',
+          onClick: () => onRefresh?.(),
+        });
+        packCard.appendChild(el('div', { className: 'jh-row', style: 'gap:6px;margin-bottom:8px;' }, [tagInput, filterBtn]));
+
+        const qRes = api.media.queryPack({
+          character: active.name,
+          tags: uiState.packTagFilter,
+          limit: 120,
+        });
+        const matched = qRes?.ok ? qRes.data || [] : [];
+
+        if (!matched.length) {
+          packCard.appendChild(el('div', { className: 'jh-muted', text: `当前图包中未找到「${active.name}」的匹配图片。` }));
+        } else {
+          packCard.appendChild(el('div', { className: 'jh-muted', text: `共匹配到「${active.name}」${matched.length} 张云端图（点击缩略图查看大图）` }));
+          const pGrid = el(
+            'div',
+            { className: 'jh-gallery-grid' },
+            matched.map((item) => {
+              const imgEl = el('img', {
+                src: item.url,
+                alt: item.title,
+                loading: 'lazy',
+                className: 'jh-gallery-thumb',
+                onClick: () => openImageLightbox(item.url, `${active.name} · ${item.title}`),
+              });
+              enhanceImageEl(imgEl, { fallbackText: item.title });
+              return el('div', { className: 'jh-gallery-item' }, [
+                imgEl,
+                el('div', { className: 'jh-muted', style: 'font-size:11px;margin-top:4px;word-break:break-all;', text: item.title }),
+              ]);
+            }),
+          );
+          packCard.appendChild(pGrid);
+        }
+      }
+      wrap.appendChild(packCard);
+    }
+  }
 
   // ── 6. 轻量 6 组人物视觉档案（归入「档案与 DNA」页默认展开） ──
   const vfDetails = el('details', { className: 'jh-card jh-char-details', open: true });

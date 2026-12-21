@@ -223,29 +223,36 @@ export function createWorldLauncher({
    */
   async function executeSafeNewChat(ctx) {
     // Tier 1: 酒馆官方斜杠命令 /newchat
-    if (typeof ctx?.executeSlashCommandsWithOptions === 'function') {
-      await ctx.executeSlashCommandsWithOptions('/newchat', { handleParserErrors: false, handleExecutionErrors: false });
-      return { ok: true, method: 'slash_options' };
-    }
-    if (typeof ctx?.executeSlashCommands === 'function') {
-      await ctx.executeSlashCommands('/newchat');
-      return { ok: true, method: 'slash' };
-    }
-    if (typeof globalThis.executeSlashCommandsWithOptions === 'function') {
-      await globalThis.executeSlashCommandsWithOptions('/newchat', { handleParserErrors: false, handleExecutionErrors: false });
-      return { ok: true, method: 'global_slash_options' };
-    }
-    if (typeof globalThis.executeSlashCommands === 'function') {
-      await globalThis.executeSlashCommands('/newchat');
-      return { ok: true, method: 'global_slash' };
+    try {
+      if (typeof ctx?.executeSlashCommandsWithOptions === 'function') {
+        const r = await ctx.executeSlashCommandsWithOptions('/newchat', { handleParserErrors: false, handleExecutionErrors: false });
+        if (!r?.isError) return { ok: true, method: 'slash_options' };
+      } else if (typeof ctx?.executeSlashCommands === 'function') {
+        const r = await ctx.executeSlashCommands('/newchat');
+        if (!r?.isError) return { ok: true, method: 'slash' };
+      } else if (typeof globalThis.executeSlashCommandsWithOptions === 'function') {
+        const r = await globalThis.executeSlashCommandsWithOptions('/newchat', { handleParserErrors: false, handleExecutionErrors: false });
+        if (!r?.isError) return { ok: true, method: 'global_slash_options' };
+      } else if (typeof globalThis.executeSlashCommands === 'function') {
+        const r = await globalThis.executeSlashCommands('/newchat');
+        if (!r?.isError) return { ok: true, method: 'global_slash' };
+      }
+    } catch {
+      // 斜杠命令失败时降级至下一级
     }
 
-    // Tier 2: 动态 import SillyTavern 宿主 script.js
+    // Tier 2: 动态 import SillyTavern 宿主 script.js（兼容 third-party 5 层与内置 4 层目录）
     try {
       const loader =
         typeof importScriptImpl === 'function'
           ? importScriptImpl
-          : () => import('../../../../script.js');
+          : async () => {
+              try {
+                return await import('../../../../../script.js');
+              } catch {
+                return await import('../../../../script.js');
+              }
+            };
       const mod = await loader();
       if (typeof mod?.doNewChat === 'function') {
         await mod.doNewChat({ deleteCurrentChat: false });
@@ -256,13 +263,17 @@ export function createWorldLauncher({
     }
 
     // Tier 3: ctx.doNewChat / globalThis.doNewChat
-    if (typeof ctx?.doNewChat === 'function') {
-      await ctx.doNewChat({ deleteCurrentChat: false });
-      return { ok: true, method: 'ctx_doNewChat' };
-    }
-    if (typeof globalThis.doNewChat === 'function') {
-      await globalThis.doNewChat({ deleteCurrentChat: false });
-      return { ok: true, method: 'global_doNewChat' };
+    try {
+      if (typeof ctx?.doNewChat === 'function') {
+        await ctx.doNewChat({ deleteCurrentChat: false });
+        return { ok: true, method: 'ctx_doNewChat' };
+      }
+      if (typeof globalThis.doNewChat === 'function') {
+        await globalThis.doNewChat({ deleteCurrentChat: false });
+        return { ok: true, method: 'global_doNewChat' };
+      }
+    } catch {
+      // 降级至安全按钮兜底
     }
 
     // Tier 4: 安全兜底触发酒馆新建聊天 DOM 入口（严禁触发任何删除按钮）

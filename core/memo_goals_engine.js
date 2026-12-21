@@ -7,6 +7,8 @@
  * - 行动灵感支持副手实时推演与本地 0 耗兜底，且仅填入输入框绝不自动发送。
  */
 
+import { evaluateLuanhongVisibility, scrubLuanhongLeak } from './luanhong_gate.js';
+
 export const IDEA_STYLE_TAGS = Object.freeze([
   { id: 'romance', label: '情感升温', hint: '拉近距离、打破客套、创造独处心动瞬间' },
   { id: 'sensual', label: '香艳契机', hint: '灯下贴近、衣容反差、微醺拉扯与试探底线' },
@@ -18,8 +20,9 @@ export const IDEA_STYLE_TAGS = Object.freeze([
 /**
  * 从最近 AI 回复中自动嗅探潜在的约定/承诺句，供玩家 1 秒记下
  */
-export function extractCommitmentCandidates(messages = []) {
+export function extractCommitmentCandidates(messages = [], { cardId = null, campusStage = 0, luanhongUnlocked = false } = {}) {
   if (!Array.isArray(messages) || messages.length === 0) return [];
+  const vis = evaluateLuanhongVisibility({ cardId, campusStage, explicitlyUnlocked: luanhongUnlocked });
   const out = [];
   const seen = new Set();
   const cueRe = /(答应|约定|明日|明天|三日后|五日后|今晚|明晚|下周|周末|不见不散|等你|再来|交货|赴约|拜访|送你|陪你)/;
@@ -28,16 +31,17 @@ export function extractCommitmentCandidates(messages = []) {
     const m = messages[i];
     if (!m || m.role === 'system' || m.is_user === true) continue;
     const raw = String(m.mes || '')
-      .replace(/<thinking>[\s\S]*?<\/thinking>/gi, '\n')
-      .replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, '\n')
+      .replace(/<(?:thinking|think|private|details|script|style|UpdateVariable|JSONPatch)\b[^>]*>[\s\S]*?<\/(?:thinking|think|private|details|script|style|UpdateVariable|JSONPatch)>/gi, '\n')
       .replace(/<[^>]+>/g, ' ')
       .trim();
     const parts = raw.split(/[。！？!?\n]+/).map((s) => s.trim());
     for (const s of parts) {
       if (s.length < 8 || s.length > 72) continue;
-      if (!cueRe.test(s) || seen.has(s)) continue;
-      seen.add(s);
-      out.push({ text: s, floorIndex: i });
+      if (!cueRe.test(s)) continue;
+      const safe = scrubLuanhongLeak(s, vis);
+      if (!safe || seen.has(safe)) continue;
+      seen.add(safe);
+      out.push({ text: safe, floorIndex: i });
       if (out.length >= 3) return out;
     }
   }
@@ -238,7 +242,7 @@ export function buildReadOnlyCalendarTimeline({
   }
 
   for (const m of Array.isArray(moments) ? moments : []) {
-    addEntry(m.dateText || currentDate, {
+    addEntry(m.dateText || m.timeText || currentDate, {
       kind: 'moment',
       badge: '手账',
       title: m.title || m.quote?.slice(0, 28) || '珍藏瞬间',

@@ -43,7 +43,7 @@ function stripSecretsDeep(value, stats = { stripped: 0 }, depth = 0) {
   return out;
 }
 
-const PREFIXED_SETTINGS_RE = /^(dossier|visit|memvault|illust|memo|journal)::([^:]+)::/;
+const PREFIXED_SETTINGS_RE = /^(dossier|visit|memvault|illust|memo|journal|annals|eracanon|wbbind)::([^:]+)::/;
 
 function belongsToUserSpace(table, key, value, userSpace) {
   const us = String(userSpace || 'default');
@@ -304,10 +304,6 @@ export async function exportFullBackup(
     requiredCards: extractRequiredCards(tables),
   };
 
-  const packageSha256 = await sha256Hex(
-    utf8ToBytes(toCanonicalJson({ manifest, tablesSha256, mediaSha256 })),
-  );
-
   const bundle = {
     format: BACKUP_FORMAT,
     backupVersion: BACKUP_VERSION,
@@ -317,18 +313,23 @@ export async function exportFullBackup(
     checksums: {
       tablesSha256,
       mediaSha256,
-      packageSha256,
+      packageSha256: '',
     },
   };
 
   manifest.totalBytes = utf8ToBytes(JSON.stringify(bundle)).length;
-  if (Number.isFinite(maxBytes) && maxBytes > 0 && manifest.totalBytes > maxBytes) {
+  const packageSha256 = await sha256Hex(
+    utf8ToBytes(toCanonicalJson({ manifest, tablesSha256, mediaSha256 })),
+  );
+  bundle.checksums.packageSha256 = packageSha256;
+  const finalBytes = utf8ToBytes(JSON.stringify(bundle)).length;
+  if (Number.isFinite(maxBytes) && maxBytes > 0 && finalBytes > maxBytes) {
     return {
       ok: false,
       error: {
         code: 'BACKUP_TOO_LARGE',
-        message: `备份体积超限（${manifest.totalBytes} 字节，上限 ${maxBytes} 字节），请取消勾选媒体原件或清理大图后再导出`,
-        totalBytes: manifest.totalBytes,
+        message: `备份体积超限（${finalBytes} 字节，上限 ${maxBytes} 字节），请取消勾选媒体原件或清理大图后再导出`,
+        totalBytes: finalBytes,
         maxBytes,
       },
     };
@@ -392,6 +393,12 @@ export async function inspectFullBackup(
         const decoded = await decodeStoneV1(row.value.code);
         if (!decoded.ok) {
           invalidStones.push({ key: row.key, code: decoded.error?.code || 'INVALID_STONE' });
+        } else {
+          if (row.value.sha256 && row.value.sha256 !== decoded.data.sha256) {
+            invalidStones.push({ key: row.key, code: 'STONE_HASH_MISMATCH' });
+          } else if (row.value.stone && toCanonicalJson(row.value.stone) !== toCanonicalJson(decoded.data.stone)) {
+            invalidStones.push({ key: row.key, code: 'STONE_PAYLOAD_MISMATCH' });
+          }
         }
       }
       if (table === 'bindings' && knownChatSet && row.value?.chatKey) {
@@ -436,7 +443,18 @@ export async function inspectFullBackup(
     if (UNSAFE_KEY_RE.test(id) || !asset || typeof asset !== 'object') {
       return { ok: false, error: { code: 'UNSAFE_MEDIA_KEY', message: `非法媒体键名：${id}` } };
     }
-    const bytes = bytesFromBase64(asset.bytesBase64 || '');
+    let bytes;
+    try {
+      bytes = bytesFromBase64(asset.bytesBase64 || '');
+    } catch {
+      return {
+        ok: false,
+        error: {
+          code: 'MEDIA_CHECKSUM_MISMATCH',
+          message: `媒体文件 ${id} Base64 编码损坏`,
+        },
+      };
+    }
     const actualSha = await sha256Hex(bytes);
     if (!asset.sha256 || actualSha !== asset.sha256) {
       return {
@@ -450,7 +468,7 @@ export async function inspectFullBackup(
     mediaVerified.push({ id, sha256: actualSha, sizeBytes: bytes.length });
   }
 
-  // 3. 校验整包表散列与媒体散列
+  // 3. 校验整包表散列、媒体散列与整包清单散列
   const actualTablesSha = await sha256Hex(utf8ToBytes(toCanonicalJson(bundle.tables)));
   if (actualTablesSha !== bundle.checksums.tablesSha256) {
     return { ok: false, error: { code: 'TABLES_DIGEST_MISMATCH', message: '全表汇总散列校验失败' } };
@@ -458,6 +476,34 @@ export async function inspectFullBackup(
   const actualMediaSha = await sha256Hex(utf8ToBytes(toCanonicalJson(mediaObj)));
   if (actualMediaSha !== bundle.checksums.mediaSha256) {
     return { ok: false, error: { code: 'MEDIA_DIGEST_MISMATCH', message: '媒体汇总散列校验失败' } };
+  }
+  if (typeof bundle.checksums.packageSha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(bundle.checksums.packageSha256)) {
+    return { ok: false, error: { code: 'PACKAGE_DIGEST_MISSING', message: '整包清单散列缺失或格式无效，已拒绝导入' } };
+  }
+  const actualPkgSha = await sha256Hex(
+    utf8ToBytes(
+      toCanonicalJson({
+        manifest: bundle.manifest,
+        tablesSha256: actualTablesSha,
+        mediaSha256: actualMediaSha,
+      }),
+    ),
+  );
+  if (actualPkgSha !== bundle.checksums.packageSha256.toLowerCase()) {
+    // 兼容旧版导出先算 packageSha256 后回填 totalBytes 的备份包
+    const legacyManifest = { ...bundle.manifest, totalBytes: 0 };
+    const legacyPkgSha = await sha256Hex(
+      utf8ToBytes(
+        toCanonicalJson({
+          manifest: legacyManifest,
+          tablesSha256: actualTablesSha,
+          mediaSha256: actualMediaSha,
+        }),
+      ),
+    );
+    if (legacyPkgSha !== bundle.checksums.packageSha256.toLowerCase()) {
+      return { ok: false, error: { code: 'PACKAGE_DIGEST_MISMATCH', message: '整包清单散列校验失败（文件可能已被篡改）' } };
+    }
   }
 
   return {
@@ -611,14 +657,21 @@ export async function restoreFullBackup(
     const restored = [];
     if (inspected.data.mediaCount) {
       const key = dstUserSpace + '::backupOriginals';
-      const assets = Object.values(bundle.media);
-      await store.driver.put('settings', key, {userSpace:dstUserSpace,assets});
-      const readback = await store.driver.get('settings',key);
+      const assets = Object.values(bundle.media).map((a) => ({
+        id: String(a.id || ''),
+        name: String(a.name || a.id || '').slice(0, 80),
+        mimeType: String(a.mimeType || a.mime || 'application/octet-stream').slice(0, 64),
+        sizeBytes: Number(a.sizeBytes || 0),
+        sha256: String(a.sha256 || ''),
+        bytesBase64: String(a.bytesBase64 || ''),
+      }));
+      await store.driver.put('settings', key, { userSpace: dstUserSpace, assets });
+      const readback = await store.driver.get('settings', key);
       for (const asset of readback?.assets || []) {
         const bytes = bytesFromBase64(asset.bytesBase64);
         const sha256 = await sha256Hex(bytes);
         if (sha256 !== bundle.media[asset.id]?.sha256) throw new Error('MEDIA_VERIFY_FAILED');
-        restored.push({id:asset.id,sha256,sizeBytes:bytes.length});
+        restored.push({ id: asset.id, sha256, sizeBytes: bytes.length });
       }
       if (restored.length !== inspected.data.mediaCount) throw new Error('MEDIA_RESTORE_INCOMPLETE');
     }
@@ -642,14 +695,23 @@ export async function restoreFullBackup(
     };
   } catch (err) {
     // 任何中途失败均立即回退到恢复前快照，保证源库完整可读
-    await applySnapshotToStore(store, preRestoreSnapshot, { clearExisting: true });
-    const code = err?.code || 'RESTORE_FAILED';
+    let rolledBack = false;
+    try {
+      await applySnapshotToStore(store, preRestoreSnapshot, { clearExisting: true });
+      rolledBack = true;
+    } catch {
+      rolledBack = false;
+    }
+    const isQuota = err?.name === 'QuotaExceededError' || err?.code === 22 || err?.code === 'STORAGE_QUOTA_EXCEEDED';
+    const code = isQuota ? 'STORAGE_QUOTA_EXCEEDED' : typeof err?.code === 'string' && err.code ? err.code : 'RESTORE_FAILED';
     return {
       ok: false,
       error: {
         code,
-        message: `恢复未完成（${code}），已自动回退至恢复前快照，源库数据完整可读。`,
-        rolledBack: true,
+        message: rolledBack
+          ? `恢复未完成（${code}），已自动回退至恢复前快照，源库数据完整可读。`
+          : `恢复未完成（${code}），且自动回滚时存储空间不足，请释放浏览器存储后重新导入备份。`,
+        rolledBack,
       },
     };
   }

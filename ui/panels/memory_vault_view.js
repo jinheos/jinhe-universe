@@ -297,10 +297,33 @@ export async function renderMemoryVaultView({
 
   // ── 5. 搜索筛选栏 & 早期细录精简 ──
   const allRows = filtered[tableKey] || [];
-  const q = viewState.searchQuery.trim().toLowerCase();
-  const rows = q
-    ? allRows.filter((r) => JSON.stringify(r).toLowerCase().includes(q))
-    : allRows;
+  const listHost = el('div', { className: 'jh-vault-list-host' });
+
+  const renderFilteredRows = () => {
+    listHost.textContent = '';
+    const q = viewState.searchQuery.trim().toLowerCase();
+    const rows = q
+      ? allRows.filter((r) => JSON.stringify(r).toLowerCase().includes(q))
+      : allRows;
+    if (rows.length === 0) {
+      listHost.appendChild(
+        el('div', {
+          className: 'jh-card jh-muted',
+          text: q
+            ? `未找到包含「${viewState.searchQuery.trim()}」的记录。`
+            : `「${activeMeta.label}」暂无记录。可点击上方「⚡ 0耗同步MVU变动」「✨ 补记近况」自动生成，或手动新增。`,
+        }),
+      );
+      return;
+    }
+    const listWrap = el('div', { className: 'jh-vault-list' });
+    for (const row of rows) {
+      listWrap.appendChild(
+        buildRowCard({ el, api, scope, tableKey, row, toast, onRefresh, onBindingChanged }),
+      );
+    }
+    listHost.appendChild(listWrap);
+  };
 
   if (allRows.length > 0) {
     const searchInput = el('input', {
@@ -310,7 +333,7 @@ export async function renderMemoryVaultView({
       value: viewState.searchQuery,
       onInput: (ev) => {
         viewState.searchQuery = ev.target.value || '';
-        onRefresh?.();
+        renderFilteredRows();
       },
     });
     const filterBarItems = [searchInput];
@@ -334,25 +357,8 @@ export async function renderMemoryVaultView({
     container.appendChild(el('div', { className: 'jh-row-actions jh-vault-toolbar' }, filterBarItems));
   }
 
-  if (rows.length === 0) {
-    container.appendChild(
-      el('div', {
-        className: 'jh-card jh-muted',
-        text: q
-          ? `未找到包含「${viewState.searchQuery.trim()}」的记录。`
-          : `「${activeMeta.label}」暂无记录。可点击上方「⚡ 0耗同步MVU变动」「✨ 补记近况」自动生成，或手动新增。`,
-      }),
-    );
-    return;
-  }
-
-  const listWrap = el('div', { className: 'jh-vault-list' });
-  for (const row of rows) {
-    listWrap.appendChild(
-      buildRowCard({ el, api, scope, tableKey, row, toast, onRefresh, onBindingChanged }),
-    );
-  }
-  container.appendChild(listWrap);
+  renderFilteredRows();
+  container.appendChild(listHost);
 }
 
 function buildAddCard({ el, api, scope, tableKey, activeMeta, toast, onRefresh, onBindingChanged }) {

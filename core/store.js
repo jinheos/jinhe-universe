@@ -7,6 +7,7 @@
  */
 
 import { defaultAiRouterConfig, normalizeAiRouterConfig } from './ai_router.js';
+import { defaultPromptBudgetCenterConfig, normalizePromptBudgetCenterConfig } from './prompt_budget_center.js';
 import { decodeStoneV1, encodeStoneV1, sanitizeLoreText } from './protocol_v1.js';
 import { defaultScribeConfig, normalizeScribeConfig } from './scribe_assistants.js';
 import { defaultMediaHubConfig, normalizeMediaHubConfig } from './media_hub.js';
@@ -267,6 +268,8 @@ function defaultUserSettings() {
     },
     scribeAssistants: defaultScribeConfig(), // 仅存四槽非敏感配置，绝不存 apiKey
     mediaHub: defaultMediaHubConfig(), // 仅存五渠道与路由非敏感配置，绝不存 apiKey
+    aiRouter: defaultAiRouterConfig(), // 副模型预设池与分功能路由（绝不存 apiKey）
+    promptBudgetCenter: defaultPromptBudgetCenterConfig(), // 全插件预算上限与多套提示词预设中枢（绝不存 apiKey）
     behavior: defaultBehaviorConfig(), // 兼容与行为设置（默认仅跨世历史、保留原卡 UI）
     timelineNodes: {}, // v1.4 平行时空树节点（存档命名、备注、封存、父子谱系）
     universes: {}, // v1.4 跨卡宇宙绑定（宇宙名、备注、各卡成员槽位、锚定石碑）
@@ -552,6 +555,9 @@ export class JinheStore {
       scribeAssistants: normalizeScribeConfig(existing.scribeAssistants),
       mediaHub: normalizeMediaHubConfig(existing.mediaHub),
       aiRouter: existing.aiRouter ? normalizeAiRouterConfig(existing.aiRouter) : defaultAiRouterConfig(),
+      promptBudgetCenter: existing.promptBudgetCenter
+        ? normalizePromptBudgetCenterConfig(existing.promptBudgetCenter)
+        : defaultPromptBudgetCenterConfig(),
       behavior: normalizeBehaviorConfig(existing.behavior),
       mutedEntityIds: Array.isArray(existing.mutedEntityIds) ? existing.mutedEntityIds : [],
       exploredNodesByChat:
@@ -617,10 +623,17 @@ export class JinheStore {
     return this.driver.get('stones', this._stoneKey(sha256));
   }
 
-  async listStones() {
+  async listStones(filter = null) {
     const all = await this.driver.getAll('stones');
+    const f = filter && typeof filter === 'object' ? filter : null;
     return all
-      .filter((r) => r.userSpace === this.userSpace)
+      .filter((r) => {
+        if (r.userSpace !== this.userSpace) return false;
+        if (f?.timelineId && r.stone?.timelineId !== f.timelineId) return false;
+        if (f?.branchId && r.stone?.branchId !== f.branchId) return false;
+        if (f?.includeIsolated === false && r.isolatedForeign) return false;
+        return true;
+      })
       .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
   }
 
@@ -1018,21 +1031,56 @@ export class JinheStore {
   }
 
   async deleteStone(sha256) {
-    const bindings = await this.listBindings();
-    const refs = bindings.filter((b) => b.stoneSha256 === sha256);
-    if (refs.length > 0) {
-      return {
-        ok: false,
-        error: {
-          code: 'CONFLICT',
-          message: `该石碑仍被 ${refs.length} 个聊天存档绑定，请先解除绑定再删除`,
-          references: refs.map((r) => ({ cardId: r.cardId, chatKey: r.chatKey })),
-          retryable: false,
-        },
-      };
-    }
-    await this.driver.delete('stones', this._stoneKey(sha256));
-    return { ok: true, data: { deleted: true, sha256 } };
+    const peek = await this.getStone(sha256);
+    const lockKey = peek?.stone?.timelineId && peek?.stone?.branchId
+      ? this._headKey(peek.stone.timelineId, peek.stone.branchId)
+      : `stone_del::${this._stoneKey(sha256)}`;
+    return this._withStoneLock(lockKey, async () => {
+      const stoneRec = await this.getStone(sha256);
+      const bindings = await this.listBindings();
+      const refs = bindings.filter((b) => b.stoneSha256 === sha256);
+      if (refs.length > 0) {
+        return {
+          ok: false,
+          error: {
+            code: 'CONFLICT',
+            message: `该石碑仍被 ${refs.length} 个聊天存档绑定，请先解除绑定再删除`,
+            references: refs.map((r) => ({ cardId: r.cardId, chatKey: r.chatKey })),
+            retryable: false,
+          },
+        };
+      }
+      await this.driver.delete('stones', this._stoneKey(sha256));
+      if (stoneRec?.stone?.timelineId && stoneRec?.stone?.branchId) {
+        const hk = this._headKey(stoneRec.stone.timelineId, stoneRec.stone.branchId);
+        const curHead = await this.driver.get('heads', hk);
+        if (curHead && curHead.headSha256 === sha256) {
+          const remaining = (await this.listStones({
+            timelineId: stoneRec.stone.timelineId,
+            branchId: stoneRec.stone.branchId,
+            includeIsolated: false,
+          })).sort((a, b) => (b.stone?.revision || 0) - (a.stone?.revision || 0));
+          if (remaining.length > 0) {
+            const prev = remaining[0];
+            await this.driver.put('heads', hk, {
+              ...curHead,
+              headSha256: prev.sha256,
+              revision: prev.stone.revision,
+              updatedAt: Date.now(),
+            });
+          } else {
+            await this.driver.delete('heads', hk);
+          }
+        }
+      }
+      const curSettings = await this.getSettings();
+      if (Array.isArray(curSettings.guestStoneHashes) && curSettings.guestStoneHashes.includes(sha256)) {
+        await this.updateSettings({
+          guestStoneHashes: curSettings.guestStoneHashes.filter((h) => h !== sha256),
+        });
+      }
+      return { ok: true, data: { deleted: true, sha256 } };
+    });
   }
 
   /**
@@ -1589,6 +1637,7 @@ export class JinheStore {
       scribeAssistants: normalizeScribeConfig(settings.scribeAssistants), // 无任何 apiKey 字段
       mediaHub: normalizeMediaHubConfig(settings.mediaHub), // 无任何 apiKey 字段
       aiRouter: normalizeAiRouterConfig(settings.aiRouter), // 无任何 apiKey 字段
+      promptBudgetCenter: normalizePromptBudgetCenterConfig(settings.promptBudgetCenter), // 无任何 apiKey 字段
       packs: packs.map((p) => ({ packId: p.packId, title: p.title, packVersion: p.packVersion, enabled: p.enabled })),
       chronicleCount: chronicles.length,
     };
@@ -1641,6 +1690,7 @@ export class JinheStore {
     const rejectedStones = [];
 
     const rawStones = Array.isArray(payload.stones) ? payload.stones : [];
+    const decodedEntries = [];
     for (let i = 0; i < rawStones.length; i += 1) {
       const entry = rawStones[i];
       const code = typeof entry === 'string' ? entry : typeof entry?.code === 'string' ? entry.code : '';
@@ -1657,19 +1707,24 @@ export class JinheStore {
         });
         continue;
       }
-      if (existingHashes.has(decoded.data.sha256)) {
+      decodedEntries.push({ index: i, entry, decoded: decoded.data });
+    }
+    // 按 revision 升序拓扑导入，确保父碑先于续刻子碑落库
+    decodedEntries.sort((a, b) => (a.decoded.stone?.revision || 0) - (b.decoded.stone?.revision || 0));
+    for (const item of decodedEntries) {
+      if (existingHashes.has(item.decoded.sha256)) {
         duplicateStones += 1;
         continue;
       }
-      const saved = await this.saveStone(decoded.data.stone, {
-        origin: entry?.origin === 'local' ? 'local' : 'imported',
+      const saved = await this.saveStone(item.decoded.stone, {
+        origin: item.entry?.origin === 'local' ? 'local' : 'imported',
       });
       if (saved.ok) {
         existingHashes.add(saved.data.sha256);
         importedStones += 1;
       } else {
         rejectedStones.push({
-          index: i,
+          index: item.index,
           code: saved.error?.code || 'SAVE_FAILED',
           message: saved.error?.message || '写入石碑失败',
         });
@@ -1692,7 +1747,7 @@ export class JinheStore {
       nextPatch.guestStoneHashes = [...guestSet];
     }
 
-    // 2b. 时间胶囊（按 id 去重非破坏性合并）
+    // 2b. 时间胶囊（按 id 去重非破坏性合并，同时兼容 buryCapsule 现行结构与旧版 title/content 结构）
     let mergedCapsules = 0;
     if (Array.isArray(payload.capsules)) {
       const existingCaps = Array.isArray(curSettings.capsules) ? [...curSettings.capsules] : [];
@@ -1700,16 +1755,21 @@ export class JinheStore {
       for (const rawCap of payload.capsules) {
         if (!rawCap || typeof rawCap !== 'object') continue;
         const id = sanitizeLoreText(String(rawCap.id || ''), 64);
-        const title = sanitizeLoreText(String(rawCap.title || ''), 48);
-        const content = sanitizeLoreText(String(rawCap.content || ''), 200);
-        if (!id || !title || !content || capIdSet.has(id)) continue;
+        const siteName = sanitizeLoreText(String(rawCap.siteName || rawCap.title || ''), 48);
+        const authorNote = sanitizeLoreText(String(rawCap.authorNote || rawCap.content || ''), 200);
+        if (!id || !siteName || !authorNote || capIdSet.has(id)) continue;
         existingCaps.push({
           id,
-          title,
-          content,
+          timelineId: rawCap.timelineId ? sanitizeLoreText(String(rawCap.timelineId), 64) : null,
+          siteId: rawCap.siteId ? sanitizeLoreText(String(rawCap.siteId), 64) : (rawCap.placeId ? sanitizeLoreText(String(rawCap.placeId), 64) : null),
+          siteName,
+          authorNote,
+          title: siteName,
+          content: authorNote,
           unlockEra: sanitizeLoreText(String(rawCap.unlockEra || 'modern'), 32),
           placeId: rawCap.placeId ? sanitizeLoreText(String(rawCap.placeId), 64) : null,
-          createdAt: Number(rawCap.createdAt) || Date.now(),
+          buriedAt: Number(rawCap.buriedAt || rawCap.createdAt) || Date.now(),
+          createdAt: Number(rawCap.createdAt || rawCap.buriedAt) || Date.now(),
           opened: Boolean(rawCap.opened),
         });
         capIdSet.add(id);
@@ -1718,10 +1778,15 @@ export class JinheStore {
       if (mergedCapsules > 0) nextPatch.capsules = existingCaps;
     }
 
-    // 2c. 导演调音台（白名单字段）
+    // 2c. 导演调音台（兼容现行枚举字段与旧版数值字段）
     if (mergeDirector && payload.director && typeof payload.director === 'object') {
       const curDir = curSettings.director || {};
       const nextDir = { ...curDir };
+      for (const k of ['romanceMode', 'conflictLevel', 'economyStyle', 'proactivity', 'tone']) {
+        if (typeof payload.director[k] === 'string' && payload.director[k].trim()) {
+          nextDir[k] = sanitizeLoreText(payload.director[k], 32);
+        }
+      }
       for (const k of ['romance', 'melancholy', 'realism', 'mystery']) {
         const v = Number(payload.director[k]);
         if (Number.isFinite(v) && v >= 0 && v <= 100) nextDir[k] = Math.round(v);
@@ -2027,6 +2092,167 @@ export class JinheStore {
     const next = Array.isArray(items) ? clone(items).slice(0, 80) : [];
     await this.driver.put('settings', this._journalKey(), next);
     return next;
+  }
+
+  // ========================== v5.0 万世史志 / 时代定史 / 世界书绑定（复用 settings 表，保持 IDB_VERSION = 4） ==========================
+
+  _annalsSealsKey() {
+    return `annals::${this.userSpace}::seals_v1`;
+  }
+
+  _eraCanonsKey() {
+    return `eracanon::${this.userSpace}::canons_v1`;
+  }
+
+  _wbBindKey(cardId, chatKey, branchKey = DEFAULT_BRANCH_KEY) {
+    const cid = String(cardId || 'generic').trim() || 'generic';
+    const ck = String(chatKey || 'default').trim() || 'default';
+    const bk = String(branchKey || DEFAULT_BRANCH_KEY).trim() || DEFAULT_BRANCH_KEY;
+    return `wbbind::${this.userSpace}::${cid}::${ck}::${bk}`;
+  }
+
+  async listAnnalsSeals() {
+    const list = await this.driver.get('settings', this._annalsSealsKey());
+    return Array.isArray(list) ? clone(list) : [];
+  }
+
+  async getAnnalsSeal(sealId) {
+    const target = String(sealId || '').trim();
+    if (!target) return null;
+    const list = await this.listAnnalsSeals();
+    return list.find((s) => s && (s.sealId === target || s.sealSha256 === target)) || null;
+  }
+
+  async saveAnnalsSeal(seal) {
+    if (!seal || typeof seal !== 'object' || !seal.sealId) {
+      throw new Error('INVALID_ANNALS_SEAL');
+    }
+    const prev = await this.listAnnalsSeals();
+    const copy = clone(seal);
+    const next = [copy, ...prev.filter((s) => s && s.sealId !== copy.sealId)].slice(0, 60);
+    await this.driver.put('settings', this._annalsSealsKey(), next);
+    return copy;
+  }
+
+  async deleteAnnalsSeal(sealId) {
+    const target = String(sealId || '').trim();
+    const prev = await this.listAnnalsSeals();
+    const next = prev.filter((s) => s && s.sealId !== target);
+    await this.driver.put('settings', this._annalsSealsKey(), next);
+    return { deleted: prev.length - next.length, remaining: next.length };
+  }
+
+  async listEraCanons() {
+    const list = await this.driver.get('settings', this._eraCanonsKey());
+    return Array.isArray(list) ? clone(list) : [];
+  }
+
+  async getEraCanonByUniverseEra(universeId, targetEra) {
+    const uid = String(universeId || '').trim();
+    const era = String(targetEra || '').trim();
+    if (!uid || !era) return null;
+    const list = await this.listEraCanons();
+    return list.find((c) => c && c.universeId === uid && c.targetEra === era && c.locked) || null;
+  }
+
+  async getEraCanonByKey(canonKey) {
+    const ck = String(canonKey || '').trim();
+    if (!ck) return null;
+    const list = await this.listEraCanons();
+    return list.find((c) => c && c.canonKey === ck) || null;
+  }
+
+  async saveEraCanon(canon) {
+    if (!canon || typeof canon !== 'object' || !canon.canonKey) {
+      throw new Error('INVALID_ERA_CANON');
+    }
+    const prev = await this.listEraCanons();
+    const copy = clone(canon);
+    const next = [
+      copy,
+      ...prev.filter((c) => c && c.canonKey !== copy.canonKey && !(c.universeId === copy.universeId && c.targetEra === copy.targetEra)),
+    ].slice(0, 60);
+    await this.driver.put('settings', this._eraCanonsKey(), next);
+    return copy;
+  }
+
+  async deleteEraCanon(canonKey) {
+    const ck = String(canonKey || '').trim();
+    const prev = await this.listEraCanons();
+    const next = prev.filter((c) => c && c.canonKey !== ck);
+    await this.driver.put('settings', this._eraCanonsKey(), next);
+    return { deleted: prev.length - next.length, remaining: next.length };
+  }
+
+  async getWorldbookBinding({ cardId, chatKey, branchKey = DEFAULT_BRANCH_KEY } = {}) {
+    const pk = this._wbBindKey(cardId, chatKey, branchKey);
+    const rec = await this.driver.get('settings', pk);
+    return rec && typeof rec === 'object' ? clone(rec) : null;
+  }
+
+  async saveWorldbookBinding({ cardId, chatKey, branchKey = DEFAULT_BRANCH_KEY, record = null } = {}) {
+    const pk = this._wbBindKey(cardId, chatKey, branchKey);
+    if (!record) {
+      await this.driver.delete('settings', pk);
+      return null;
+    }
+    const copy = { ...clone(record), updatedAt: Date.now() };
+    await this.driver.put('settings', pk, copy);
+    return copy;
+  }
+
+  async deleteWorldbookBinding({ cardId, chatKey, branchKey = DEFAULT_BRANCH_KEY } = {}) {
+    const pk = this._wbBindKey(cardId, chatKey, branchKey);
+    await this.driver.delete('settings', pk);
+    return true;
+  }
+
+  _annalsDirectionsKey() {
+    return `annals::${this.userSpace}::custom_directions_v1`;
+  }
+
+  _annalsPromptConfigKey() {
+    return `annals::${this.userSpace}::prompt_config_v1`;
+  }
+
+  async listCustomAnnalsDirections() {
+    const list = await this.driver.get('settings', this._annalsDirectionsKey());
+    return Array.isArray(list) ? clone(list) : [];
+  }
+
+  async saveCustomAnnalsDirection(direction) {
+    if (!direction || typeof direction !== 'object' || !direction.id) {
+      throw new Error('INVALID_ANNALS_DIRECTION');
+    }
+    const prev = await this.listCustomAnnalsDirections();
+    const copy = clone(direction);
+    const next = [copy, ...prev.filter((d) => d && d.id !== copy.id)];
+    await this.driver.put('settings', this._annalsDirectionsKey(), next);
+    return copy;
+  }
+
+  async deleteCustomAnnalsDirection(id) {
+    const target = String(id || '').trim();
+    const prev = await this.listCustomAnnalsDirections();
+    const next = prev.filter((d) => d && d.id !== target);
+    await this.driver.put('settings', this._annalsDirectionsKey(), next);
+    return { deleted: prev.length - next.length, remaining: next.length };
+  }
+
+  async getAnnalsPromptConfig() {
+    const cfg = await this.driver.get('settings', this._annalsPromptConfigKey());
+    return cfg && typeof cfg === 'object' ? clone(cfg) : null;
+  }
+
+  async saveAnnalsPromptConfig(cfg) {
+    const copy = clone(cfg && typeof cfg === 'object' ? cfg : {});
+    await this.driver.put('settings', this._annalsPromptConfigKey(), copy);
+    return copy;
+  }
+
+  async resetAnnalsPromptConfig() {
+    await this.driver.delete('settings', this._annalsPromptConfigKey());
+    return true;
   }
 
   // ========================== v4.0 统一事件与消费者回执 ==========================

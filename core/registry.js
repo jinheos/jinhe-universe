@@ -304,17 +304,20 @@ export function evaluateInheritancePolicy(sourceCardId, targetCardId, { allowCro
   if (dst.axis === 'meta') {
     return { allowed: true, mode: 'meta_hub', reason: 'OK' };
   }
-  // 跨轴默认静默，仅玩家显式开启平行异闻时允许主题线索
+  // 跨轴默认静默，仅玩家显式开启平行异闻时允许主题线索（仍严禁未来时代逆向流入古代卡）
   if (allowCrossAxis) {
+    if (dst.era === 'ancient' && src.era !== 'ancient') {
+      return { allowed: false, mode: 'denied', reason: 'WRONG_ERA' };
+    }
     return { allowed: true, mode: 'cross_axis_motif', reason: 'OK' };
   }
   return { allowed: false, mode: 'cross_axis_blocked', reason: 'CROSS_AXIS_DISABLED' };
 }
 
 /**
- * v4.0 R3.8 同代跨卡独立双向只读旁读授权（如：夜市 -> 大学）
- * 规则：普通历史通道默认拒绝同代互通；必须双方显式同意、仅限公开条目、只读旁读、随时退出立即失效；
- * 隐私锁死卡（canPublish === false，如康乃馨）永不允许对外开放。
+ * v4.0 R3.8 同代跨卡独立双向只读旁读授权（现代三卡：夜市 / 大学 / 康乃馨）
+ * 规则：必须双方显式同意、仅限公开条目、只读旁读、随时退出立即失效；
+ * 隐私锁死卡（canPublish === false）永不允许对外开放；康乃馨仅限公开街区旧志，私密记录严格隔离。
  */
 export function createSameEraAuthorization({
   sourceCardId,

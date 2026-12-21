@@ -82,8 +82,13 @@ export function createCrossCard({
     if (state() !== 'offer' || !eventId) return false;
     const event = await store.getEvent({ ...from, eventId });
     if (!eligible(event) || state() !== 'offer' || !same(scope(context()), from)) return false;
-    const explicitTarget =
-      targetCardId && MODERN_PEERS.includes(targetCardId) && targetCardId !== from.cardId ? targetCardId : null;
+    let explicitTarget = null;
+    if (targetCardId !== null && targetCardId !== undefined && targetCardId !== '') {
+      if (!MODERN_PEERS.includes(targetCardId) || targetCardId === from.cardId) {
+        return false;
+      }
+      explicitTarget = targetCardId;
+    }
     grant = {
       from,
       eventId,
@@ -173,10 +178,10 @@ export function createCrossCard({
         if (!echo.sourceContentHash) continue;
         const valid = resolveSourceValidity(
           {
-            floorIndex: echo.floorIndex,
-            swipeId: echo.swipeId,
+            floorIndex: echo.sourceFloorIndex,
+            swipeId: echo.sourceSwipeId,
             contentHash: echo.sourceContentHash,
-            messageKey: echo.sourceMessageId || null,
+            messageId: echo.sourceMessageId || null,
           },
           liveMessages,
         ).valid;

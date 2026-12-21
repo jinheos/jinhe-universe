@@ -16,6 +16,7 @@ export const hints = {
   wanxiang:'查看此刻在场的人。点细察看人物档案，私访另聊，不推进主线。',
   tingfeng:'从本局公开事件中挑选话题。记忆来源可在这里切换，传闻不会改写事实。',
   stones:'选择后世可以认领的公开历史。选择原初金河就不继承外来历史。',
+  annals:'封存本局八大史志（含《浮生录》），在后世推演时代定史并生成蓝绿灯世界书。',
   journal:'收藏想记住的原话、图片和约定。手账不会自动变成公开历史。',
   scroll:'回看本局成就与重要经历，可以保存长卷。',
   atlas:'按地点看历史和今昔变化，查一处地标经历过什么。',
@@ -59,6 +60,7 @@ export const PRIMARY_NAV_V3 = Object.freeze([
     defaultTab: 'stones',
     subTabs: [
       { id: 'chronicle', label: '本局记忆（太史令）' },
+      { id: 'annals', label: '万世史志' },
       { id: 'stones', label: '石碑与胶囊' },
       { id: 'journal', label: '随身手账' },
       { id: 'scroll', label: '成就与列传' },
@@ -93,6 +95,9 @@ export function resolvePrimaryForTab(tabId) {
   if (id === 'wind') {
     return PRIMARY_NAV_V3.find((g) => g.id === 'now') || PRIMARY_NAV_V3[0];
   }
+  if (id === 'heritage') {
+    return PRIMARY_NAV_V3.find((g) => g.id === 'archive') || PRIMARY_NAV_V3[0];
+  }
   for (const group of PRIMARY_NAV_V3) {
     if (group.id === id) return group;
     if (group.subTabs.some((s) => s.id === id)) return group;
@@ -109,6 +114,7 @@ export function normalizeActiveTabV3(tabId, capabilities = []) {
   const raw = String(tabId || '').trim();
   if (!raw) return 'overview';
   if (raw === 'wind') return 'tingfeng';
+  if (raw === 'heritage') return 'stones';
   const directGroup = PRIMARY_NAV_V3.find((g) => g.id === raw);
   if (directGroup) return directGroup.defaultTab;
   const owner = resolvePrimaryForTab(raw);

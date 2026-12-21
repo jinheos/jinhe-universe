@@ -11,7 +11,7 @@ import { SUPPORT_REPORT_WHITELIST } from './v3_contracts.js';
 export function redactSensitiveText(value, limit = 240) {
   return String(value ?? '')
     .replace(/(?:https?|blob|data):[^\s"'<>]+/gi, '[地址已隐藏]')
-    .replace(/\b(?:Bearer\s+|sk-[\w-]+)[\w.-]*/gi, '[密钥已隐藏]')
+    .replace(/\b(?:Bearer\s+[\w.-]+|sk-[\w-]+|AIza[0-9A-Za-z_-]{20,}|pst-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/gi, '[密钥已隐藏]')
     .replace(/(["']?(?:api[_ -]?key|authorization|access[_ -]?token|password|secret|token)["']?\s*[:=]\s*).*/gi, '$1[已隐藏]')
     .slice(0, limit);
 }
@@ -254,7 +254,7 @@ export async function runDiagnostics({
     mediaHub: {
       enabled: Boolean(settings.mediaHub?.enabled),
       sceneMode: settings.mediaHub?.sceneSwitch?.current || 'daily',
-      presetCount: (settings.mediaHub?.aiRouter?.presets || []).length,
+      presetCount: (settings.aiRouter?.presets || settings.mediaHub?.aiRouter?.presets || []).length,
       styleCount: (settings.mediaHub?.styles || []).length,
       keyPresence: mediaKeyPresence,
     },
@@ -271,7 +271,7 @@ export async function runDiagnostics({
           usedEmbedding: Boolean(lastTelemetry.usedEmbedding),
           usedReranker: Boolean(lastTelemetry.usedReranker),
           memoryMode: lastTelemetry.memoryMode || effectiveBehavior.memoryMode,
-          capsuleSummary: lastTelemetry.capsuleSummary || '',
+          capsuleSummary: redactSensitiveText(lastTelemetry.capsuleSummary || '', 120),
         }
       : {
           reason: 'IDLE',

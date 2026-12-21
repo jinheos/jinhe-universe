@@ -254,7 +254,9 @@ export function createUnifiedEventBus({ store }) {
       if (r.status === 'voided') continue;
       const consumer = consumers.get(r.consumerId);
       if (consumer && typeof consumer.invalidate === 'function') {
-        await consumer.invalidate(event, r, dispatchCtx);
+        try {
+          await consumer.invalidate(event, r, dispatchCtx);
+        } catch { /* isolate consumer invalidate error */ }
       }
       const updated = await store.putEventReceipt({
         ...r,
@@ -289,7 +291,13 @@ export function createUnifiedEventBus({ store }) {
         results[consumer.id] = { status: 'already_consumed', receipt: existingReceipt };
         continue;
       }
-      const outcome = await consumer.consume(event, dispatchCtx);
+      let outcome;
+      try {
+        outcome = await consumer.consume(event, dispatchCtx);
+      } catch (err) {
+        results[consumer.id] = { status: 'error', error: err?.message || 'CONSUMER_ERROR' };
+        continue;
+      }
       const receipt = await store.putEventReceipt({
         scope: event.scope,
         consumerId: consumer.id,

@@ -239,11 +239,9 @@ async function bootstrap() {
     getSessionContext: () => resolveCurrentSession(getSTContext()),
   });
 
-  // 启动即恢复持久化声音偏好与乱红解封态，避免刷新页面失效
-  const hydratedPrefs = await api.hydrateRuntimePrefs().catch(() => null);
-  if (hydratedPrefs?.ok) {
-    cachedLuanhongUnlocked = Boolean(hydratedPrefs.data.luanhongUnlocked);
-  }
+  // 立即注册官方生成拦截器与暴露全局接口（不等待异步 IndexedDB，消除启动竞态）
+  let prefsHydratePromise = null;
+  let retryTimer = null;
 
   // 暴露标准全局接口与非独占兼容标记（默认保留原卡控制台/手机/状态栏，绝不自动隐藏或强行接管）
   globalThis.JinheUniverse = api;
@@ -269,6 +267,17 @@ async function bootstrap() {
   const boundHostEvents = [];
 
   setAiActivityChatKeyReader(() => resolveCurrentSession(getSTContext())?.chatKey || '');
+
+  // 启动即恢复持久化声音偏好与乱红解封态，避免刷新页面失效（并行执行不阻塞拦截器/事件注册）
+  prefsHydratePromise = api
+    .hydrateRuntimePrefs()
+    .then((hydratedPrefs) => {
+      if (hydratedPrefs?.ok) {
+        cachedLuanhongUnlocked = Boolean(hydratedPrefs.data.luanhongUnlocked);
+      }
+      return hydratedPrefs;
+    })
+    .catch(() => null);
 
   async function persistChatUidIfNeeded(liveCtx, sess) {
     if (
@@ -297,16 +306,28 @@ async function bootstrap() {
   async function mirrorBindingToChatMetadata() {
     const liveCtx = getSTContext();
     if (!liveCtx || !liveCtx.chatMetadata || typeof liveCtx.chatMetadata !== 'object') return;
+    const epochAtStart = api.getSessionEpoch();
     const sess = resolveCurrentSession(liveCtx);
     if (!sess.cardId || !sess.chatKey) return;
     const binding = await store.getBinding(sess.cardId, sess.chatKey, sess.branchKey);
+    if (api.getSessionEpoch() !== epochAtStart) return;
+    const curCtx = getSTContext();
+    const curSess = resolveCurrentSession(curCtx);
+    if (
+      !curCtx?.chatMetadata ||
+      curSess.cardId !== sess.cardId ||
+      curSess.chatKey !== sess.chatKey ||
+      curSess.branchKey !== sess.branchKey
+    ) {
+      return;
+    }
     const ptr = buildChatMetadataPointer(binding);
-    if (ptr) liveCtx.chatMetadata[CHAT_METADATA_KEY] = ptr;
-    else delete liveCtx.chatMetadata[CHAT_METADATA_KEY];
-    if (typeof liveCtx.saveMetadata === 'function') {
+    if (ptr) curCtx.chatMetadata[CHAT_METADATA_KEY] = ptr;
+    else delete curCtx.chatMetadata[CHAT_METADATA_KEY];
+    if (typeof curCtx.saveMetadata === 'function') {
       try {
-        await liveCtx.saveMetadata();
-        if (liveCtx.chatMetadata?.[CHAT_UID_METADATA_KEY] === sess.chatKey) {
+        await curCtx.saveMetadata();
+        if (curCtx.chatMetadata?.[CHAT_UID_METADATA_KEY] === sess.chatKey) {
           unpersistedChatUids.delete(sess.chatKey);
         }
       } catch {
@@ -454,79 +475,88 @@ async function bootstrap() {
     type,
   ) {
     if (type === 'quiet') return;
-    const epochAtStart = api.getSessionEpoch();
-    const liveCtx = getSTContext();
-    const sess = resolveCurrentSession(liveCtx, Array.isArray(chat) ? chat : null);
-    if (!sess.cardId || !sess.chatKey) {
-      clearExtensionPrompt(liveCtx);
-      return;
-    }
-
-    const syncRes = await syncPromptForCurrentChat({ liveChat: Array.isArray(chat) ? chat : null });
-    if (api.getSessionEpoch() !== epochAtStart || syncRes === null) return;
-    const nowSess = resolveCurrentSession(getSTContext());
-    if (
-      nowSess.cardId !== sess.cardId ||
-      nowSess.chatKey !== sess.chatKey ||
-      nowSess.branchKey !== sess.branchKey
-    ) {
-      return;
-    }
-
-    const behaviorRes = await api.behavior.get({
-      cardId: sess.cardId,
-      chatKey: sess.chatKey,
-      branchKey: sess.branchKey,
-    });
-    const effective = behaviorRes?.data?.effective;
-    const fold = Boolean(effective?.autoFold);
-    const strip = Boolean(effective?.unifiedBubbles);
-    if ((fold || strip) && Array.isArray(chat) && chat.length > 0) {
-      const [legacyDiaries, vaultRaw] = fold
-        ? await Promise.all([
-            store.listChronicles({
-              cardId: sess.cardId,
-              chatKey: sess.chatKey,
-              branchAnchor: sess.branchKey,
-              includeVoided: false,
-            }),
-            store.getMemoryVault({
-              cardId: sess.cardId,
-              chatKey: sess.chatKey,
-              branchKey: sess.branchKey,
-            }),
-          ])
-        : [[], null];
-      const diaries = Array.isArray(legacyDiaries) ? [...legacyDiaries] : [];
-      const lastSup = Number(vaultRaw?.lastSupplementFloor ?? -1);
-      if (fold && lastSup >= 1) {
-        diaries.push({ tier: 'diary', floorRange: [1, lastSup], voided: false });
+    try {
+      if (prefsHydratePromise) await prefsHydratePromise;
+      const epochAtStart = api.getSessionEpoch();
+      const liveCtx = getSTContext();
+      const sess = resolveCurrentSession(liveCtx, Array.isArray(chat) ? chat : null);
+      if (!sess.cardId || !sess.chatKey) {
+        clearExtensionPrompt(liveCtx);
+        return;
       }
-      if (api.getSessionEpoch() !== epochAtStart) return;
-      const checkSess = resolveCurrentSession(getSTContext());
+
+      const syncRes = await syncPromptForCurrentChat({ liveChat: Array.isArray(chat) ? chat : null });
+      if (api.getSessionEpoch() !== epochAtStart || syncRes === null) return;
+      const nowSess = resolveCurrentSession(getSTContext());
       if (
-        checkSess.cardId !== sess.cardId ||
-        checkSess.chatKey !== sess.chatKey ||
-        checkSess.branchKey !== sess.branchKey
+        nowSess.cardId !== sess.cardId ||
+        nowSess.chatKey !== sess.chatKey ||
+        nowSess.branchKey !== sess.branchKey
       ) {
         return;
       }
-      const settings = await store.getSettings();
-      const scribeCfg = normalizeScribeConfig(settings.scribeAssistants);
-      const foldStats = applySoftFoldAndMetaStrip(chat, {
-        diaryEntries: diaries,
-        enableSoftFold: fold,
-        enableMetaStrip: strip,
-        keepTailFloors: scribeCfg.keepTailFloors,
-        mvuNarrativeFold: Boolean(scribeCfg.mvuNarrativeFold),
+
+      const behaviorRes = await api.behavior.get({
+        cardId: sess.cardId,
+        chatKey: sess.chatKey,
+        branchKey: sess.branchKey,
       });
-      api.setLastFoldStats?.(foldStats);
-    }
-    if (Array.isArray(chat) && chat.length > 0) {
-      for (const msg of chat) {
-        if (msg && typeof msg.mes === 'string' && /jinhe-story-(?:img|retry)/i.test(msg.mes)) {
-          msg.mes = stripStoryImageMarkers(msg.mes);
+      const effective = behaviorRes?.data?.effective;
+      const fold = Boolean(effective?.autoFold);
+      const strip = Boolean(effective?.unifiedBubbles);
+      if ((fold || strip) && Array.isArray(chat) && chat.length > 0) {
+        const [legacyDiaries, vaultRaw] = fold
+          ? await Promise.all([
+              store.listChronicles({
+                cardId: sess.cardId,
+                chatKey: sess.chatKey,
+                branchAnchor: sess.branchKey,
+                includeVoided: false,
+              }),
+              store.getMemoryVault({
+                cardId: sess.cardId,
+                chatKey: sess.chatKey,
+                branchKey: sess.branchKey,
+              }),
+            ])
+          : [[], null];
+        const diaries = Array.isArray(legacyDiaries) ? [...legacyDiaries] : [];
+        const lastSup = Number(vaultRaw?.lastSupplementFloor ?? -1);
+        if (fold && lastSup >= 1) {
+          diaries.push({ tier: 'diary', floorRange: [1, lastSup], voided: false });
         }
+        if (api.getSessionEpoch() !== epochAtStart) return;
+        const checkSess = resolveCurrentSession(getSTContext());
+        if (
+          checkSess.cardId !== sess.cardId ||
+          checkSess.chatKey !== sess.chatKey ||
+          checkSess.branchKey !== sess.branchKey
+        ) {
+          return;
+        }
+        const settings = await store.getSettings();
+        const scribeCfg = normalizeScribeConfig(settings.scribeAssistants);
+        const foldStats = applySoftFoldAndMetaStrip(chat, {
+          diaryEntries: diaries,
+          enableSoftFold: fold,
+          enableMetaStrip: strip,
+          keepTailFloors: scribeCfg.keepTailFloors,
+          mvuNarrativeFold: Boolean(scribeCfg.mvuNarrativeFold),
+        });
+        api.setLastFoldStats?.(foldStats);
+      }
+      if (Array.isArray(chat) && chat.length > 0) {
+        for (let i = 0; i < chat.length; i += 1) {
+          const msg = chat[i];
+          if (msg && typeof msg.mes === 'string' && /jinhe-story-(?:img|retry)/i.test(msg.mes)) {
+            chat[i] = { ...msg, mes: stripStoryImageMarkers(msg.mes) };
+          }
+        }
+      }
+    } catch (err) {
+      // 严禁插件异常中断 SillyTavern 正常发消息
+      if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+        console.warn('[JinheUniverse] generate_interceptor 降级放行:', err?.message || err);
       }
     }
   };
@@ -556,34 +586,46 @@ async function bootstrap() {
 
   async function maybeScheduleAsyncDiary() {
     if (diaryJobRunning) return;
-    const liveCtx = getSTContext();
-    const sess = resolveCurrentSession(liveCtx);
-    if (!sess.cardId || !sess.chatKey || !Array.isArray(sess.messages)) return;
-    const behaviorRes = await api.behavior.get({
-      cardId: sess.cardId,
-      chatKey: sess.chatKey,
-      branchKey: sess.branchKey,
-    });
-    if (!behaviorRes?.data?.effective?.autoSummarize) return;
-    const settings = await store.getSettings();
-    const vaultStep = Math.max(4, Math.min(20, Number(settings.scribeAssistants?.stepSize || 6)));
-    const total = sess.messages.length;
-
-    // 读取结构化记忆表 v2 上次补记楼层，每 4~6 楼自动后台补记 MVU 记不到的叙事细节
-    const vaultRes = await api.memoryVault.get({
-      cardId: sess.cardId,
-      chatKey: sess.chatKey,
-      branchKey: sess.branchKey,
-      liveMessages: sess.messages,
-    });
-    const lastSupFloor = Math.max(0, Number(vaultRes?.data?.vault?.lastSupplementFloor ?? 0));
-    if (total - 2 - lastSupFloor < vaultStep) return;
-
-    await persistChatUidIfNeeded(liveCtx, sess);
-
-    const epochAtStart = api.getSessionEpoch();
     diaryJobRunning = true;
+    const epochAtStart = api.getSessionEpoch();
     try {
+      const liveCtx = getSTContext();
+      const sess = resolveCurrentSession(liveCtx);
+      if (!sess.cardId || !sess.chatKey || !Array.isArray(sess.messages)) return;
+      const behaviorRes = await api.behavior.get({
+        cardId: sess.cardId,
+        chatKey: sess.chatKey,
+        branchKey: sess.branchKey,
+      });
+      if (api.getSessionEpoch() !== epochAtStart) return;
+      if (!behaviorRes?.data?.effective?.autoSummarize) return;
+      const settings = await store.getSettings();
+      if (api.getSessionEpoch() !== epochAtStart) return;
+      const vaultStep = Math.max(4, Math.min(20, Number(settings.scribeAssistants?.stepSize || 6)));
+      const total = sess.messages.length;
+
+      // 读取结构化记忆表 v2 上次补记楼层，每 4~6 楼自动后台补记 MVU 记不到的叙事细节
+      const vaultRes = await api.memoryVault.get({
+        cardId: sess.cardId,
+        chatKey: sess.chatKey,
+        branchKey: sess.branchKey,
+        liveMessages: sess.messages,
+      });
+      if (api.getSessionEpoch() !== epochAtStart) return;
+      const lastSupFloor = Math.max(0, Number(vaultRes?.data?.vault?.lastSupplementFloor ?? 0));
+      if (total - 2 - lastSupFloor < vaultStep) return;
+
+      const beforePersistSess = resolveCurrentSession(getSTContext());
+      if (
+        beforePersistSess.cardId !== sess.cardId ||
+        beforePersistSess.chatKey !== sess.chatKey ||
+        beforePersistSess.branchKey !== sess.branchKey
+      ) {
+        return;
+      }
+      await persistChatUidIfNeeded(getSTContext(), sess);
+      if (api.getSessionEpoch() !== epochAtStart) return;
+
       const supRes = await api.memoryVault.supplementRecentNow({
         cardId: sess.cardId,
         chatKey: sess.chatKey,
@@ -750,6 +792,7 @@ async function bootstrap() {
       companionPanel?.sessionChanged?.();
       cancelAllAiActivities();
       api.clearCardRegistration();
+      api.annals?.onChatChanged?.();
       resetAndSync();
       drawer?.sessionChanged()?.catch(() => {});
     });
@@ -788,7 +831,7 @@ async function bootstrap() {
         maybeNotifyNewAchievements().catch(() => {});
       }, 80);
     });
-    registerHostEvent(ev.APP_READY, () => {
+    const syncUserSpaceFromHost = () => {
       const readyHandle = getSTContext()?.user?.handle;
       if (store.userSpace === 'default' && typeof readyHandle === 'string' && readyHandle.trim() && readyHandle.trim() !== 'default') {
         store.userSpace = readyHandle.trim();
@@ -796,6 +839,9 @@ async function bootstrap() {
           if (hp?.ok) cachedLuanhongUnlocked = Boolean(hp.data.luanhongUnlocked);
         }).catch(() => {});
       }
+    };
+    registerHostEvent(ev.APP_READY, () => {
+      syncUserSpaceFromHost();
       mountExtensionsMenuButton();
       registerJinheSlashCommands();
       syncPromptForCurrentChat().catch(() => {});
@@ -873,6 +919,9 @@ async function bootstrap() {
         // 忽略非酒馆助手环境
       }
     }
+    // 若 APP_READY 已在启动前触发，立即补齐用户空间与斜杠命令注册
+    syncUserSpaceFromHost();
+    registerJinheSlashCommands();
     return true;
   }
 
@@ -940,11 +989,16 @@ async function bootstrap() {
     document.addEventListener('visibilitychange', onVisibilityChange);
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('pagehide', () => {
+        if (retryTimer) {
+          clearInterval(retryTimer);
+          retryTimer = null;
+        }
         document.removeEventListener('visibilitychange', onVisibilityChange);
         escGuard?.uninstall?.();
         mobileBackGuard?.destroy?.();
         floorIllustCtrl?.stopObserver?.();
         cancelAllAiActivities();
+        api.crossCard?.destroy?.();
         api.sound?.dispose?.();
         while (boundHostEvents.length > 0) {
           const item = boundHostEvents.pop();
@@ -978,29 +1032,55 @@ async function bootstrap() {
     achievementToasts = createAchievementToastStack({
       onGotoArchive: () => drawer?.open('stones'),
     });
+    const openDrawerEntry = (tabId, opts) => {
+      if (opts && typeof opts === 'object' && opts.actorId && tabId === 'wanxiang') {
+        drawer?.open?.('wanxiang');
+        return;
+      }
+      drawer?.open?.(tabId || 'overview');
+    };
+    const openCompanionEntry = (tabId) => companionPanel?.open?.(tabId || 'now');
+    const openActorEntry = (actorOrId) => {
+      const actor = typeof actorOrId === 'string' ? { actorId: actorOrId } : actorOrId;
+      if (actor && drawer?.openMediaForActor) {
+        drawer.openMediaForActor(actor);
+      } else {
+        companionPanel?.open?.('now');
+      }
+    };
+    api.openDrawer = openDrawerEntry;
+    api.openCompanion = openCompanionEntry;
+    if (api.wanxiang && typeof api.wanxiang === 'object') {
+      api.wanxiang.openActor = openActorEntry;
+    }
     if (globalThis.__jinheOS) {
       globalThis.__jinheOS.pushAchievementToasts = (items) => achievementToasts?.pushUnlocks(items);
-      globalThis.__jinheOS.openDrawer = (tabId) => drawer?.open?.(tabId || 'overview');
-      globalThis.__jinheOS.openCompanion = (tabId) => companionPanel?.open?.(tabId || 'overview');
+      globalThis.__jinheOS.openDrawer = openDrawerEntry;
+      globalThis.__jinheOS.openCompanion = openCompanionEntry;
+      globalThis.__jinheOS.openActor = openActorEntry;
     }
     syncSideCompanion();
   }
 
-  // 修复 ST 1.19.1 启动竞态：有界重试等待 eventSource 与 #extensionsMenu 就绪（最多 40 次 × 250ms）
-  if (!bindHostEventsIfReady()) {
+  // 修复 ST 1.19.1 启动竞态：有界重试等待 eventSource 与 #extensionsMenu 同时就绪（最多 40 次 × 250ms）
+  const initialEventsOk = bindHostEventsIfReady();
+  const initialMenuOk = Boolean(typeof document === 'undefined' || document.getElementById(MENU_ITEM_ID));
+  if (!initialEventsOk || !initialMenuOk) {
     let attempts = 0;
-    const retryTimer = setInterval(() => {
+    retryTimer = setInterval(() => {
       attempts += 1;
       const okEvents = bindHostEventsIfReady();
-      const okMenu = Boolean(typeof document !== 'undefined' && document.getElementById(MENU_ITEM_ID));
+      const okMenu = Boolean(typeof document === 'undefined' || document.getElementById(MENU_ITEM_ID));
       if ((okEvents && okMenu) || attempts >= 40) {
         clearInterval(retryTimer);
+        retryTimer = null;
         syncPromptForCurrentChat().catch(() => {});
         scanBubblesNow();
       }
     }, 250);
   }
 
+  await prefsHydratePromise;
   await syncPromptForCurrentChat();
   setTimeout(scanBubblesNow, 80);
 }

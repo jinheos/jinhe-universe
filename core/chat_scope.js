@@ -37,7 +37,7 @@ export function captureChatScope(ctx = {}) {
       const liveBranch = String(liveCtx?.branchKey || '');
       if (captured.cardId && liveCard !== captured.cardId) return false;
       if (captured.chatKey && liveChat !== captured.chatKey) return false;
-      if (captured.branchKey && liveBranch && liveBranch !== captured.branchKey) return false;
+      if (captured.branchKey && liveBranch !== captured.branchKey) return false;
       return true;
     },
   };

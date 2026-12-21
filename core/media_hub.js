@@ -271,10 +271,11 @@ export class MediaSecretVault {
   constructor(storageObj = null) {
     this._storage = storageObj || (typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null);
     this._mem = { channels: {}, router: {} };
+    this._fallbackMem = false;
   }
 
   _read() {
-    if (!this._storage) return JSON.parse(JSON.stringify(this._mem));
+    if (!this._storage || this._fallbackMem) return JSON.parse(JSON.stringify(this._mem));
     try {
       const raw = this._storage.getItem(MEDIA_SECRET_STORAGE_KEY);
       if (!raw) return { channels: {}, router: {} };
@@ -284,19 +285,22 @@ export class MediaSecretVault {
         router: parsed?.router && typeof parsed.router === 'object' ? parsed.router : {},
       };
     } catch {
-      return { channels: {}, router: {} };
+      return JSON.parse(JSON.stringify(this._mem));
     }
   }
 
   _write(data) {
+    const snap = JSON.parse(JSON.stringify(data));
+    this._mem = snap;
     if (!this._storage) {
-      this._mem = JSON.parse(JSON.stringify(data));
+      this._fallbackMem = true;
       return;
     }
     try {
-      this._storage.setItem(MEDIA_SECRET_STORAGE_KEY, JSON.stringify(data));
+      this._storage.setItem(MEDIA_SECRET_STORAGE_KEY, JSON.stringify(snap));
+      this._fallbackMem = false;
     } catch {
-      this._mem = JSON.parse(JSON.stringify(data));
+      this._fallbackMem = true;
     }
   }
 
@@ -756,12 +760,12 @@ export function buildStudioPrompt({
 function extractImageUrlFromText(text) {
   const str = String(text || '').trim();
   if (!str) return '';
-  const dataMatch = str.match(/data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/i);
+  const dataMatch = str.match(/data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+/i);
   if (dataMatch) return dataMatch[0];
   const mdMatch = str.match(/!\[[^\]]*\]\(([^)\s]+)\)/);
-  if (mdMatch) return mdMatch[1];
+  if (mdMatch && SAFE_IMAGE_RESPONSE_URL_RE.test(mdMatch[1].trim())) return mdMatch[1].trim();
   const urlMatch = str.match(/(?:https?:\/\/|\/user\/images\/|\/img\/)[^\s"'<>)]+/i);
-  if (urlMatch) return urlMatch[0];
+  if (urlMatch && SAFE_IMAGE_RESPONSE_URL_RE.test(urlMatch[0].trim())) return urlMatch[0].trim();
   return '';
 }
 
@@ -770,6 +774,18 @@ function extractImageUrlFromText(text) {
  * - 轨 1（零配置）：直连酒馆自带 /sd 斜杠命令（executeSlashCommandsWithOptions / executeSlashCommands）
  * - 轨 2（独立密钥仓）：直连已配置的 OpenAI / NovelAI / ComfyUI / Chatu8 / Baibai 渠道
  */
+function sanitizeImagePrompt(raw, maxLen = 7500) {
+  return String(raw || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+    .replace(/<\/?script\b[^>]*>/gi, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+const SAFE_IMAGE_RESPONSE_URL_RE = /^(?:https?:\/\/|\/(?!\/)|blob:|data:image\/(?:png|jpe?g|webp|gif);base64,)/i;
+const MEDIA_ERR_SECRET_RE = /(sk-[A-Za-z0-9_-]{6,}|AIza[0-9A-Za-z_-]{20,}|pst-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|Bearer\s+[A-Za-z0-9._-]+|[?&](?:sig|signature|token|key|api_key|auth)=[^&\s]+)/gi;
+
 export async function executeImageGeneration({
   track = 'auto', // 'auto' | 'st_sd' | 'channel'
   channel = '',
@@ -787,12 +803,15 @@ export async function executeImageGeneration({
   vault = null,
   stContext = null,
   fetchImpl = null,
+  signal = null,
+  timeoutMs = 120000,
 } = {}) {
-  const cleanPrompt = sanitizeLoreText(prompt, 900);
+  // 专用于生图提示词的轻量清洗：保留 \n、{} 与 {{}} 权重语法及 NAI V4+ 多角色分行格式
+  const cleanPrompt = sanitizeImagePrompt(prompt, 7500);
   if (!cleanPrompt) {
     return { ok: false, code: 'BAD_CODE', message: '生图提示词不能为空' };
   }
-  const cleanNeg = sanitizeLoreText(negativePrompt, 450);
+  const cleanNeg = sanitizeImagePrompt(negativePrompt, 2000);
 
   const hasSlashFn =
     typeof stContext?.executeSlashCommandsWithOptions === 'function' ||
@@ -848,11 +867,11 @@ export async function executeImageGeneration({
         }
         const pipeVal = typeof rawRes === 'string' ? rawRes : String(rawRes?.pipe || rawRes?.result || '');
         const imageUrl = extractImageUrlFromText(pipeVal);
-        if (!imageUrl) {
+        if (!imageUrl || !SAFE_IMAGE_RESPONSE_URL_RE.test(imageUrl.trim())) {
           return {
             ok: false,
-            code: 'SD_EMPTY_IMAGE',
-            message: '酒馆 /sd 未返回有效图片地址，已保留原有图片',
+            code: imageUrl ? 'UNSAFE_IMAGE_URL' : 'SD_EMPTY_IMAGE',
+            message: imageUrl ? '酒馆 /sd 返回的图片地址协议不安全，已拦截' : '酒馆 /sd 未返回有效图片地址，已保留原有图片',
             pipeText: pipeVal.slice(0, 240),
           };
         }
@@ -1013,7 +1032,7 @@ export async function executeImageGeneration({
     if (cleanRefB64) {
       const refStr = Math.min(1, Math.max(0.1, Number(referenceStrength) || 0.6));
       const refFid = Math.min(1, Math.max(0.1, Number(referenceFidelity) || 0.6));
-      if (/^nai-diffusion-4-5-(?:full|curated)$/i.test(naiModel)) {
+      if (/^nai-diffusion-(?:4-5|5)-(?:full|curated)$/i.test(naiModel)) {
         naiParams.director_reference_images = [cleanRefB64];
         naiParams.director_reference_descriptions = [
           { caption: { base_caption: String(referenceType || 'character&style'), char_captions: [] }, legacy_uc: false },
@@ -1037,6 +1056,7 @@ export async function executeImageGeneration({
   } else if (targetChannel === 'comfy' && chCfg.useStProxy) {
     // 借鉴九号随身机：通过酒馆服务端 /api/sd/comfy/generate 代理调用本地 ComfyUI，彻底绕开浏览器 CORS
     endpoint = '/api/sd/comfy/generate';
+    delete headers.Authorization;
     const stHeaders = typeof stContext?.getRequestHeaders === 'function' ? stContext.getRequestHeaders() : {};
     Object.assign(headers, stHeaders);
     const slots = {
@@ -1097,11 +1117,31 @@ export async function executeImageGeneration({
     }
     const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
     const method = view.getUint16(8, true);
-    const compSize = view.getUint32(18, true);
+    let compSize = view.getUint32(18, true);
     const nameLen = view.getUint16(26, true);
     const extraLen = view.getUint16(28, true);
     const dataStart = 30 + nameLen + extraLen;
     if (dataStart >= zipBytes.length) return null;
+    if (compSize === 0) {
+      // 流式 ZIP（Data Descriptor）从 Central Directory 读真实压缩长度，兜底查找 PK\x01\x02 / PK\x07\x08
+      for (let i = zipBytes.length - 22; i >= Math.max(0, zipBytes.length - 65558); i -= 1) {
+        if (zipBytes[i] === 0x50 && zipBytes[i + 1] === 0x4b && zipBytes[i + 2] === 0x05 && zipBytes[i + 3] === 0x06) {
+          const cdOffset = view.getUint32(i + 16, true);
+          if (cdOffset + 46 <= zipBytes.length && zipBytes[cdOffset] === 0x50 && zipBytes[cdOffset + 1] === 0x4b && zipBytes[cdOffset + 2] === 0x01 && zipBytes[cdOffset + 3] === 0x02) {
+            compSize = view.getUint32(cdOffset + 20, true);
+          }
+          break;
+        }
+      }
+      if (compSize === 0) {
+        for (let i = dataStart; i <= zipBytes.length - 4; i += 1) {
+          if (zipBytes[i] === 0x50 && zipBytes[i + 1] === 0x4b && ((zipBytes[i + 2] === 0x07 && zipBytes[i + 3] === 0x08) || (zipBytes[i + 2] === 0x01 && zipBytes[i + 3] === 0x02))) {
+            compSize = i - dataStart;
+            break;
+          }
+        }
+      }
+    }
     const sliceEnd = compSize > 0 && dataStart + compSize <= zipBytes.length ? dataStart + compSize : zipBytes.length;
     const payload = zipBytes.subarray(dataStart, sliceEnd);
     if (method === 0) return payload;
@@ -1109,27 +1149,38 @@ export async function executeImageGeneration({
       const MAX_DECOMPRESSED_ZIP_BYTES = 32 * 1024 * 1024;
       const ds = new DecompressionStream('deflate-raw');
       const writer = ds.writable.getWriter();
-      writer.write(payload);
-      writer.close();
+      const reader = ds.readable.getReader();
+      const writeTask = (async () => {
+        try {
+          await writer.write(payload);
+          await writer.close();
+        } catch {
+          // 忽略 reader 提前取消引发的写端异常
+        }
+      })();
       const chunks = [];
       let total = 0;
-      const reader = ds.readable.getReader();
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        if (value) {
-          total += value.length;
-          if (total > MAX_DECOMPRESSED_ZIP_BYTES) {
-            try {
-              await reader.cancel();
-            } catch {
-              // ignore
+      let overflow = false;
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value) {
+            total += value.length;
+            if (total > MAX_DECOMPRESSED_ZIP_BYTES) {
+              overflow = true;
+              await reader.cancel().catch(() => {});
+              break;
             }
-            return null;
+            chunks.push(value);
           }
-          chunks.push(value);
         }
+      } catch {
+        await writeTask.catch(() => {});
+        return null;
       }
+      await writeTask.catch(() => {});
+      if (overflow) return null;
       const merged = new Uint8Array(total);
       let off = 0;
       for (const c of chunks) {
@@ -1174,7 +1225,7 @@ export async function executeImageGeneration({
   };
 
   const trimmedEndpoint = String(endpoint || '').trim();
-  if (!/^(?:https?:\/\/|\/)/i.test(trimmedEndpoint)) {
+  if (!/^(?:https?:\/\/|\/(?!\/))/i.test(trimmedEndpoint)) {
     return {
       ok: false,
       code: 'INVALID_ENDPOINT_PROTOCOL',
@@ -1182,11 +1233,34 @@ export async function executeImageGeneration({
     };
   }
 
+  const reqController = typeof AbortController === 'function' ? new AbortController() : null;
+  let abortedByUser = Boolean(signal?.aborted);
+  let timedOut = false;
+  const onExternalAbort = () => {
+    abortedByUser = true;
+    try { reqController?.abort(); } catch {}
+  };
+  if (signal && typeof signal.addEventListener === 'function') {
+    if (signal.aborted) onExternalAbort();
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const effectiveTimeout = Math.max(5000, Math.min(300000, Number(timeoutMs) || 120000));
+  const reqTimer = reqController
+    ? setTimeout(() => {
+        timedOut = true;
+        try { reqController.abort(); } catch {}
+      }, effectiveTimeout)
+    : null;
+
   try {
+    if (abortedByUser) {
+      return { ok: false, code: 'ABORTED', message: `生图渠道 ${targetChannel} 请求已取消` };
+    }
     const resp = await doFetch(trimmedEndpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify(bodyPayload),
+      signal: reqController ? reqController.signal : undefined,
     });
     if (!resp || !resp.ok) {
       return {
@@ -1211,7 +1285,8 @@ export async function executeImageGeneration({
       const buf = await resp.arrayBuffer();
       const rawBytes = new Uint8Array(buf);
       const pngBytes = (await extractImageFromZipBytes(rawBytes)) || rawBytes;
-      return encodeBinaryImage(pngBytes, 'image/png');
+      // 传空 declaredMime 交由二进制魔数头识别真实格式（PNG/JPEG/WebP），避免误拒非 PNG
+      return encodeBinaryImage(pngBytes, '');
     }
     let json = null;
     if (typeof resp.text === 'function') {
@@ -1243,8 +1318,14 @@ export async function executeImageGeneration({
         const pollUrl = `${pollBase}/api/v3/predictions/${wsData.id}/result`;
         const pollHeaders = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
         for (let attempt = 0; attempt < 45; attempt += 1) {
+          if (abortedByUser || timedOut || reqController?.signal?.aborted) break;
           await new Promise((r) => setTimeout(r, 1500));
-          const pResp = await doFetch(pollUrl, { method: 'GET', headers: pollHeaders });
+          if (abortedByUser || timedOut || reqController?.signal?.aborted) break;
+          const pResp = await doFetch(pollUrl, {
+            method: 'GET',
+            headers: pollHeaders,
+            signal: reqController ? reqController.signal : undefined,
+          });
           if (!pResp.ok) break;
           const pJson = await pResp.json();
           wsData = pJson?.data || pJson;
@@ -1281,11 +1362,13 @@ export async function executeImageGeneration({
       imageUrl = extractImageUrlFromText(json.choices[0].message.content);
     }
 
-    if (!imageUrl) {
+    if (!imageUrl || !SAFE_IMAGE_RESPONSE_URL_RE.test(imageUrl.trim())) {
       return {
         ok: false,
-        code: 'EMPTY_IMAGE_RESPONSE',
-        message: `渠道 ${targetChannel} 请求成功但未解析到图片地址`,
+        code: imageUrl ? 'UNSAFE_IMAGE_URL' : 'EMPTY_IMAGE_RESPONSE',
+        message: imageUrl
+          ? `渠道 ${targetChannel} 返回的图片地址协议不安全，已拦截`
+          : `渠道 ${targetChannel} 请求成功但未解析到图片地址`,
       };
     }
 
@@ -1300,11 +1383,23 @@ export async function executeImageGeneration({
       height,
     };
   } catch (err) {
+    if (abortedByUser) {
+      return { ok: false, code: 'ABORTED', message: `生图渠道 ${targetChannel} 请求已取消` };
+    }
+    if (timedOut) {
+      return { ok: false, code: 'TIMEOUT', message: `生图渠道 ${targetChannel} 请求超时` };
+    }
+    const safeMsg = String(err?.message || '网络异常').replace(MEDIA_ERR_SECRET_RE, '[REDACTED]');
     return {
       ok: false,
       code: 'NETWORK_ERROR',
-      message: `连接生图渠道 ${targetChannel} 失败：${err?.message || '网络异常'}`,
+      message: `连接生图渠道 ${targetChannel} 失败：${safeMsg}`,
     };
+  } finally {
+    if (reqTimer) clearTimeout(reqTimer);
+    if (signal && typeof signal.removeEventListener === 'function') {
+      signal.removeEventListener('abort', onExternalAbort);
+    }
   }
 }
 
@@ -1326,9 +1421,9 @@ export function normalizePortraitGalleryItem(raw = {}) {
   // 允许常规安全 URL 及不超过 10 MiB 上限的 data:image URL；超过 360k 字符由 saveGalleryItem 外置落原件仓，不再静默清空
   const rawImg = typeof raw.imageUrl === 'string' ? raw.imageUrl.trim() : '';
   const imageUrl =
-    rawImg.startsWith('data:image/') && rawImg.length > MAX_GALLERY_DATA_URL_CHARS
+    rawImg.toLowerCase().startsWith('data:image/') && rawImg.length > MAX_GALLERY_DATA_URL_CHARS
       ? ''
-      : /^(?:https?:\/\/|\/|data:image\/)/i.test(rawImg)
+      : SAFE_IMAGE_RESPONSE_URL_RE.test(rawImg)
         ? rawImg
         : '';
   return {
@@ -1696,7 +1791,9 @@ export function findMediaReferences(assetId, { gallery = [], floorIllustrations 
   if (!id) return [];
   const refs = [];
   for (const g of gallery) {
-    if (g?.assetId === id || g?.id === id) refs.push({ kind: 'gallery', id: g.id || id, label: g.subjectName || '立绘库' });
+    if (g?.assetId === id || g?.id === id || g?.originalAssetId === id) {
+      refs.push({ kind: 'gallery', id: g.id || id, label: g.subjectName || '立绘库' });
+    }
   }
   for (const f of floorIllustrations) {
     if (f?.assetId === id || f?.id === id) refs.push({ kind: 'floor_illustration', id: String(f.floorId ?? f.id), label: `第 ${f.floorId ?? '?'} 楼绘卷` });

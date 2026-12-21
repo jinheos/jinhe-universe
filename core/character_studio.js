@@ -8,7 +8,9 @@
  * 4. 单角色多图库管理（当前主立绘、随机立绘池、完整生图档案快照用于同参数重绘）。
  */
 
-import { scrubLuanhongLeak } from './luanhong_gate.js';
+import { evaluateLuanhongVisibility, scrubLuanhongLeak } from './luanhong_gate.js';
+
+const MAX_CUSTOM_OUTFITS = 40;
 
 export const CHARACTER_STUDIO_KEY_PREFIX = 'character_studio_v1:';
 export const PROTAGONIST_ACTOR_KEY = 'protagonist';
@@ -190,7 +192,7 @@ export function createBlankCharacterRecord(actorKey, name = '', role = 'npc') {
 export function normalizePortraitEntry(raw = {}) {
   const id = cleanStr(raw.id, 80) || `cp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const imageUrl = cleanStr(raw.imageUrl, 2_500_000);
-  if (!imageUrl || /^javascript:/i.test(imageUrl)) return null;
+  if (!imageUrl || !/^(?:https?:\/\/|\/(?!\/)|blob:|data:image\/(?:png|jpe?g|webp|gif|avif);base64,)/i.test(imageUrl)) return null;
   const presetIds = new Set(PORTRAIT_PRESETS.map((p) => p.id));
   const themeIds = new Set(PORTRAIT_THEMES.map((t) => t.id));
   const emotionIds = new Set(PORTRAIT_EMOTIONS.map((e) => e.id));
@@ -266,7 +268,7 @@ export function normalizeCharacterRecord(raw = {}, fallbackKey = '') {
     ? raw.outfits
         .map((o) => normalizeOutfitEntry({ ...o, builtIn: false }))
         .filter((o) => o && !BUILT_IN_OUTFIT_TEMPLATES.some((b) => b.id === o.id))
-        .slice(0, 20)
+        .slice(0, MAX_CUSTOM_OUTFITS)
     : [];
   base.outfits = customOutfits;
   const validOutfitIds = new Set([
@@ -352,8 +354,9 @@ export function buildCharacterPortraitPrompt({
   extraPrompt = '',
   recentContext = '',
   protagonistInfo = null,
+  cardId = null,
   campusStage = 0,
-  luanhongUnlocked = true,
+  luanhongUnlocked = false,
 } = {}) {
   const rec = normalizeCharacterRecord(record || {});
   const presetObj = PORTRAIT_PRESETS.find((p) => p.id === preset) || PORTRAIT_PRESETS[1];
@@ -439,9 +442,14 @@ export function buildCharacterPortraitPrompt({
     negativePrompt = `${negativePrompt}, nsfw, explicit`;
   }
 
-  // 严守乱红 0 阶段防剧透总闸
-  if (!luanhongUnlocked && campusStage <= 0) {
-    prompt = scrubLuanhongLeak(prompt);
+  // 严守乱红防剧透总闸（含大学 0/1 阶段禁提真名）
+  const luanhongVis = evaluateLuanhongVisibility({
+    cardId,
+    campusStage,
+    explicitlyUnlocked: luanhongUnlocked,
+  });
+  if (!luanhongVis.canMentionName) {
+    prompt = scrubLuanhongLeak(prompt, luanhongVis);
   }
 
   return {
@@ -607,7 +615,7 @@ export function parseVisualDiffCandidates(
   rawText,
   record = null,
   recentMessages = [],
-  { campusStage = 0, luanhongUnlocked = true } = {},
+  { cardId = null, campusStage = 0, luanhongUnlocked = false } = {},
 ) {
   let str = String(rawText || '').trim();
   const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(str);
@@ -637,9 +645,14 @@ export function parseVisualDiffCandidates(
     let value = cleanStr(item.value, 240);
     let evidence = cleanStr(item.evidence, 240);
     if (!value) continue;
-    if (!luanhongUnlocked && campusStage <= 0) {
-      value = scrubLuanhongLeak(value);
-      evidence = scrubLuanhongLeak(evidence);
+    const luanhongVis = evaluateLuanhongVisibility({
+      cardId,
+      campusStage,
+      explicitlyUnlocked: luanhongUnlocked,
+    });
+    if (!luanhongVis.canMentionName) {
+      value = scrubLuanhongLeak(value, luanhongVis);
+      evidence = scrubLuanhongLeak(evidence, luanhongVis);
     }
     const oldValue = rec.visualFields?.[groupKey]?.[fieldKey]?.value || '';
     if (oldValue === value) continue;
@@ -704,8 +717,9 @@ export function extractLocalVisualDiffCandidates({
   characterName = '',
   record = null,
   recentMessages = [],
+  cardId = null,
   campusStage = 0,
-  luanhongUnlocked = true,
+  luanhongUnlocked = false,
 } = {}) {
   const rec = normalizeCharacterRecord(record || {});
   const name = cleanStr(characterName || rec.name, 60);
@@ -730,9 +744,14 @@ export function extractLocalVisualDiffCandidates({
         if (!hit) continue;
         let val = cleanStr(hit[1], 120);
         let evidence = cleanStr(sent, 120);
-        if (!luanhongUnlocked && campusStage <= 0) {
-          val = scrubLuanhongLeak(val);
-          evidence = scrubLuanhongLeak(evidence);
+        const luanhongVis = evaluateLuanhongVisibility({
+          cardId,
+          campusStage,
+          explicitlyUnlocked: luanhongUnlocked,
+        });
+        if (!luanhongVis.canMentionName) {
+          val = scrubLuanhongLeak(val, luanhongVis);
+          evidence = scrubLuanhongLeak(evidence, luanhongVis);
         }
         const oldValue = rec.visualFields?.[rule.group]?.[rule.field]?.value || '';
         if (!val || oldValue === val) continue;
@@ -977,7 +996,7 @@ export function saveCharacterOutfit(record, rawOutfit = {}) {
   if (BUILT_IN_OUTFIT_TEMPLATES.some((b) => b.id === entry.id)) {
     return { ok: false, error: '内置衣柜套组不可覆盖，请另存为新名称', record: next };
   }
-  next.outfits = [entry, ...next.outfits.filter((o) => o.id !== entry.id)].slice(0, 40);
+  next.outfits = [entry, ...next.outfits.filter((o) => o.id !== entry.id)].slice(0, MAX_CUSTOM_OUTFITS);
   next.activeOutfitId = entry.id;
   next.updatedAt = Date.now();
   return { ok: true, outfit: entry, record: next };

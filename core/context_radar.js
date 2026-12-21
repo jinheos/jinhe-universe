@@ -13,6 +13,7 @@ import { sanitizeLoreText } from './protocol_v1.js';
 import { evaluateSameEraReadAccess } from './registry.js';
 import { resolveStoneForCard } from './transformer.js';
 import { buildDirectorCue } from './director_mixer.js';
+import { evaluateBuiltinWorldbookEntries } from './worldbook_compiler.js';
 
 export const MAX_HISTORY_ITEMS = 2;
 export const MAX_HISTORY_CHARS = 240;
@@ -53,13 +54,21 @@ export function resolveMemoryBudget(presetOrObj = 'balanced') {
   }
   if (presetOrObj && typeof presetOrObj === 'object') {
     const base = MEMORY_BUDGET_PRESETS[presetOrObj.id] || MEMORY_BUDGET_PRESETS.balanced;
+    const pickBudgetNum = (val, fallback) => {
+      if (val === undefined || val === null || val === '') return fallback;
+      const n = Number(val);
+      if (!Number.isFinite(n)) return fallback;
+      return n <= 0 ? 0 : Math.max(1, Math.round(n));
+    };
     return {
       ...base,
-      stoneMaxItems: Math.max(1, Number(presetOrObj.stoneMaxItems) || base.stoneMaxItems),
-      stoneMaxChars: Math.max(100, Number(presetOrObj.stoneMaxChars) || base.stoneMaxChars),
-      chronicleMaxItems: Math.max(1, Number(presetOrObj.chronicleMaxItems) || base.chronicleMaxItems),
-      chronicleMaxChars: Math.max(160, Number(presetOrObj.chronicleMaxChars) || base.chronicleMaxChars),
-      itemMaxChars: Math.max(100, Number(presetOrObj.itemMaxChars) || base.itemMaxChars),
+      id: presetOrObj.id || 'custom',
+      label: presetOrObj.label || (presetOrObj.id === 'custom' ? '自定义预算' : base.label),
+      stoneMaxItems: pickBudgetNum(presetOrObj.stoneMaxItems, base.stoneMaxItems),
+      stoneMaxChars: pickBudgetNum(presetOrObj.stoneMaxChars, base.stoneMaxChars),
+      chronicleMaxItems: pickBudgetNum(presetOrObj.chronicleMaxItems, base.chronicleMaxItems),
+      chronicleMaxChars: pickBudgetNum(presetOrObj.chronicleMaxChars, base.chronicleMaxChars),
+      itemMaxChars: pickBudgetNum(presetOrObj.itemMaxChars, base.itemMaxChars),
     };
   }
   return MEMORY_BUDGET_PRESETS.balanced;
@@ -113,6 +122,10 @@ export function buildSceneContext({
   pinnedEntityIds = [],
   allowCrossEraHistory = true,
   memoryBudget = 'balanced',
+  annalsBuiltinWorldbook = null,
+  annalsWorldbookMode = null,
+  annalsFrequency = 'natural',
+  annalsSeed = '',
 } = {}) {
   const budget = resolveMemoryBudget(memoryBudget);
   const visibility = evaluateLuanhongVisibility({
@@ -120,10 +133,11 @@ export function buildSceneContext({
     campusStage,
     explicitlyUnlocked: luanhongUnlocked,
   });
+  const luanhongSealed = cardId === 'jinhe.modern.campus' && !visibility.canMentionName;
 
   const mutedSet = new Set(mutedEntityIds || []);
   const pinnedSet = new Set(pinnedEntityIds || []);
-  const directorCue = buildDirectorCue(directorConfig);
+  const directorCue = allowCrossEraHistory ? buildDirectorCue(directorConfig) : '';
 
   const isPendingRebind = Boolean(binding && binding.rebindStatus === 'pending_rebind');
   const hasStoneAccess = Boolean(
@@ -134,10 +148,18 @@ export function buildSceneContext({
       binding.injectEnabled &&
       stoneRecord?.stone,
   );
+  // 仅当采用模式 B2（内置蓝绿灯）时才由 context_radar 消费；模式 A / B1 已挂酒馆原生世界书时严格跳过防双倍注入
+  const hasAnnalsBuiltin = Boolean(
+    allowCrossEraHistory &&
+      !binding?.originalWorld &&
+      annalsWorldbookMode === 'builtin_b2' &&
+      annalsFrequency !== 'off' &&
+      annalsBuiltinWorldbook?.entries,
+  );
   const validChronicleItems = (chronicleItems || []).filter((c) => c && !mutedSet.has(c.entityId || c.id));
 
-  // 未开启石碑注入且无本局太史令命中 → 严格 0 字历史注入
-  if (!hasStoneAccess && validChronicleItems.length === 0) {
+  // 未开启石碑注入、无内置史志蓝绿灯且无本局太史令命中 → 严格 0 字历史注入
+  if (!hasStoneAccess && !hasAnnalsBuiltin && validChronicleItems.length === 0) {
     const promptText = directorCue ? scrubLuanhongLeak(directorCue, visibility) : '';
     return {
       promptText,
@@ -312,11 +334,15 @@ export function buildSceneContext({
   const pickSlot = (list, maxItems, maxChars, itemMaxChars) => {
     const out = [];
     let chars = 0;
+    const unlimitedItems = maxItems <= 0;
+    const unlimitedChars = maxChars <= 0;
+    const effectiveItemMax = itemMaxChars <= 0 ? 100000 : itemMaxChars;
     for (const item of list) {
-      if (out.length >= maxItems) break;
-      const cleanBody = scrubLuanhongLeak(sanitizeLoreText(item.text, itemMaxChars), visibility);
-      const line = `· [${sanitizeLoreText(item.sourceLabel, 24)}] ${cleanBody}`;
-      if (chars + line.length > maxChars) {
+      if (!unlimitedItems && out.length >= maxItems) break;
+      const cleanBody = scrubLuanhongLeak(sanitizeLoreText(item.text, effectiveItemMax), visibility);
+      const cleanLabel = scrubLuanhongLeak(sanitizeLoreText(item.sourceLabel, 24), visibility);
+      const line = `· [${cleanLabel}] ${cleanBody}`;
+      if (!unlimitedChars && chars + line.length > maxChars) {
         if (out.length === 0) {
           const clipped = line.slice(0, maxChars);
           out.push({ ...item, rendered: clipped });
@@ -330,11 +356,27 @@ export function buildSceneContext({
     return { items: out, chars };
   };
 
-  const stonePick = pickSlot(stoneScored, budget.stoneMaxItems, budget.stoneMaxChars, Math.min(130, budget.itemMaxChars));
+  const stoneItemCap = budget.itemMaxChars <= 0 ? 0 : Math.min(130, budget.itemMaxChars);
+  const stonePick = pickSlot(stoneScored, budget.stoneMaxItems, budget.stoneMaxChars, stoneItemCap);
   const chroniclePick = pickSlot(chronicleScored, budget.chronicleMaxItems, budget.chronicleMaxChars, budget.itemMaxChars);
 
-  const selected = [...chroniclePick.items, ...stonePick.items];
-  const usedChars = chroniclePick.chars + stonePick.chars;
+  const annalsBuiltinPick = hasAnnalsBuiltin
+    ? evaluateBuiltinWorldbookEntries(annalsBuiltinWorldbook, {
+        recentText,
+        placeName,
+        seed: annalsSeed || `${cardId}::${placeName}`,
+        maxItems: budget.stoneMaxItems,
+        maxChars: budget.stoneMaxChars,
+        allowCrossEraHistory,
+        originalWorld: Boolean(binding?.originalWorld),
+        frequency: annalsFrequency,
+        visibility,
+        luanhongSealed,
+      })
+    : { items: [], promptText: '', chars: 0 };
+
+  const selected = [...chroniclePick.items, ...stonePick.items, ...annalsBuiltinPick.items];
+  const usedChars = chroniclePick.chars + stonePick.chars + annalsBuiltinPick.chars;
 
   const blocks = [];
   if (chroniclePick.items.length > 0) {
@@ -352,6 +394,9 @@ export function buildSceneContext({
         .join('\n')}`,
     );
   }
+  if (annalsBuiltinPick.promptText) {
+    blocks.push(annalsBuiltinPick.promptText);
+  }
   if (directorCue) {
     blocks.push(scrubLuanhongLeak(directorCue, visibility));
   }
@@ -359,7 +404,10 @@ export function buildSceneContext({
   const promptText = blocks.join('\n');
   const capsuleSummary =
     selected.length > 0
-      ? `唤起「${sanitizeLoreText(selected[0].sourceLabel, 18)}」${selected.length > 1 ? `等 ${selected.length} 条` : ''}`
+      ? scrubLuanhongLeak(
+          `唤起「${sanitizeLoreText(selected[0].sourceLabel, 18)}」${selected.length > 1 ? `等 ${selected.length} 条` : ''}`,
+          visibility,
+        )
       : '';
 
   return {
@@ -372,9 +420,9 @@ export function buildSceneContext({
     estimatedTokens: estimateTokens(promptText),
     matchedItems: selected.map((s) => ({
       ruleId: s.ruleId,
-      entityId: s.entityId,
+      entityId: scrubLuanhongLeak(String(s.entityId || ''), visibility),
       kind: s.kind || 'stone',
-      sourceLabel: s.sourceLabel,
+      sourceLabel: scrubLuanhongLeak(sanitizeLoreText(s.sourceLabel, 24), visibility),
       text: s.rendered,
       score: s.score,
     })),
@@ -429,7 +477,7 @@ export function buildSameEraPublicPreview({
   for (const item of eligible) {
     if (selected.length >= MAX_HISTORY_ITEMS) break;
     const cleanBody = scrubLuanhongLeak(sanitizeLoreText(item.text, 120), visibility);
-    const label = sanitizeLoreText(item.sourceLabel || '同代公开旁读', 24);
+    const label = scrubLuanhongLeak(sanitizeLoreText(item.sourceLabel || '同代公开旁读', 24), visibility);
     const line = `· [${label}] ${cleanBody}`;
     if (usedChars + line.length > MAX_HISTORY_CHARS) {
       if (selected.length === 0) {

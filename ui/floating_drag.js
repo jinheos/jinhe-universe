@@ -75,12 +75,22 @@ export function bindFloatingDrag(
   let baseLeft = 0;
   let baseTop = 0;
 
+  const isMobileViewport = () => typeof window !== 'undefined' && Number(window.innerWidth || 0) <= 767;
+  const clearInlineDragPos = () => {
+    if (!target?.style) return;
+    target.style.left = '';
+    target.style.top = '';
+    target.style.right = '';
+    target.style.bottom = '';
+  };
+
   const saved = readSavedPos(posKey);
-  if (saved) {
+  if (saved && !isMobileViewport()) {
     applyClampedPosition(target, saved.x, saved.y, getWidth(), getHeight());
   }
 
   const onPointerDown = (e) => {
+    if (isMobileViewport()) return;
     if (e.button !== undefined && e.button !== 0) return;
     if (
       handle !== target &&
@@ -136,6 +146,10 @@ export function bindFloatingDrag(
   const onPointerUp = (e) => finish(e, false);
   const onPointerCancel = (e) => finish(e, true);
   const onResize = () => {
+    if (isMobileViewport()) {
+      clearInlineDragPos();
+      return;
+    }
     const pos = readSavedPos(posKey);
     if (pos) {
       const clamped = applyClampedPosition(target, pos.x, pos.y, getWidth(), getHeight());
@@ -250,7 +264,7 @@ export function bindFloatingResize(
 
   const restoreSaved = () => {
     const vw = Number(globalThis.innerWidth) || 1280;
-    if (vw < 640) return;
+    if (vw <= 767) return;
     const saved = readSavedSize(sizeKey);
     if (!saved) return;
     applyClampedSize(target, saved.width, saved.height, clampOpts);
@@ -338,7 +352,7 @@ export function bindFloatingResize(
     if (!activeEdge) return;
     const edge = activeEdge;
     activeEdge = null;
-    target.classList?.remove?.('is-resizing');
+    target.classList?.remove?.('jh-is-resizing');
     if (!cancelled && moved) {
       const rect = target.getBoundingClientRect
         ? target.getBoundingClientRect()
@@ -367,7 +381,7 @@ export function bindFloatingResize(
 
     const onDown = (e) => {
       if (e.button !== undefined && e.button !== 0) return;
-      if ((Number(globalThis.innerWidth) || 1280) < 640) return;
+      if ((Number(globalThis.innerWidth) || 1280) <= 767) return;
       e.stopPropagation?.();
       target.classList?.remove?.('is-fullscreen');
       activeEdge = edge;
@@ -381,7 +395,7 @@ export function bindFloatingResize(
       startH = rect.height || target.offsetHeight || minHeight;
       startLeft = rect.left || 0;
       startTop = rect.top || 0;
-      target.classList?.add?.('is-resizing');
+      target.classList?.add?.('jh-is-resizing');
       try {
         h.setPointerCapture?.(e.pointerId);
       } catch {
@@ -408,7 +422,7 @@ export function bindFloatingResize(
 
   const onWindowResize = () => {
     const vw = Number(globalThis.innerWidth) || 1280;
-    if (vw < 640) {
+    if (vw <= 767) {
       if (target.style) {
         target.style.width = '';
         target.style.height = '';

@@ -107,7 +107,7 @@ function buildCrossAxisRelicClue(stone, targetMeta) {
     wuxia_xianxia: `尘缘异闻：典籍残页载有一枚「${rName}」（原属${owner}，${trail}），江湖/宗门中偶有人借此问心。`,
     occult: `旧档怪谈：一份来历不明的典当抄本夹着「${rName}」的素描，落款写着${owner}与「${trail}」。`,
     shelter: `地下档案：封存旧箱里留着一张标注「${rName}·原主${owner}」的泛黄照片，背面记着：${trail}。`,
-    meta: `万界源档：${stone.clan}氏世界线留痕物件「${rName}」（原主${owner}，现状${stone.relic.state}，${trail}）。`,
+    meta: `万界源档：${sanitizeLoreText(stone.clan, 12)}氏世界线留痕物件「${rName}」（原主${owner}，现状${sanitizeLoreText(stone.relic.state, 16)}，${trail}）。`,
   };
 
   return {

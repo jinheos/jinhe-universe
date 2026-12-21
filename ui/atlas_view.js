@@ -351,7 +351,7 @@ export function createAtlasView({ api, getSession, toast }) {
       for (const g of [...svg.querySelectorAll('g[data-selected]')].sort((a, b) => rank(b) - rank(a))) {
         const label = g.querySelector('text');
         if (!label) continue;
-        const [x,y] = g.getAttribute('transform').match(/[\d.]+/g).map(Number);
+        const [x,y] = (g.getAttribute('transform')?.match(/-?[\d.]+/g) || [0, 0]).map(Number);
         const half = label.textContent.length * (state.showAllLabels ? 4.3 : 5.1);
         const left = Math.max(half+3,Math.min(637-half,x));
         label.setAttribute('x',left-x);
@@ -401,7 +401,11 @@ export function createAtlasView({ api, getSession, toast }) {
     ]);
     if (mySeq !== renderSeq) return;
     container.textContent = '';
-    const liveActors = wanxiangRes?.ok && Array.isArray(wanxiangRes.data?.actors) ? wanxiangRes.data.actors : [];
+    const liveActors = wanxiangRes?.ok
+      ? Array.isArray(wanxiangRes.data?.actors)
+        ? wanxiangRes.data.actors
+        : [...(wanxiangRes.data?.cast || []), ...(wanxiangRes.data?.offStageCast || [])]
+      : [];
 
     // 将结构化记忆表 v2 中的地点事件与世界格局变化转为舆图朱砂留痕
     const vf = vaultRes?.data?.filtered || { events: [], world: [] };

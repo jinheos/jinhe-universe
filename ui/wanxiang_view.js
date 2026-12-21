@@ -272,7 +272,7 @@ function buildJinheHeroCharacterCard(
   { api, gallery = [], studioPortraitMap = null, onNavigate, onOpenMediaForActor, onBeforeOpenDossier, onToast, onLocalRefresh, onSwitchActor, onOpenBeyond } = {},
 ) {
   const p = actor.profile || {};
-  const cacheKey = `${snap.meta.cardId}:${actor.actorId}:${snap.meta.floorIndex}`;
+  const cacheKey = `${snap.meta.cardId}:${snap.meta.chatKey || ''}:${snap.meta.branchKey || ''}:${actor.actorId}:${snap.meta.floorIndex}`;
   const cachedThought = thoughtCache.get(cacheKey);
   const thoughtData = cachedThought || defaultSensualThought(actor, snap);
   const cachedDiary = diaryCache.get(cacheKey) || null;
@@ -411,7 +411,7 @@ function buildJinheHeroCharacterCard(
       openPrivateVisitModal({
         api,
         actor,
-        actors: snap.actors || [],
+        actors: snap.actors || [...(snap.cast || []), ...(snap.offStageCast || [])],
         era: snap.meta.era,
         onToast,
       });
@@ -565,7 +565,13 @@ function buildJinheHeroCharacterCard(
               },
               onOpenVisit: (a) => {
                 closeAllCharacterFloats();
-                openPrivateVisitModal({ api, actor: a, actors: snap.actors || [], era: snap.meta.era, onToast });
+                openPrivateVisitModal({
+                  api,
+                  actor: a,
+                  actors: snap.actors || [...(snap.cast || []), ...(snap.offStageCast || [])],
+                  era: snap.meta.era,
+                  onToast,
+                });
               },
             });
           },

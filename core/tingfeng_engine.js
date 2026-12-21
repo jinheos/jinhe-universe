@@ -594,7 +594,7 @@ export function extractAutoStreetGossipCandidate(rawText) {
  */
 export function isEchoValidForSession(echo, liveSession = {}) {
   if (!echo || typeof echo !== 'object') return false;
-  if (liveSession.publicOnly === true && echo.layer !== 'street_gossip' && echo.layer !== 'years_later') {
+  if (liveSession.publicOnly === true && echo.layer !== 'street_gossip' && echo.layer !== 'years_later' && echo.layer !== 'era_canon_echo') {
     return false;
   }
   if (echo.layer === 'circle_reaction') {
@@ -668,7 +668,7 @@ export function createTingfengEngine({ config = {}, callSubModel = null, budgetS
     if (!liveSession) return echoes.map((e) => ({ ...e }));
     const out = [];
     for (const e of echoes) {
-      if (liveSession.publicOnly === true && e.layer !== 'street_gossip' && e.layer !== 'years_later') continue;
+      if (liveSession.publicOnly === true && e.layer !== 'street_gossip' && e.layer !== 'years_later' && e.layer !== 'era_canon_echo') continue;
       if (e.layer === 'circle_reaction') {
         if (liveSession.viewerInCircle === false) continue;
         const viewer = liveSession.viewerId || liveSession.askerId || null;
@@ -850,7 +850,7 @@ export function createTingfengEngine({ config = {}, callSubModel = null, budgetS
 
     if (!text) {
       const safePlace = sanitizeTextLocal(placeName, vis, localForbiddenTerms);
-      const fact = evidence ? publicFacts[0] : corpus.safeFacts[0];
+      const fact = corpus.safeFacts[0] || sanitizeTextLocal(evidence ? publicFacts[0] : '', vis, localForbiddenTerms);
       const responses = {
         交通营造: '往后赶路，哪条道更省脚程？',
         生意往来: '这桩买卖落定，谁家先来谈下一笔？',
@@ -897,6 +897,7 @@ export function createTingfengEngine({ config = {}, callSubModel = null, budgetS
       sourceContentHash: sourceContentHash ? String(sourceContentHash) : null,
       sourceMessageId: sourceMessageId ? String(sourceMessageId) : null,
       eventId: eventId || null,
+      dedupeKey: dedupeKey || null,
       createdAt: new Date().toISOString(),
     });
     echoes.unshift(echo);
@@ -1042,6 +1043,7 @@ export function createTingfengEngine({ config = {}, callSubModel = null, budgetS
       sourceFloorIndex: Number(floorIndex) || 0,
       sourceSwipeId: Number(swipeId) || 0,
       eventId: eventId || null,
+      dedupeKey: dedupeKey || null,
       createdAt: new Date().toISOString(),
     });
     echoes.unshift(echo);
@@ -1150,6 +1152,7 @@ export function createTingfengEngine({ config = {}, callSubModel = null, budgetS
       sourceFloorIndex: Number(floorIndex) || 0,
       sourceSwipeId: Number(swipeId) || 0,
       eventId: eventId || null,
+      dedupeKey: dedupeKey || null,
       createdAt: new Date().toISOString(),
     });
     echoes.unshift(echo);
@@ -1230,6 +1233,7 @@ export function createTingfengEngine({ config = {}, callSubModel = null, budgetS
       sourceFloorIndex: Number(floorIndex) || 0,
       sourceSwipeId: Number(swipeId) || 0,
       eventId: eventId || null,
+      dedupeKey: dedupeKey || null,
       createdAt: new Date().toISOString(),
     });
     echoes.unshift(echo);
@@ -1251,14 +1255,162 @@ export function createTingfengEngine({ config = {}, callSubModel = null, budgetS
       if (!matchEchoId && !matchEventId) continue;
       removed.push(e);
       echoes.splice(i, 1);
+      if (e.dedupeKey) {
+        seenEventIds.delete(e.dedupeKey);
+      }
       if (e.eventId) {
-        const prefix = `${cooldownScopeKey(e.cardId, e.chatKey, e.branchKey)}::${e.eventId}::`;
+        seenEventIds.delete(e.eventId);
+        const baseScope = cooldownScopeKey(e.cardId, e.chatKey, e.branchKey);
+        const evStr = String(e.eventId);
+        const exactMatches = new Set([
+          evStr,
+          `${baseScope}::ap::${evStr}`,
+        ]);
+        const scopedPrefixes = [
+          `${baseScope}::${evStr}::`,
+          `${baseScope}::circle::`,
+          `${baseScope}::yl::`,
+          `${baseScope}::canon::`,
+        ];
         for (const key of Array.from(seenEventIds)) {
-          if (key.startsWith(prefix)) seenEventIds.delete(key);
+          if (
+            exactMatches.has(key) ||
+            (key.startsWith(`${baseScope}::${evStr}::`)) ||
+            (scopedPrefixes.slice(1).some((p) => key.startsWith(p)) && key.endsWith(`::${evStr}`))
+          ) {
+            seenEventIds.delete(key);
+          }
         }
       }
     }
     return { removedCount: removed.length, removedIds: removed.map((r) => r.id) };
+  }
+
+  /**
+   * Phase 2 (v5.1) 岁月定史日常渗透：将 EraEvolutionCanonV1 的 gossipHooks / folkloreAndDisputes
+   * 以当前时代听风载体（现代吃瓜群 / 大学表白墙 / 废土 93.7 FM / 酒会耳语 / 西河茶楼）0 耗注入听风流。
+   */
+  async function generateEraCanonEcho({
+    cardId,
+    era = null,
+    chatKey = 'default',
+    branchKey = 'b.main',
+    floorIndex = 0,
+    swipeId = 0,
+    canon = null,
+    hookIndex = null,
+    allowCrossEraHistory = true,
+    campusStage = 0,
+    luanhongUnlocked = false,
+    localForbiddenTerms = [],
+  } = {}) {
+    if (cfg.mode === 'silent') {
+      return { ok: true, skipped: true, reason: 'SILENT_MODE', extraModelRequests: 0 };
+    }
+    if (allowCrossEraHistory === false) {
+      return { ok: true, skipped: true, reason: 'CROSS_ERA_MUTED', extraModelRequests: 0 };
+    }
+    if (!canon || typeof canon !== 'object') {
+      return { ok: true, skipped: true, reason: 'MISSING_CANON', extraModelRequests: 0 };
+    }
+
+    const vis = evaluateLuanhongVisibility({
+      cardId,
+      campusStage,
+      explicitlyUnlocked: luanhongUnlocked,
+    });
+    const carrier = resolveGossipCarrier(cardId, era || canon.targetEra || null);
+    const clanName = sanitizeTextLocal(canon.familyFate?.clanName || '旧族', vis, localForbiddenTerms);
+
+    const candidates = [];
+    for (const g of Array.isArray(canon.gossipHooks) ? canon.gossipHooks : []) {
+      const txt = String(g?.text || '').trim();
+      if (!txt) continue;
+      if ((!vis.canMentionName && /乱红|jinhe\.person\.luanhong/i.test(txt)) || containsForbiddenLocalTerm(txt, localForbiddenTerms)) {
+        continue;
+      }
+      candidates.push({
+        key: `g::${g.id || txt.slice(0, 20)}`,
+        kind: 'gossip',
+        channelHint: String(g.channel || '').trim(),
+        text: sanitizeTextLocal(txt, vis, localForbiddenTerms),
+      });
+    }
+    for (const f of Array.isArray(canon.folkloreAndDisputes) ? canon.folkloreAndDisputes : []) {
+      const title = String(f?.title || '').trim();
+      const pop = String(f?.popularVersion || f?.officialVersion || '').trim();
+      if (!title && !pop) continue;
+      const combined = title && pop ? `关于「${title}」，民间传言：${pop}` : (pop || title);
+      if ((!vis.canMentionName && /乱红|jinhe\.person\.luanhong/i.test(combined)) || containsForbiddenLocalTerm(combined, localForbiddenTerms)) {
+        continue;
+      }
+      candidates.push({
+        key: `f::${f.id || title.slice(0, 20)}`,
+        kind: 'dispute',
+        channelHint: '',
+        text: sanitizeTextLocal(combined, vis, localForbiddenTerms),
+      });
+    }
+
+    if (candidates.length === 0) {
+      return { ok: true, skipped: true, reason: 'NO_ELIGIBLE_CANON_GOSSIP', extraModelRequests: 0 };
+    }
+
+    const scopePrefix = cooldownScopeKey(cardId, chatKey, branchKey);
+    let chosen = null;
+    if (Number.isInteger(hookIndex) && hookIndex >= 0 && hookIndex < candidates.length) {
+      chosen = candidates[hookIndex];
+    } else {
+      chosen = candidates.find((c) => !seenEventIds.has(`${scopePrefix}::canon::${canon.canonKey || 'c'}::${c.key}`)) || candidates[0];
+    }
+    const dedupeKey = `${scopePrefix}::canon::${canon.canonKey || 'c'}::${chosen.key}`;
+    if (seenEventIds.has(dedupeKey) && !Number.isInteger(hookIndex)) {
+      return { ok: true, skipped: true, reason: 'EVENT_ALREADY_GENERATED', extraModelRequests: 0 };
+    }
+
+    let formatted = '';
+    if (carrier.id === 'rust_radio_937') {
+      formatted = `[93.7 FM · 旧城残档]「滋——各位频段，刚收到一段关于${clanName}的旧世传闻：${chosen.text}。信不信由你，别拿命去赌。」`;
+    } else if (carrier.id === 'campus_wall') {
+      formatted = `【金河大学匿名表白墙 · 地方志考古】「最近翻旧志看到${clanName}的事：${chosen.text}，有本地同学知道真假吗？」`;
+    } else if (carrier.id === 'salon_whisper') {
+      formatted = `【酒会耳语 · 旧族余韵】「提起${clanName}，席间倒有人笑谈过一句：${chosen.text}。」`;
+    } else if (carrier.id === 'teahouse_xihe') {
+      formatted = `西河茶楼老茶客呷了口茶：「说起${clanName}，坊间至今还传着：${chosen.text}。」`;
+    } else {
+      formatted = `【金河县吃瓜群 · 岁月余音】桥北小灵通：「诶你们听说过${clanName}没？老街坊都在聊：${chosen.text}。」`;
+    }
+
+    const finalText = sanitizeTextLocal(formatted, vis, localForbiddenTerms);
+    seenEventIds.add(dedupeKey);
+
+    const echo = Object.freeze({
+      id: `ce_${Date.now().toString(36)}_${echoes.length + 1}`,
+      layer: 'era_canon_echo',
+      carrierId: carrier.id,
+      carrierTitle: `${carrier.title} · 岁月余音`,
+      sideNoteBadge: '岁月余音 · 跨世风声',
+      scope: 'history',
+      canonKey: canon.canonKey || null,
+      targetEra: canon.targetEra || era || null,
+      text: finalText,
+      source: 'era_canon_local',
+      degraded: false,
+      readOnlyRumor: true,
+      canMutateOfficialFacts: false,
+      cardId: cardId || 'generic',
+      chatKey,
+      branchKey,
+      sourceFloorIndex: Number(floorIndex) || 0,
+      sourceSwipeId: Number(swipeId) || 0,
+      eventId: dedupeKey,
+      dedupeKey,
+      createdAt: new Date().toISOString(),
+    });
+    echoes.unshift(echo);
+    if (echoes.length > 40) echoes.length = 40;
+
+    return { ok: true, skipped: false, echo, extraModelRequests: 0 };
   }
 
   return {
@@ -1270,5 +1422,6 @@ export function createTingfengEngine({ config = {}, callSubModel = null, budgetS
     generateAfterParting,
     generateCircleReaction,
     generateYearsLaterEcho,
+    generateEraCanonEcho,
   };
 }

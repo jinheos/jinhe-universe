@@ -13,17 +13,19 @@
 
 import { normalizeAiRouterConfig } from './ai_router.js';
 import { normalizeMemoryPromptsConfig } from './memory_prompts.js';
+import { normalizePromptBudgetCenterConfig } from './prompt_budget_center.js';
 
 export const PRESET_BUNDLE_SCHEMA = 'jinhe-preset-bundle-v1';
 
-const SECRET_KEYS_RE = /(?:api[_-]?key|token|secret|password|authorization|cookie|bearer)/i;
+const SECRET_KEYS_RE = /(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|bearer[_-]?token|id[_-]?token|^token$|secret|password|authorization|cookie|bearer)/i;
+const UNSAFE_OBJ_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function stripSecretsDeep(val) {
   if (Array.isArray(val)) return val.map(stripSecretsDeep);
   if (val && typeof val === 'object') {
     const out = {};
     for (const [k, v] of Object.entries(val)) {
-      if (SECRET_KEYS_RE.test(k)) continue;
+      if (UNSAFE_OBJ_KEYS.has(k) || SECRET_KEYS_RE.test(k)) continue;
       out[k] = stripSecretsDeep(v);
     }
     return out;
@@ -35,7 +37,7 @@ function cleanChannelTemplates(channelsRaw) {
   if (!channelsRaw || typeof channelsRaw !== 'object') return {};
   const out = {};
   for (const [cid, ch] of Object.entries(channelsRaw)) {
-    if (!ch || typeof ch !== 'object') continue;
+    if (UNSAFE_OBJ_KEYS.has(cid) || !ch || typeof ch !== 'object') continue;
     out[cid] = stripSecretsDeep({
       base: typeof ch.base === 'string' ? ch.base.trim().slice(0, 300) : '',
       model: typeof ch.model === 'string' ? ch.model.trim().slice(0, 140) : '',
@@ -63,12 +65,14 @@ export function exportPresetBundle({
   author = '',
   scribeAssistants = null,
   aiRouter = null,
+  promptBudgetCenter = null,
   mediaConfig = null,
   artistPresets = [],
   wardrobeOutfits = [],
 } = {}) {
   const mp = normalizeMemoryPromptsConfig(scribeAssistants?.memoryPrompts);
   const router = normalizeAiRouterConfig(aiRouter);
+  const pbc = normalizePromptBudgetCenterConfig(promptBudgetCenter);
   const cleanArtists = Array.isArray(artistPresets)
     ? artistPresets
         .filter((p) => p && typeof p === 'object' && !p.builtIn && !p.builtin)
@@ -117,6 +121,11 @@ export function exportPresetBundle({
       perFeature: stripSecretsDeep(router.perFeature),
       retry: router.retry,
     },
+    promptBudgetCenter: {
+      budgets: stripSecretsDeep(pbc.budgets),
+      promptPresets: stripSecretsDeep(pbc.promptPresets),
+      activePresetByFeature: stripSecretsDeep(pbc.activePresetByFeature),
+    },
     mediaChannelTemplates: cleanChannelTemplates(mediaConfig?.channels),
     artistPresets: cleanArtists,
     wardrobeOutfits: cleanOutfits,
@@ -144,6 +153,38 @@ export function parsePresetBundle(input) {
   const clean = stripSecretsDeep(obj);
   const mp = normalizeMemoryPromptsConfig(clean.memoryPrompts);
   const router = normalizeAiRouterConfig(clean.aiRouter);
+  const pbc = clean.promptBudgetCenter ? normalizePromptBudgetCenterConfig(clean.promptBudgetCenter) : null;
+  const cleanImportedArtists = Array.isArray(clean.artistPresets)
+    ? clean.artistPresets
+        .filter((p) => p && typeof p === 'object' && !Array.isArray(p))
+        .slice(0, 40)
+        .map((p) => ({
+          id: String(p.id || '').slice(0, 64),
+          name: String(p.name || '').slice(0, 64),
+          artistPrompt: String(p.artistPrompt || '').slice(0, 1500),
+          positivePrompt: String(p.positivePrompt || '').slice(0, 1500),
+          negativePrompt: String(p.negativePrompt || '').slice(0, 1500),
+          channel: String(p.channel || '').slice(0, 32),
+          builtIn: false,
+        }))
+    : [];
+  const cleanImportedOutfits = Array.isArray(clean.wardrobeOutfits)
+    ? clean.wardrobeOutfits
+        .filter((o) => o && typeof o === 'object' && !Array.isArray(o))
+        .slice(0, 40)
+        .map((o) => ({
+          id: String(o.id || '').slice(0, 64),
+          actorKey: String(o.actorKey || '').slice(0, 80),
+          name: String(o.name || '').slice(0, 48),
+          category: String(o.category || '自定义').slice(0, 24),
+          tags: String(o.tags || '').slice(0, 600),
+          clothing: String(o.clothing || '').slice(0, 400),
+          accessories: String(o.accessories || '').slice(0, 400),
+          note: String(o.note || '').slice(0, 200),
+          favorite: Boolean(o.favorite),
+          builtIn: false,
+        }))
+    : [];
   return {
     ok: true,
     bundle: {
@@ -152,9 +193,10 @@ export function parsePresetBundle(input) {
       author: String(clean.author || '').slice(0, 48),
       memoryPromptPresets: mp.customPresets,
       aiRouterPresets: router.presets,
+      promptBudgetCenter: pbc,
       mediaChannelTemplates: cleanChannelTemplates(clean.mediaChannelTemplates),
-      artistPresets: Array.isArray(clean.artistPresets) ? clean.artistPresets.slice(0, 40) : [],
-      wardrobeOutfits: Array.isArray(clean.wardrobeOutfits) ? clean.wardrobeOutfits.slice(0, 40) : [],
+      artistPresets: cleanImportedArtists,
+      wardrobeOutfits: cleanImportedOutfits,
     },
   };
 }

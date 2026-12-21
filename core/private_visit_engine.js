@@ -423,18 +423,26 @@ function looksStructured(text) {
   return /^(?:[{｛]|[［\[]\s*[{｛"]|```)|(?:^|[\s{｛,，"“”'])(?:turns|kind|text)["“”']?\s*[:：]/i.test(text);
 }
 
-// 仅抢救同一段中闭合的 kind / text 字符串。不要替换正文的中文引号，也不猜截断的结尾。
+// 仅抢救同一段中闭合的 kind / 可选 speaker / text 字符串。不要替换正文的中文引号，也不猜截断的结尾。
 function recoverVisitFields(text) {
-  const pairs = /["“”]kind["“”]\s*[:：]\s*["“”](action|speech|whisper|scene)["“”]\s*[,，]\s*["“”]text["“”]\s*[:：]\s*["“]((?:\\.|[^"\\])*?)["”](?=\s*(?:[}｝\]］]|[,，]\s*[{｛"“]|$))/gu;
+  const pairs = /["“”]kind["“”]\s*[:：]\s*["“”](action|speech|whisper|scene)["“”]\s*[,，]\s*(?:["“”]speaker["“”]\s*[:：]\s*["“]((?:\\.|[^"\\])*?)["”]\s*[,，]\s*)?["“”]text["“”]\s*[:：]\s*["“]((?:\\.|[^"\\])*?)["”](?=\s*(?:[}｝\]］]|[,，]\s*[{｛"“]|$))/gu;
   const recovered = [];
-  for (const [, kind, body] of text.matchAll(pairs)) {
+  for (const [, kind, speakerRaw, body] of text.matchAll(pairs)) {
     let value = body;
+    let speaker = speakerRaw || '';
     try {
       value = JSON.parse('"' + body + '"');
     } catch {
       // 例如正文中有未转义的换行，保留完整文字。
     }
-    recovered.push({ kind, text: value });
+    if (speaker) {
+      try {
+        speaker = JSON.parse('"' + speaker + '"');
+      } catch {
+        // ignore
+      }
+    }
+    recovered.push(speaker ? { kind, speaker, text: value } : { kind, text: value });
   }
   return recovered;
 }
@@ -512,6 +520,21 @@ export function buildLocalPrivateVisitTurns({
   roundIndex = 0,
 } = {}) {
   const idx = Math.abs(Number(roundIndex) || 0);
+  if (spiceLevel === 'warm') {
+    const warmPools = [
+      [
+        { kind: 'action', text: `${actorName}把门轻轻带上，顺手给你推过一杯温热的茶，自己则在桌旁坐下，难得卸下了外头的紧绷。` },
+        { kind: 'speech', speaker: actorName, text: `“外头人多眼杂，也就这会儿能安安静静说两句实在话。方才那件事，你心里其实早有盘算了吧？”` },
+        { kind: 'whisper', text: `灯火柔和，两人只是安静对坐闲谈，气氛熟稔而松弛。` },
+      ],
+      [
+        { kind: 'action', text: `${actorName}整理好手边物件，抬眼望向你时唇角带着一点真切笑意。` },
+        { kind: 'speech', speaker: actorName, text: `“别总一个人扛着。难得歇口气，有什么拿不准的，正好趁现在一起理理清楚。”` },
+        { kind: 'whisper', text: `没有多余客套，这份踏实信任本身就让人安心。` },
+      ],
+    ];
+    return warmPools[idx % warmPools.length];
+  }
   const isBold = spiceLevel === 'surrender' || /衣|脱|亲|抱|床|吻|腿|胸|热|烫/.test(userLine);
 
   if (partnerName && partnerName !== actorName) {

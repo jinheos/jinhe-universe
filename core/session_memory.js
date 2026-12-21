@@ -89,16 +89,20 @@ function signature(s) {
 }
 
 export function createSessionMemory({ store, getSessionContext, getSTContext }) {
-  const key = ctx => 'jinhe-news-source-v1:' + store.userSpace + ':' + scopeKey(ctx);
+  const key = ctx => `${store.userSpace}::jinhe-news-source-v1:${scopeKey(ctx)}`;
+  const legacyKey = ctx => 'jinhe-news-source-v1:' + store.userSpace + ':' + scopeKey(ctx);
   async function get(ctx = getSessionContext()) {
     const behavior = resolveEffectiveBehavior(await store.getSettings(),ctx);
     if (behavior.memoryMode === 'off') return {source:'recent', share:false, disabled:true};
-    const saved = active(ctx) && scopeKey(ctx) === scopeKey(getSessionContext()) ? await store.driver.get('settings', key(ctx)) : null;
+    const isCurrentScope = active(ctx) && scopeKey(ctx) === scopeKey(getSessionContext());
+    const saved = isCurrentScope
+      ? (await store.driver.get('settings', key(ctx))) || (await store.driver.get('settings', legacyKey(ctx)))
+      : null;
     return { source: Object.hasOwn(SOURCES, saved?.source) ? saved.source : 'jinhe', share: saved?.share === true };
   }
   async function configure(ctx, source, share = false) {
     if (!active(ctx) || scopeKey(ctx) !== scopeKey(getSessionContext()) || !Object.hasOwn(SOURCES, source)) return false;
-    await store.driver.put('settings', key(ctx), { source, share: share === true });
+    await store.driver.put('settings', key(ctx), { userSpace: store.userSpace, source, share: share === true });
     return true;
   }
   async function collect(ctx = getSessionContext()) {
@@ -155,7 +159,7 @@ export function createSessionMemory({ store, getSessionContext, getSTContext }) 
       }
     } catch { failed = true; }
     if (!same()) return empty;
-    for (const row of rows.sort((a,b)=>b.floor-a.floor)) take(row, SOURCES[source], true);
+    for (const row of rows.sort((a,b)=>b.floor-a.floor)) take(row, SOURCES[source], source !== 'jinhe');
     const count = items.size;
     for (let i = max; i >= Math.max(0,max-59); i--) {
       const m = messages[i];

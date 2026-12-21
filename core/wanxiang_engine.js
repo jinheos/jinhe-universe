@@ -400,7 +400,7 @@ function buildRichActorProfile(rawObj, actor, luanhongVis) {
     outfitLayers,
     privateAsset: privateAsset ? scrub(privateAsset) : '',
     location: location ? scrub(location) : '',
-    avatarUrl: avatarUrl && !/^javascript:/i.test(avatarUrl) ? avatarUrl : '',
+    avatarUrl: avatarUrl && /^(?:https?:\/\/|\/(?!\/)|blob:|data:image\/(?:png|jpe?g|webp|gif|avif);base64,)/i.test(String(avatarUrl).trim()) ? String(avatarUrl).trim() : '',
     meters: extractActorMeters(src),
   };
 }
@@ -756,7 +756,7 @@ export function buildWanxiangSnapshot({
     if (requireCleanName && (!nm || nm.includes('_'))) return;
     const displayName = nm || String(k || '').trim();
     if (!displayName) return;
-    const stableId = String(rawObj.actorId || rawObj.id || `${cardId || 'card'}::${k}`).trim();
+    const stableId = String(rawObj.actorId || rawObj.id || `${cardId || 'jinhe'}::${k}`).trim();
     if (seenActorIds.has(stableId) || seenOffStageIds.has(stableId)) return;
     const isLuanhong = /乱红|luanhong/i.test(k) || /乱红/.test(displayName);
     if (isLuanhong && !luanhongVis.visible) return;
@@ -797,7 +797,7 @@ export function buildWanxiangSnapshot({
     .filter((d) => !(!luanhongVis.visible && /乱红|luanhong/i.test(d.path)))
     .slice(0, 12)
     .map((d) => ({
-      path: d.path,
+      path: scrubLuanhongLeak(String(d.path || ''), luanhongVis),
       kind: d.kind,
       before: d.before === undefined ? null : scrubLuanhongLeak(typeof d.before === 'object' ? JSON.stringify(d.before) : String(d.before), luanhongVis),
       after: d.after === undefined ? null : scrubLuanhongLeak(typeof d.after === 'object' ? JSON.stringify(d.after) : String(d.after), luanhongVis),
@@ -829,6 +829,8 @@ export function buildWanxiangSnapshot({
     emptyDeltaText: eraTheme.emptyDeltaText,
   };
 
+  const actors = [...cast, ...offStageCast];
+
   return {
     meta,
     sections,
@@ -836,6 +838,7 @@ export function buildWanxiangSnapshot({
     pinnedMetrics: metrics.filter((m) => m.priority === 'pin').slice(0, 3),
     cast,
     offStageCast,
+    actors,
     deltas,
     notices,
     commitments,

@@ -182,12 +182,19 @@ function resolveActionAmountMinor(action = {}, currencyId = 'ancient_wen') {
   if (action.amountMajor !== undefined && action.amountMajor !== null) {
     return parseMajorAmountToMinor(action.amountMajor, currencyId);
   }
-  if (
-    action.kind === 'gift_asset' ||
-    action.kind === 'reconcile_asset' ||
-    action.kind === 'pay_payroll' ||
-    action.kind === 'distribute_dividend'
-  ) {
+  if (action.kind === 'pay_payroll' || action.kind === 'distribute_dividend') {
+    if (Array.isArray(action.recipients) && action.recipients.length > 0) {
+      let sum = 0;
+      for (const r of action.recipients) {
+        const amt = parseSafeNonNegativeInt(r?.amountMinor);
+        if (amt === null) return { ok: true, amountMinor: 0 };
+        sum += amt;
+      }
+      return { ok: true, amountMinor: sum };
+    }
+    return { ok: true, amountMinor: 0 };
+  }
+  if (action.kind === 'gift_asset' || action.kind === 'reconcile_asset') {
     return { ok: true, amountMinor: 0 };
   }
   return { ok: false, error: { code: 'BAD_CODE', message: '记账数额必须为非负安全整数' } };
@@ -733,6 +740,7 @@ export function commitLedgerAction(ledger, action = {}) {
 
     let totalPayout = 0;
     const periodLocks = [];
+    const batchLockKeys = new Set();
     for (const r of recipients) {
       const accId = String(r?.accountId || '').trim();
       const amt = parseSafeNonNegativeInt(r?.amountMinor);
@@ -740,15 +748,16 @@ export function commitLedgerAction(ledger, action = {}) {
         return { ok: false, error: { code: 'BAD_CODE', message: `发放明细无效：${accId}` } };
       }
       const lockKey = `${kind}::${periodKey}::${accId}`;
-      if (next.paidPeriods[lockKey]) {
+      if (next.paidPeriods[lockKey] || batchLockKeys.has(lockKey)) {
         return {
           ok: false,
           error: {
             code: 'DUPLICATE_PERIOD_PAYOUT',
-            message: `周期 ${periodKey} 内 ${accId} 已完成发放，禁止重复发放`,
+            message: `周期 ${periodKey} 内 ${accId} 已完成发放或同批重复，禁止重复发放`,
           },
         };
       }
+      batchLockKeys.add(lockKey);
       periodLocks.push({ lockKey, accId, amt });
       totalPayout += amt;
     }

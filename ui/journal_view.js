@@ -20,6 +20,7 @@ import {
 let activeJournalSubTab = 'moments'; // 'moments' | 'memo' | 'calendar'
 let selectedIdeaStyles = ['romance', 'sensual'];
 let cachedIdeas = [];
+let cachedIdeasScopeKey = '';
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -318,6 +319,7 @@ export async function renderJournalView(
           });
           if (res?.ok && Array.isArray(res.data?.ideas)) {
             cachedIdeas = res.data.ideas;
+            cachedIdeasScopeKey = `${cardId || ''}::${chatKey || ''}::${branchKey || ''}`;
             if (typeof onToast === 'function') {
               onToast(res.data.source === 'sub_model' ? '已由文房副手为你拟定 3 条新灵感' : '已生成 3 条本地剧情灵感');
             }
@@ -333,7 +335,9 @@ export async function renderJournalView(
     ideaCard.appendChild(chipsRow);
     ideaCard.appendChild(el('div', { className: 'jh-row-actions' }, [genBtn]));
 
-    for (const idea of cachedIdeas) {
+    const curScopeKey = `${cardId || ''}::${chatKey || ''}::${branchKey || ''}`;
+    const visibleIdeas = cachedIdeasScopeKey === curScopeKey ? cachedIdeas : [];
+    for (const idea of visibleIdeas) {
       ideaCard.appendChild(
         el('div', { className: 'jh-idea-item' }, [
           el('div', { className: 'jh-idea-head' }, [

@@ -123,6 +123,8 @@
 
 .jh-header-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
 }
 
@@ -2222,6 +2224,7 @@ body.jh-companion-open #jinhe-os-capsule {
 /* 伴侣栏氛围皮肤切换与字号缩放 */
 .jh-comp-style-strip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
@@ -3307,14 +3310,14 @@ body.jh-companion-open #jinhe-os-capsule {
 
 @media (max-width: 767px) {
   .jh-iv-modal-dialog.jh-iv-floating {
-    top: calc(100dvh - min(82dvh, 680px) - 8px);
-    left: 8px;
-    right: 8px;
-    bottom: auto;
-    width: calc(100vw - 16px);
-    min-width:0;
-    max-width:calc(100vw - 16px);
-    height: min(82dvh, 680px);
+    top: calc(100dvh - min(82dvh, 680px) - 8px) !important;
+    left: 8px !important;
+    right: 8px !important;
+    bottom: auto !important;
+    width: calc(100vw - 16px) !important;
+    min-width: 0 !important;
+    max-width: calc(100vw - 16px) !important;
+    height: min(82dvh, 680px) !important;
     resize: none;
   }
   .jh-iv-modal-dialog.jh-iv-floating.is-expanded {
@@ -3952,9 +3955,10 @@ body.jh-companion-open #jinhe-os-capsule {
 
 .jh-visit-dragbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 8px 12px;
   background: linear-gradient(180deg, #2d1430 0%, #210e24 100%);
   border-bottom: 1px solid rgba(235, 98, 152, 0.28);
@@ -4004,9 +4008,10 @@ body.jh-companion-open #jinhe-os-capsule {
 
 .jh-visit-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 6px 12px;
   background: rgba(34, 14, 38, 0.8);
   border-bottom: 1px solid rgba(235, 98, 152, 0.18);
@@ -4016,6 +4021,7 @@ body.jh-companion-open #jinhe-os-capsule {
 .jh-visit-tools-left,
 .jh-visit-tools-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -4435,16 +4441,17 @@ body.jh-companion-open #jinhe-os-capsule {
 }
 
 @supports not ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
-  .jh-lightbox {
+  .jh-lb-overlay {
     background: rgba(10, 6, 12, 0.96);
   }
 }
 
 .jh-lb-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 10px 16px;
   background: rgba(24, 12, 26, 0.92);
   border-bottom: 1px solid rgba(255, 140, 188, 0.25);
@@ -4454,6 +4461,7 @@ body.jh-companion-open #jinhe-os-capsule {
 .jh-lb-bar-left,
 .jh-lb-bar-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -4572,12 +4580,14 @@ body.jh-companion-open #jinhe-os-capsule {
 @media (max-width: 767px) {
   .jh-visit-window,
   .jh-graph-window {
-    top: auto;
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
-    width: calc(100vw - 16px);
-    height: min(72dvh, 580px);
+    top: auto !important;
+    left: 8px !important;
+    right: 8px !important;
+    bottom: 8px !important;
+    width: calc(100vw - 16px) !important;
+    min-width: 0 !important;
+    max-width: calc(100vw - 16px) !important;
+    height: min(72dvh, 580px) !important;
     resize: none;
   }
 }
@@ -5295,8 +5305,8 @@ body.jh-companion-open #jinhe-os-capsule {
   max-height: none !important;
 }
 
-.is-resizing,
-.is-resizing * {
+.jh-is-resizing,
+.jh-is-resizing * {
   user-select: none !important;
   transition: none !important;
 }
@@ -5415,5 +5425,794 @@ body.jh-companion-open #jinhe-os-capsule {
 @media (max-width: 640px) {
   .jh-resize-handle {
     display: none !important;
+  }
+}
+
+/* =====================================================================
+ * v5.0「万世流芳」·《岁月史书》专属视觉体系（宣纸墨韵 / 玄墨鎏金双肤色）
+ * ===================================================================== */
+.jh-annals-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 卷首题签 */
+.jh-annals-hero {
+  position: relative;
+  border-radius: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--jh-gold) 48%, var(--jh-line));
+  background:
+    radial-gradient(circle at 92% 14%, color-mix(in srgb, var(--jh-accent) 11%, transparent), transparent 46%),
+    linear-gradient(160deg, var(--jh-card) 0%, var(--jh-surface) 100%);
+  padding: 14px 16px 12px;
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(24, 16, 8, 0.08);
+}
+
+.jh-annals-hero::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--jh-accent) 0%, var(--jh-gold) 52%, var(--jh-accent) 100%);
+}
+
+.jh-annals-hero-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.jh-annals-seal-stamp {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  border: 2px double rgba(255, 245, 232, 0.85);
+  background: linear-gradient(145deg, #c12b25, #8e1814);
+  color: #fff8ee;
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: 1px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(142, 24, 20, 0.34);
+  transform: rotate(-2deg);
+}
+
+.jh-annals-hero-title-wrap {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.jh-annals-hero-title {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: var(--jh-ink);
+  line-height: 1.25;
+}
+
+.jh-annals-hero-sub {
+  font-size: 12px;
+  color: var(--jh-muted);
+  margin-top: 2px;
+  letter-spacing: 0.4px;
+}
+
+.jh-annals-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed color-mix(in srgb, var(--jh-gold) 40%, var(--jh-line));
+}
+
+.jh-annals-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--jh-card) 72%, transparent);
+  border: 1px solid var(--jh-line);
+}
+
+.jh-annals-stat-k {
+  font-size: 11px;
+  color: var(--jh-muted);
+}
+
+.jh-annals-stat-v {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--jh-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 五步线装书签导航 */
+.jh-annals-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.jh-annals-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--jh-line);
+  background: var(--jh-card);
+  color: var(--jh-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
+}
+
+.jh-annals-tab:hover {
+  border-color: var(--jh-gold);
+  color: var(--jh-ink);
+  transform: translateY(-1px);
+}
+
+.jh-annals-tab.is-active {
+  border-color: var(--jh-accent);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--jh-accent) 12%, var(--jh-card)), var(--jh-card));
+  color: var(--jh-ink);
+  box-shadow: 0 4px 12px rgba(181, 38, 38, 0.12);
+}
+
+.jh-annals-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2.5px;
+  border-radius: 2px 2px 0 0;
+  background: var(--jh-accent);
+}
+
+.jh-annals-tab-step {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 10.5px;
+  color: var(--jh-gold);
+  letter-spacing: 1px;
+}
+
+.jh-annals-tab.is-active .jh-annals-tab-step {
+  color: var(--jh-accent-text, var(--jh-accent));
+  font-weight: 700;
+}
+
+.jh-annals-tab-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* 史书主卷容器 */
+.jh-annals-sheet {
+  border-radius: 12px;
+  border: 1px solid var(--jh-line);
+  background: var(--jh-card);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.jh-annals-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--jh-line);
+}
+
+.jh-annals-sec-title {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--jh-ink);
+}
+
+.jh-annals-sec-hint {
+  font-size: 11.5px;
+  color: var(--jh-muted);
+}
+
+/* 八大史志分类格 */
+.jh-annals-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.jh-annals-cat-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--jh-line);
+  background: var(--jh-surface);
+  color: var(--jh-ink);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.jh-annals-cat-btn:hover {
+  border-color: var(--jh-gold);
+}
+
+.jh-annals-cat-btn.is-active {
+  border-color: var(--jh-accent);
+  background: var(--jh-accent);
+  color: #fff8ee;
+}
+
+.jh-annals-cat-sigil {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--jh-gold) 18%, transparent);
+  color: var(--jh-gold);
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.jh-annals-cat-btn.is-active .jh-annals-cat-sigil {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff8ee;
+}
+
+.jh-annals-cat-count {
+  margin-left: auto;
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+/* 便笺条陈卡 */
+.jh-annals-item-card {
+  border-radius: 9px;
+  border: 1px solid var(--jh-line);
+  border-left: 3.5px solid #2b7a57;
+  background: var(--jh-bg);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.jh-annals-item-card.is-sealed {
+  border-left-color: #c27803;
+}
+
+.jh-annals-item-card.is-excluded {
+  border-left-color: #7c746c;
+  opacity: 0.62;
+}
+
+.jh-annals-vis-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.jh-annals-vis-pill {
+  border: 1px solid var(--jh-line);
+  background: var(--jh-card);
+  color: var(--jh-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.jh-annals-vis-pill.is-active.v-public {
+  background: rgba(43, 122, 87, 0.16);
+  border-color: #2b7a57;
+  color: #1f6b49;
+}
+
+.jh-annals-vis-pill.is-active.v-sealed {
+  background: rgba(194, 120, 3, 0.16);
+  border-color: #c27803;
+  color: #9a5d02;
+}
+
+.jh-annals-vis-pill.is-active.v-excluded {
+  background: rgba(120, 113, 108, 0.18);
+  border-color: #78716c;
+  color: var(--jh-ink);
+}
+
+.jh-panel.jh-dark .jh-annals-vis-pill.is-active.v-public {
+  color: #7be3b3;
+}
+
+.jh-panel.jh-dark .jh-annals-vis-pill.is-active.v-sealed {
+  color: #fbbf24;
+}
+
+/* 藏卷阁线装卷册 */
+.jh-annals-tome {
+  position: relative;
+  display: flex;
+  border-radius: 10px;
+  border: 1px solid var(--jh-line);
+  background: var(--jh-bg);
+  overflow: hidden;
+}
+
+.jh-annals-tome-spine {
+  width: 28px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  writing-mode: vertical-rl;
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: #fff8ee;
+  background: linear-gradient(180deg, #9d2420, #6c1512);
+}
+
+.jh-annals-tome-spine.era-modern {
+  background: linear-gradient(180deg, #27538e, #18365e);
+}
+
+.jh-annals-tome-spine.era-wasteland {
+  background: linear-gradient(180deg, #245c44, #143628);
+}
+
+.jh-annals-tome-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.jh-annals-tome-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.jh-annals-mini-tag {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--jh-line);
+  background: var(--jh-card);
+  color: var(--jh-muted);
+}
+
+/* 跨世航向条 */
+.jh-annals-bridge-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed color-mix(in srgb, var(--jh-gold) 55%, var(--jh-line));
+  background: var(--jh-bg);
+}
+
+.jh-annals-bridge-arrow {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 12px;
+  color: var(--jh-gold);
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* 推演方向限定卡片墙 */
+.jh-annals-dir-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.jh-annals-dir-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--jh-line);
+  background: var(--jh-bg);
+  color: var(--jh-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.jh-annals-dir-card:hover {
+  border-color: var(--jh-gold);
+}
+
+.jh-annals-dir-card.is-active {
+  border-color: var(--jh-accent);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--jh-accent) 11%, var(--jh-card)), var(--jh-card));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-accent) 32%, transparent);
+}
+
+.jh-annals-dir-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.jh-annals-dir-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--jh-ink);
+}
+
+.jh-annals-dir-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--jh-gold) 18%, transparent);
+  color: var(--jh-gold);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.jh-annals-dir-desc {
+  font-size: 11.5px;
+  color: var(--jh-muted);
+  line-height: 1.45;
+}
+
+/* 岁月史书 · 展开卷轴预览页 */
+.jh-annals-scroll {
+  position: relative;
+  border-radius: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--jh-gold) 55%, var(--jh-line));
+  background: linear-gradient(180deg, var(--jh-card) 0%, var(--jh-bg) 100%);
+  padding: 16px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 8px 24px rgba(24, 16, 8, 0.1);
+}
+
+.jh-annals-scroll-rod {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #9a743b, #d8b574 50%, #9a743b);
+  opacity: 0.75;
+}
+
+.jh-annals-scroll-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.jh-annals-scroll-clan {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: var(--jh-ink);
+}
+
+.jh-annals-outcome-seal {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 12px;
+  border-radius: 4px;
+  border: 2px double var(--jh-accent);
+  color: var(--jh-accent-text, var(--jh-accent));
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  transform: rotate(-1.5deg);
+}
+
+/* 百年流变竖向时间轴 */
+.jh-annals-timeline {
+  position: relative;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.jh-annals-timeline::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: linear-gradient(180deg, var(--jh-accent), var(--jh-gold));
+  opacity: 0.55;
+}
+
+.jh-annals-tl-node {
+  position: relative;
+}
+
+.jh-annals-tl-node::before {
+  content: "";
+  position: absolute;
+  left: -17px;
+  top: 5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--jh-accent);
+  border: 2px solid var(--jh-card);
+  box-shadow: 0 0 0 1px var(--jh-accent);
+}
+
+.jh-annals-tl-period {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--jh-gold);
+}
+
+.jh-annals-tl-text {
+  font-size: 12.5px;
+  color: var(--jh-ink);
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+/* 卷轴内部卡片格 */
+.jh-annals-subgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.jh-annals-subcard {
+  border-radius: 9px;
+  border: 1px solid var(--jh-line);
+  background: var(--jh-card);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.jh-annals-subcard-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--jh-ink);
+}
+
+.jh-annals-subcard-body {
+  font-size: 12px;
+  color: var(--jh-muted);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+/* 正史 vs 野史对照 */
+.jh-annals-dispute {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.jh-annals-dispute-col {
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--jh-line);
+  background: var(--jh-bg);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.jh-annals-dispute-col.is-official {
+  border-left: 3px solid var(--jh-gold);
+}
+
+.jh-annals-dispute-col.is-popular {
+  border-left: 3px solid var(--jh-accent);
+}
+
+/* 蓝绿灯状态仪轨与五档频率卡 */
+.jh-annals-lamp-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--jh-line);
+  background: var(--jh-bg);
+}
+
+.jh-annals-lamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--jh-line);
+  background: var(--jh-card);
+}
+
+.jh-annals-lamp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8c857d;
+}
+
+.jh-annals-lamp.is-blue .jh-annals-lamp-dot {
+  background: #2b7de9;
+  box-shadow: 0 0 8px rgba(43, 125, 233, 0.7);
+}
+
+.jh-annals-lamp.is-green .jh-annals-lamp-dot {
+  background: #22a06b;
+  box-shadow: 0 0 8px rgba(34, 160, 107, 0.7);
+}
+
+.jh-annals-freq-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 6px;
+}
+
+.jh-annals-freq-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--jh-line);
+  background: var(--jh-bg);
+  color: var(--jh-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.jh-annals-freq-card.is-active {
+  border-color: var(--jh-accent);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--jh-accent) 11%, var(--jh-card)), var(--jh-card));
+}
+
+.jh-annals-conflict {
+  border-radius: 10px;
+  border: 1.5px solid #d97706;
+  background: rgba(217, 119, 6, 0.08);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Phase 3 (v5.2): 岁月脉络可视化（兴衰星图 / 器物三世流转链 / 文明年表） */
+.jh-annals-svg-wrap {
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--jh-gold) 45%, var(--jh-line));
+  background:
+    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--jh-gold) 10%, transparent), transparent 62%),
+    var(--jh-bg);
+  padding: 8px;
+  overflow-x: auto;
+}
+
+.jh-annals-svg {
+  display: block;
+  width: 100%;
+  min-width: 560px;
+  height: auto;
+}
+
+.jh-annals-relic-chain {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.jh-annals-relic-stage {
+  border-radius: 8px;
+  border: 1px solid var(--jh-line);
+  background: var(--jh-bg);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.jh-annals-relic-stage.is-empty {
+  opacity: 0.48;
+  border-style: dashed;
+}
+
+.jh-annals-era-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: #fff8ee;
+  background: #9d2420;
+  flex-shrink: 0;
+}
+
+.jh-annals-era-pill.era-modern {
+  background: #27538e;
+}
+
+.jh-annals-era-pill.era-wasteland {
+  background: #245c44;
+}
+
+@media (max-width: 560px) {
+  .jh-annals-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .jh-annals-cat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .jh-annals-dir-grid,
+  .jh-annals-subgrid,
+  .jh-annals-dispute,
+  .jh-annals-relic-chain {
+    grid-template-columns: 1fr;
+  }
+  .jh-annals-bridge-bar {
+    grid-template-columns: 1fr;
+  }
+  .jh-annals-stats {
+    grid-template-columns: 1fr;
   }
 }

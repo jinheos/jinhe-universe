@@ -27,15 +27,31 @@ import { renderJournalView } from './journal_view.js';
 import { renderBackupDoctorPanel } from './panels/backup_doctor_panel.js';
 import { renderCharacterHubPanel, selectCharacterInHub } from './panels/character_hub_panel.js';
 import { renderChronicleHubPanel } from './panels/chronicle_hub_panel.js';
+import { renderAnnalsPanel, resetAnnalsPanelTransientState } from './panels/annals_panel.js';
 import { captureFocusTrigger, enhanceImageEl, focusContainer, restoreFocus } from './modal_a11y.js';
 import { bindFloatingResize } from './floating_drag.js';
+
+const SAFE_MEDIA_DOWNLOAD_URL_RE = /^(?:https?:\/\/|\/|blob:|data:image\/(?:png|jpe?g|webp|gif);base64,)/i;
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (k === 'className') node.className = v;
     else if (k === 'text') node.textContent = v;
-    else if (k === 'dataset' && v && typeof v === 'object') {
+    else if (k === 'value') {
+      node.value = v === null || v === undefined ? '' : String(v);
+    } else if (k === 'checked' || k === 'disabled' || k === 'selected' || k === 'open') {
+      node[k] = Boolean(v);
+      if (v) node.setAttribute(k, '');
+    } else if (k === 'style' && v && typeof v === 'object') {
+      Object.assign(node.style, v);
+    } else if (k === 'attrs' && v && typeof v === 'object') {
+      for (const [ak, av] of Object.entries(v)) {
+        if (av !== null && av !== undefined && av !== false) {
+          node.setAttribute(ak, av === true ? '' : String(av));
+        }
+      }
+    } else if (k === 'dataset' && v && typeof v === 'object') {
       for (const [dk, dv] of Object.entries(v)) node.dataset[dk] = String(dv);
     } else if (k.startsWith('on') && typeof v === 'function') {
       node.addEventListener(k.slice(2).toLowerCase(), v);
@@ -68,6 +84,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
   let rootOverlay = null;
   let bodyHost = null;
   let capsuleEl = null;
+  let unbindDrawerResize = null;
   let activeTab = 'overview';
   let darkSkin = false;
   let scrollSkin = 'paper';
@@ -230,7 +247,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
     panel.appendChild(bodyHost);
     rootOverlay.appendChild(panel);
     document.body.appendChild(rootOverlay);
-    bindFloatingResize(panel, 'jinhe-drawer-size-v1', {
+    unbindDrawerResize = bindFloatingResize(panel, 'jinhe-drawer-size-v1', {
       minWidth: 380,
       minHeight: 360,
       pad: 12,
@@ -2313,30 +2330,35 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
           disabled: studioGenerating,
           text: studioGenerating ? '正在生图中…' : '一键生图',
           onClick: async () => {
+            if (studioGenerating) return;
             studioGenerating = true;
             render();
-            const res = await api.media.generateImage({
-              track: studioTrack,
-              channel: studioChannel,
-              prompt: posArea.value,
-              negativePrompt: negArea.value,
-              width: ratioObj.width,
-              height: ratioObj.height,
-            });
-            studioGenerating = false;
-            if (!res.ok) {
-              toast(res.error?.message || '生图失败', 'error');
+            try {
+              const res = await api.media.generateImage({
+                track: studioTrack,
+                channel: studioChannel,
+                prompt: posArea.value,
+                negativePrompt: negArea.value,
+                width: ratioObj.width,
+                height: ratioObj.height,
+              });
+              if (!res?.ok) {
+                toast(res?.error?.message || '生图失败', 'error');
+                return;
+              }
+              studioLastResult = res.data;
+              studioPreviewUrl = res.data.imageUrl || '';
+              toast(
+                studioPreviewUrl
+                  ? `生图完成（通道：${res.data.channel}）`
+                  : `已通过酒馆 /sd 发起生图（请查看聊天区或配置返回图片路径）`,
+              );
+            } catch (err) {
+              toast(`生图异常：${err?.message || '未知错误'}`, 'error');
+            } finally {
+              studioGenerating = false;
               render();
-              return;
             }
-            studioLastResult = res.data;
-            studioPreviewUrl = res.data.imageUrl || '';
-            toast(
-              studioPreviewUrl
-                ? `生图完成（通道：${res.data.channel}）`
-                : `已通过酒馆 /sd 发起生图（请查看聊天区或配置返回图片路径）`,
-            );
-            render();
           },
         }),
         el('button', {
@@ -2378,11 +2400,36 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
               type: 'button',
               className: 'jh-btn jh-btn-primary',
               text: '下载 PNG',
-              onClick: () => {
-                const a = el('a', {
-                  href: studioPreviewUrl,
-                  download: `jinhe-${(activeSubject?.name || 'art').replace(/[^\w\u4e00-\u9fa5-]+/g, '_')}-${Date.now()}.png`,
-                });
+              onClick: async () => {
+                const rawUrl = String(studioPreviewUrl || '').trim();
+                if (!SAFE_MEDIA_DOWNLOAD_URL_RE.test(rawUrl)) {
+                  toast('当前图片地址协议不安全，已拦截下载', 'error');
+                  return;
+                }
+                const fileName = `jinhe-${(activeSubject?.name || 'art').replace(/[^\w\u4e00-\u9fa5-]+/g, '_')}-${Date.now()}.png`;
+                if (/^https?:\/\//i.test(rawUrl) && typeof globalThis.fetch === 'function' && typeof URL?.createObjectURL === 'function') {
+                  try {
+                    const resp = await globalThis.fetch(rawUrl);
+                    if (resp?.ok) {
+                      const blob = await resp.blob();
+                      const objUrl = URL.createObjectURL(blob);
+                      const a = el('a', { href: objUrl, download: fileName });
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+                      return;
+                    }
+                  } catch {
+                    // 跨域受限时安全新标签页打开，避免当前页离开酒馆
+                  }
+                  const a = el('a', { href: rawUrl, target: '_blank', rel: 'noopener noreferrer' });
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  return;
+                }
+                const a = el('a', { href: rawUrl, download: fileName });
                 document.body.appendChild(a);
                 a.click();
                 a.remove();
@@ -3137,6 +3184,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
             className: 'jh-btn',
             text: '配置生图渠道与参数（五渠道 / 协议 / 尺寸）',
             onClick: () => {
+              mediaSubView = 'studio';
               activeTab = 'media';
               openMediaAdvanced = true;
               pendingScrollTargetId = 'jh-media-advanced-box';
@@ -3506,6 +3554,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
         onNavigate: (targetTab) => { activeTab = targetTab; render(); },
         onToggleFloorIllust,
         onOpenMediaForMoment: (moment) => {
+          mediaSubView = 'studio';
           studioMode = 'scene';
           studioSelectedSubjectId = moment?.placeName || '';
           activeTab = 'media';
@@ -3515,6 +3564,16 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
         onToast: toast,
       });
     } else if (activeTab === 'overview') await renderOverview(stage);
+    else if (activeTab === 'annals') {
+      await renderAnnalsPanel({
+        container: stage,
+        api,
+        getSession,
+        el,
+        toast,
+        onRenderRequested: () => render(),
+      });
+    }
     else if (activeTab === 'stones') {
       await renderStones(stage);
       if (mySeq === renderSeq) await renderCapsules(stage);
@@ -3581,6 +3640,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
     selectedDistortionHash = null;
     pastChatsCache.clear();
     revokeScrollPreview();
+    resetAnnalsPanelTransientState();
     if (capsuleEl) capsuleEl.hidden = true;
     if (!rootOverlay) return;
     bodyHost.replaceChildren();
@@ -3605,6 +3665,10 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
 
   function destroy() {
     close();
+    if (typeof unbindDrawerResize === 'function') {
+      unbindDrawerResize();
+      unbindDrawerResize = null;
+    }
     if (typeof window !== 'undefined') {
       window.removeEventListener('resize', syncOverlayViewportHeight);
       if (window.visualViewport) {

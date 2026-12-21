@@ -163,6 +163,8 @@ export function normalizeRow(tableKey, item = {}) {
   const now = Date.now();
   const base = {
     id: cleanText(item.id || '', 64) || makeId(tableKey.slice(0, 2)),
+    ...(item.isPrivate || item.private || ['private', 'secret', 'dark_visit', 'excluded', 'sealed'].includes(item.visibility)
+      ? { isPrivate: true } : {}),
     source: ['manual', 'mvu_diff', 'sub_model', 'local'].includes(item.source) ? item.source : 'manual',
     sourceFloor: item.sourceFloor != null && Number.isFinite(Number(item.sourceFloor)) ? Number(item.sourceFloor) : null,
     sourceSwipe: item.sourceSwipe != null && Number.isFinite(Number(item.sourceSwipe)) ? Number(item.sourceSwipe) : null,
@@ -234,6 +236,9 @@ export function normalizeRow(tableKey, item = {}) {
       ...base,
       name,
       holder: cleanText(item.holder || '', 36),
+      ...(item.state ? { state: cleanText(item.state, 40) } : {}),
+      ...(item.inscription ? { inscription: cleanText(item.inscription, 200) } : {}),
+      ...(item.storageCondition ? { storageCondition: cleanText(item.storageCondition, 120) } : {}),
       provenance: cleanText(item.provenance || item.detail || '', 200),
       effect: cleanText(item.effect || '', 140),
       heirloom: Boolean(item.heirloom),
@@ -326,8 +331,11 @@ function isPlainObject(v) {
 /**
  * 将任意金河卡的 MVU stat_data 归一为轻量结构快照（仅用于前后对比变动，不直接注入主模型）
  */
-export function buildCompactMvuSnapshot(statData) {
+export function buildCompactMvuSnapshot(statData, { cardId = '', campusStage = 0, luanhongUnlocked = false } = {}) {
   if (!isPlainObject(statData)) return null;
+  const vis = evaluateLuanhongVisibility({ cardId, campusStage, explicitlyUnlocked: luanhongUnlocked });
+  const luanhongSealed = cardId === 'jinhe.modern.campus' && !vis.canMentionName;
+  const scrubIfSealed = (s) => (luanhongSealed ? scrubLuanhongLeak(String(s || ''), vis) : String(s || ''));
   const snap = {
     date: '',
     place: '',
@@ -340,12 +348,14 @@ export function buildCompactMvuSnapshot(statData) {
   // 日期/时间/地点（兼容中英嵌套）
   const envObj =
     statData['环境'] || statData['场景'] || statData['世界'] || statData.scene || statData.environment || statData.world || {};
-  snap.date =
+  snap.date = scrubIfSealed(
     pickFirstString(statData, ['当前日期', '日期', '时间', 'date', 'time', '纪年']) ||
-    pickFirstString(envObj, ['当前日期', '日期', '时间', 'date', 'time', '时辰', '节气']);
-  snap.place =
+    pickFirstString(envObj, ['当前日期', '日期', '时间', 'date', 'time', '时辰', '节气']),
+  );
+  snap.place = scrubIfSealed(
     pickFirstString(statData, ['当前地点', '地点', '位置', 'location', 'place']) ||
-    pickFirstString(envObj, ['当前地点', '地点', '位置', 'location', 'place']);
+    pickFirstString(envObj, ['当前地点', '地点', '位置', 'location', 'place']),
+  );
 
   // 人物集合（兼容 角色 / 人物 / 重要人物 / characters / actors / npcs）
   const actorContainers = [
@@ -363,20 +373,21 @@ export function buildCompactMvuSnapshot(statData) {
       if (!rawKey || rawKey.startsWith('_') || rawKey.startsWith('$')) continue;
       if (!isPlainObject(val)) continue;
       const name = pickFirstString(val, ['姓名', '名字', 'name']) || rawKey;
+      if (luanhongSealed && /乱红|jinhe\.person\.luanhong/i.test(String(name))) continue;
       const loc = pickFirstString(val, ['当前地点', '所在位置', '位置', '地点', 'location', 'place']);
       if (snap.place && loc && (loc.includes(snap.place) || snap.place.includes(loc))) {
         if (!snap.presentActors.includes(name)) snap.presentActors.push(name);
       }
       const eventsRaw = val['共同经历'] || val['重要经历'] || val['经历'] || val['记忆'] || val.memories || val.events;
       const events = Array.isArray(eventsRaw)
-        ? eventsRaw.map((e) => cleanText(typeof e === 'string' ? e : e?.summary || e?.title || '', 120)).filter(Boolean)
+        ? eventsRaw.map((e) => scrubIfSealed(cleanText(typeof e === 'string' ? e : e?.summary || e?.title || '', 120))).filter(Boolean)
         : typeof eventsRaw === 'string' && eventsRaw.trim()
-          ? [cleanText(eventsRaw, 120)]
+          ? [scrubIfSealed(cleanText(eventsRaw, 120))]
           : [];
       snap.actors[name] = {
-        relation: pickFirstString(val, ['关系', '称呼', '身份关系', 'relation', 'relationship']),
-        role: pickFirstString(val, ['身份', '职位', '职业', 'role', 'title']),
-        status: pickFirstString(val, ['状态', '阶段', 'status', 'stage']),
+        relation: scrubIfSealed(pickFirstString(val, ['关系', '称呼', '身份关系', 'relation', 'relationship'])),
+        role: scrubIfSealed(pickFirstString(val, ['身份', '职位', '职业', 'role', 'title'])),
+        status: scrubIfSealed(pickFirstString(val, ['状态', '阶段', 'status', 'stage'])),
         events: events.slice(-6),
       };
     }
@@ -397,14 +408,17 @@ export function buildCompactMvuSnapshot(statData) {
     if (Array.isArray(container)) {
       for (const entry of container) {
         if (typeof entry === 'string' && entry.trim()) {
-          const n = cleanText(entry, 48);
+          const n = scrubIfSealed(cleanText(entry, 48));
+          if (luanhongSealed && /乱红|jinhe\.person\.luanhong/i.test(String(entry))) continue;
           snap.items[n] = { holder: '主角', desc: '' };
         } else if (isPlainObject(entry)) {
-          const n = pickFirstString(entry, ['名称', '名字', 'name', 'title']);
-          if (n) {
+          const rawN = pickFirstString(entry, ['名称', '名字', 'name', 'title']);
+          if (rawN) {
+            if (luanhongSealed && /乱红|jinhe\.person\.luanhong/i.test(String(rawN))) continue;
+            const n = scrubIfSealed(rawN);
             snap.items[n] = {
-              holder: pickFirstString(entry, ['持有者', '归属', 'holder', 'owner']) || '主角',
-              desc: cleanText(pickFirstString(entry, ['说明', '描述', '来源', '效用', 'desc', 'description']), 120),
+              holder: scrubIfSealed(pickFirstString(entry, ['持有者', '归属', 'holder', 'owner']) || '主角'),
+              desc: scrubIfSealed(cleanText(pickFirstString(entry, ['说明', '描述', '来源', '效用', 'desc', 'description']), 120)),
             };
           }
         }
@@ -412,13 +426,15 @@ export function buildCompactMvuSnapshot(statData) {
     } else if (isPlainObject(container)) {
       for (const [k, val] of Object.entries(container)) {
         if (!k || k.startsWith('_') || k.startsWith('$')) continue;
+        if (luanhongSealed && /乱红|jinhe\.person\.luanhong/i.test(String(k))) continue;
         if (typeof val === 'string' || typeof val === 'number') {
-          snap.items[cleanText(k, 48)] = { holder: '主角', desc: cleanText(String(val), 80) };
+          snap.items[scrubIfSealed(cleanText(k, 48))] = { holder: '主角', desc: scrubIfSealed(cleanText(String(val), 80)) };
         } else if (isPlainObject(val)) {
-          const n = pickFirstString(val, ['名称', '名字', 'name']) || k;
-          snap.items[cleanText(n, 48)] = {
-            holder: pickFirstString(val, ['持有者', '归属', 'holder', 'owner']) || '主角',
-            desc: cleanText(pickFirstString(val, ['说明', '描述', '状态', 'desc', 'status']), 120),
+          const rawN = pickFirstString(val, ['名称', '名字', 'name']) || k;
+          if (luanhongSealed && /乱红|jinhe\.person\.luanhong/i.test(String(rawN))) continue;
+          snap.items[scrubIfSealed(cleanText(rawN, 48))] = {
+            holder: scrubIfSealed(pickFirstString(val, ['持有者', '归属', 'holder', 'owner']) || '主角'),
+            desc: scrubIfSealed(cleanText(pickFirstString(val, ['说明', '描述', '状态', 'desc', 'status']), 120)),
           };
         }
       }
@@ -437,8 +453,10 @@ export function buildCompactMvuSnapshot(statData) {
   for (const container of worldContainers) {
     for (const [k, val] of Object.entries(container)) {
       if (!k || k.startsWith('_') || k.startsWith('$')) continue;
+      if (luanhongSealed && /乱红|jinhe\.person\.luanhong/i.test(String(k))) continue;
+      const topicKey = scrubIfSealed(cleanText(k, 48));
       if (typeof val === 'string' || typeof val === 'number') {
-        snap.world[cleanText(k, 48)] = cleanText(String(val), 140);
+        snap.world[topicKey] = scrubIfSealed(cleanText(String(val), 140));
       } else if (isPlainObject(val)) {
         const summary = [
           pickFirstString(val, ['态度', '立场', '状态', '等级', 'status', 'stance']),
@@ -446,7 +464,7 @@ export function buildCompactMvuSnapshot(statData) {
         ]
           .filter(Boolean)
           .join(' · ');
-        if (summary) snap.world[cleanText(k, 48)] = cleanText(summary, 140);
+        if (summary) snap.world[topicKey] = scrubIfSealed(cleanText(summary, 140));
       }
     }
   }
@@ -460,10 +478,10 @@ export function buildCompactMvuSnapshot(statData) {
 export function extractMvuDiffToVault(
   vault,
   currentStatData,
-  { floor = null, swipeId = null, recordUndo = false, allowFloorRollback = false } = {},
+  { floor = null, swipeId = null, recordUndo = false, allowFloorRollback = false, cardId = '', campusStage = 0, luanhongUnlocked = false } = {},
 ) {
   const v = normalizeVault(vault);
-  const curr = buildCompactMvuSnapshot(currentStatData);
+  const curr = buildCompactMvuSnapshot(currentStatData, { cardId, campusStage, luanhongUnlocked });
   if (!curr) {
     return { vault: v, synced: false, changes: [], diffSummary: '', anchors: { date: '', place: '', presentActors: [] } };
   }
@@ -487,6 +505,18 @@ export function extractMvuDiffToVault(
   const next = normalizeVault(v);
   if (recordUndo) {
     next.undoSnapshot = createUndoSnapshot(v, 'mvu_diff');
+  }
+  if (rolledBackFromFloor !== null) {
+    const targetFloor = Number(floor);
+    const keepRow = (row) => row?.locked || row?.sourceFloor == null || Number(row.sourceFloor) <= targetFloor;
+    next.events = next.events.filter(keepRow);
+    next.characters = next.characters.filter(keepRow);
+    next.threads = next.threads.filter(keepRow);
+    next.world = next.world.filter(keepRow);
+    next.items = next.items.filter(keepRow);
+    if (Number.isFinite(Number(next.lastSupplementFloor))) {
+      next.lastSupplementFloor = Math.min(Number(next.lastSupplementFloor), targetFloor);
+    }
   }
 
   const now = Date.now();
@@ -657,12 +687,13 @@ export function buildVaultSupplementPrompt({
   floorRange = [0, 0],
   mvuDiffSummary = '',
   anchors = {},
+  cardId = null,
   campusStage = 0,
   luanhongUnlocked = false,
   memoryPrompts = null,
   stContext = null,
 } = {}) {
-  const vis = evaluateLuanhongVisibility({ campusStage, luanhongUnlocked });
+  const vis = evaluateLuanhongVisibility({ cardId, campusStage, explicitlyUnlocked: luanhongUnlocked });
   const [startF, endF] = floorRange;
   const slice = [];
   for (let i = Math.max(0, startF); i <= Math.min(messages.length - 1, endF); i += 1) {
@@ -718,8 +749,8 @@ export function buildVaultSupplementPrompt({
   };
 }
 
-export function parseVaultSupplementJson(rawText, { campusStage = 0, luanhongUnlocked = false } = {}) {
-  const vis = evaluateLuanhongVisibility({ campusStage, luanhongUnlocked });
+export function parseVaultSupplementJson(rawText, { cardId = null, campusStage = 0, luanhongUnlocked = false } = {}) {
+  const vis = evaluateLuanhongVisibility({ cardId, campusStage, explicitlyUnlocked: luanhongUnlocked });
   const text = String(rawText || '').trim();
   const match = text.match(/\{[\s\S]*\}/);
   if (!match) return null;
@@ -755,10 +786,11 @@ export function extractLocalVaultSupplement({
   messages = [],
   floorRange = [0, 0],
   anchors = {},
+  cardId = null,
   campusStage = 0,
   luanhongUnlocked = false,
 } = {}) {
-  const vis = evaluateLuanhongVisibility({ campusStage, luanhongUnlocked });
+  const vis = evaluateLuanhongVisibility({ cardId, campusStage, explicitlyUnlocked: luanhongUnlocked });
   const [startF, endF] = floorRange;
   const snippets = [];
   const quotes = [];
@@ -1029,14 +1061,18 @@ export function buildVaultPromptInjection({
   placeName = '',
   recentText = '',
   liveMessages = null,
+  cardId = null,
   campusStage = 0,
   luanhongUnlocked = false,
 } = {}) {
-  const budgetChars =
-    Number.isFinite(Number(maxChars)) && Number(maxChars) > 0
-      ? Number(maxChars)
+  const hasExplicitMax = maxChars !== null && maxChars !== undefined && maxChars !== '' && Number.isFinite(Number(maxChars));
+  const unlimitedBudget = hasExplicitMax && Number(maxChars) <= 0;
+  const budgetChars = unlimitedBudget
+    ? 0
+    : hasExplicitMax && Number(maxChars) > 0
+      ? Math.round(Number(maxChars))
       : VAULT_BUDGET_CHARS[budgetPreset] || VAULT_BUDGET_CHARS.balanced;
-  const vis = evaluateLuanhongVisibility({ campusStage, luanhongUnlocked });
+  const vis = evaluateLuanhongVisibility({ cardId, campusStage, explicitlyUnlocked: luanhongUnlocked });
   const { filtered, hiddenCount } = filterVaultByLiveMessages(vault, liveMessages);
 
   const presentSet = new Set(normalizeStrList(presentActorNames, 20, 32));
@@ -1049,19 +1085,37 @@ export function buildVaultPromptInjection({
   let usedChars = 0;
 
   const tryPush = (section, label, text, id = '') => {
-    const safe = scrubLuanhongLeak(cleanText(text, 360), vis);
+    const safe = scrubLuanhongLeak(cleanText(text, unlimitedBudget ? 100000 : 360), vis);
     if (!safe) return false;
     const line = `- ${safe}`;
-    if (usedChars + line.length + 2 > budgetChars) return false;
+    if (!unlimitedBudget && usedChars + line.length + 2 > budgetChars) return false;
     lines.push({ section, line });
     usedChars += line.length + 1;
     included.push({ section, id, label, chars: line.length });
     return true;
   };
 
-  // Layer 1: 玩家置顶备忘（最高优先级）
+  // Layer 1: 玩家置顶备忘（最高优先级，完整保留多行铁律，不压平换行）
   if (filtered.playerMemo) {
-    tryPush('玩家铁律与备忘', 'playerMemo', filtered.playerMemo, 'playerMemo');
+    const memoLines = String(filtered.playerMemo)
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((l) => scrubLuanhongLeak(l.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').trim(), vis))
+      .filter(Boolean);
+    const memoBody = unlimitedBudget ? memoLines.join('\n') : memoLines.join('\n').slice(0, 600);
+    if (memoBody) {
+      const remaining = unlimitedBudget ? memoBody.length : Math.max(0, budgetChars - usedChars - 4);
+      const clipped = remaining > 0 ? memoBody.slice(0, remaining) : '';
+      if (clipped) {
+        const formatted = clipped
+          .split('\n')
+          .map((l) => `- ${l}`)
+          .join('\n');
+        lines.push({ section: '玩家铁律与备忘', line: formatted });
+        usedChars += formatted.length + 1;
+        included.push({ section: '玩家铁律与备忘', id: 'playerMemo', label: 'playerMemo', chars: formatted.length });
+      }
+    }
   }
 
   // Layer 2: 在场或近期提及的人物记忆
@@ -1098,8 +1152,11 @@ export function buildVaultPromptInjection({
     const hasWitnessLimit = Array.isArray(t.witnesses) && t.witnesses.length > 0;
     if (hasWitnessLimit && presentSet.size > 0) {
       const anyWitnessPresent = t.witnesses.some((w) => presentSet.has(w));
+      const hasOutsiderPresent = [...presentSet].some(
+        (p) => p !== '主角' && p !== '你' && !t.witnesses.includes(p),
+      );
       const mentionedNow = recentStr.includes(t.title);
-      if (!anyWitnessPresent && !mentionedNow) {
+      if (hasOutsiderPresent || (!anyWitnessPresent && !mentionedNow)) {
         blockedByEarmusi.push({ id: t.id, title: t.title, witnesses: t.witnesses });
         continue;
       }
@@ -1181,7 +1238,8 @@ export function buildVaultPromptInjection({
     chunks.push(`[${sec}]`);
     chunks.push(...secLines);
   }
-  const promptText = chunks.join('\n').slice(0, budgetChars + 120);
+  const joined = chunks.join('\n');
+  const promptText = unlimitedBudget ? joined : joined.slice(0, budgetChars + 120);
 
   return {
     promptText,
@@ -1200,11 +1258,11 @@ export function buildVaultPromptInjection({
 export function buildActorVaultContext(
   vault,
   actorName,
-  { maxChars = 420, campusStage = 0, luanhongUnlocked = false, liveMessages = null } = {},
+  { maxChars = 420, cardId = null, campusStage = 0, luanhongUnlocked = false, liveMessages = null } = {},
 ) {
   const name = cleanText(actorName, 36);
   if (!name || !vault) return '';
-  const vis = evaluateLuanhongVisibility({ campusStage, luanhongUnlocked });
+  const vis = evaluateLuanhongVisibility({ cardId, campusStage, explicitlyUnlocked: luanhongUnlocked });
   const { filtered } = filterVaultByLiveMessages(vault, liveMessages);
   const parts = [];
 
@@ -1220,7 +1278,12 @@ export function buildActorVaultContext(
   }
 
   const relThreads = filtered.threads
-    .filter((t) => t.status === 'active' && ((t.parties || []).includes(name) || (t.witnesses || []).includes(name) || t.detail.includes(name)))
+    .filter((t) => {
+      if (t.status !== 'active') return false;
+      const hasWitnessLimit = Array.isArray(t.witnesses) && t.witnesses.length > 0;
+      if (hasWitnessLimit && !t.witnesses.includes(name)) return false;
+      return (t.parties || []).includes(name) || (t.witnesses || []).includes(name) || t.detail.includes(name);
+    })
     .slice(0, 2);
   if (relThreads.length) {
     parts.push(`【约定/秘密】${relThreads.map((t) => `${t.title}（${t.detail}）`).join('；')}`);
@@ -1248,9 +1311,9 @@ export function buildActorVaultContext(
  */
 export function extractVaultStoneHighlights(
   vault,
-  { campusStage = 0, luanhongUnlocked = false, liveMessages = null } = {},
+  { cardId = null, campusStage = 0, luanhongUnlocked = false, liveMessages = null } = {},
 ) {
-  const vis = evaluateLuanhongVisibility({ campusStage, luanhongUnlocked });
+  const vis = evaluateLuanhongVisibility({ cardId, campusStage, explicitlyUnlocked: luanhongUnlocked });
   const { filtered } = filterVaultByLiveMessages(vault, liveMessages);
   const clean = (s, max = 60) => scrubLuanhongLeak(cleanText(s, max), vis);
 

@@ -561,9 +561,19 @@ async function bootstrap() {
     }
   };
 
+  function syncWidgetMenuLabel() {
+    const toggleLabel = document.getElementById('jinhe-os-toggle-ball-label');
+    if (toggleLabel && sideWidget?.isHidden) {
+      toggleLabel.textContent = sideWidget.isHidden() ? '显示金河悬浮球' : '隐藏金河悬浮球';
+    }
+  }
+
   function mountExtensionsMenuButton() {
     if (typeof document === 'undefined') return false;
-    if (document.getElementById(MENU_ITEM_ID)) return true;
+    if (document.getElementById(MENU_ITEM_ID)) {
+      syncWidgetMenuLabel();
+      return true;
+    }
     const menu = document.getElementById('extensionsMenu');
     if (!menu) return false;
 
@@ -575,12 +585,31 @@ async function bootstrap() {
     const icon = document.createElement('i');
     icon.className = 'fa-solid fa-scroll';
     const label = document.createElement('span');
-    label.textContent = '金河宇宙 · 万世留痕';
+    label.textContent = '金河宇宙 1.0 正式版';
 
     item.appendChild(icon);
     item.appendChild(label);
     item.addEventListener('click', () => drawer?.open('overview'));
     menu.appendChild(item);
+
+    const toggleItem = document.createElement('div');
+    toggleItem.id = 'jinhe-os-toggle-ball-item';
+    toggleItem.className = 'list-group-item flex-container flexGap5 interactable';
+    toggleItem.tabIndex = 0;
+    const tIcon = document.createElement('i');
+    tIcon.className = 'fa-solid fa-eye';
+    const tLabel = document.createElement('span');
+    tLabel.id = 'jinhe-os-toggle-ball-label';
+    tLabel.textContent = sideWidget?.isHidden?.() ? '显示金河悬浮球' : '隐藏金河悬浮球';
+    toggleItem.appendChild(tIcon);
+    toggleItem.appendChild(tLabel);
+    toggleItem.addEventListener('click', () => {
+      if (!sideWidget?.toggleHidden) return;
+      const nowHidden = sideWidget.toggleHidden();
+      if (nowHidden) companionPanel?.close?.();
+      syncWidgetMenuLabel();
+    });
+    menu.appendChild(toggleItem);
     return true;
   }
 
@@ -1022,13 +1051,21 @@ async function bootstrap() {
       onOpenMediaForActor: (actor) => drawer?.openMediaForActor?.(actor),
       onOpenMediaForMoment: (moment) => drawer?.openMediaForMoment?.(moment),
       onToggleFloorIllust: (next) => floorIllustCtrl?.setEnabled?.(next),
+      onHideSideBall: () => sideWidget?.setHidden?.(true),
       onLayerOpen: () => mobileBackGuard?.pushSentinel?.(),
       onToast: showToast,
     });
     sideWidget = createSideArtifactWidget({
       onOpen: () => companionPanel?.toggle(),
+      onVisibilityChange: (hidden) => {
+        syncWidgetMenuLabel();
+        if (hidden) {
+          showToast('金河悬浮球已隐藏，随时可在输入框左侧「魔法棒扩展菜单」里重新显示', 'info');
+        }
+      },
     });
     sideWidget.mount(document.body);
+    syncWidgetMenuLabel();
     achievementToasts = createAchievementToastStack({
       onGotoArchive: () => drawer?.open('stones'),
     });

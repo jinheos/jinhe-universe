@@ -86,6 +86,7 @@ export function createCompanionPanel({
   onOpenMediaForActor,
   onOpenMediaForMoment,
   onToggleFloorIllust,
+  onHideSideBall,
   onLayerOpen,
   onToast,
 } = {}) {
@@ -142,6 +143,18 @@ export function createCompanionPanel({
             if (typeof onOpenHub === 'function') onOpenHub('overview');
           },
         }),
+        typeof onHideSideBall === 'function'
+          ? el('button', {
+              type: 'button',
+              className: 'jh-btn jh-btn-xs jh-btn-ghost',
+              text: '隐藏球',
+              title: '关闭桌面悬浮球（可在酒馆「魔法棒扩展菜单」里随时重新显示）',
+              onClick: () => {
+                onHideSideBall();
+                close();
+              },
+            })
+          : null,
         el('button', {
           type: 'button',
           className: 'jh-btn jh-btn-xs jh-btn-ghost',

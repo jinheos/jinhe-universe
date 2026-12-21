@@ -2213,6 +2213,34 @@ body.jh-companion-open #jinhe-os-capsule {
   touch-action: none;
   cursor: grab;
   user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jh-side-artifact[hidden] {
+  display: none !important;
+}
+
+.jh-side-artifact-close {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 13px;
+  line-height: 1;
+  color: inherit;
+  opacity: 0.72;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.jh-side-artifact-close:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.22);
 }
 
 .jh-side-artifact.is-dragging {

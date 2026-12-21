@@ -29,7 +29,7 @@ import { renderCharacterHubPanel, selectCharacterInHub } from './panels/characte
 import { renderChronicleHubPanel } from './panels/chronicle_hub_panel.js';
 import { renderAnnalsPanel, resetAnnalsPanelTransientState } from './panels/annals_panel.js';
 import { captureFocusTrigger, enhanceImageEl, focusContainer, restoreFocus } from './modal_a11y.js';
-import { bindFloatingResize } from './floating_drag.js';
+import { bindFloatingDrag, bindFloatingResize } from './floating_drag.js';
 
 const SAFE_MEDIA_DOWNLOAD_URL_RE = /^(?:https?:\/\/|\/|blob:|data:image\/(?:png|jpe?g|webp|gif);base64,)/i;
 
@@ -193,6 +193,13 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
       onClick: () => {
         const next = !panel.classList.contains('is-fullscreen');
         panel.classList.toggle('is-fullscreen', next);
+        if (next) {
+          panel.style.position = '';
+          panel.style.left = '';
+          panel.style.top = '';
+          panel.style.right = '';
+          panel.style.bottom = '';
+        }
         syncFullscreenBtn(next);
       },
     });
@@ -247,6 +254,19 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
     panel.appendChild(bodyHost);
     rootOverlay.appendChild(panel);
     document.body.appendChild(rootOverlay);
+    header.title = '按住顶部标题栏可自由拖动窗口位置';
+    bindFloatingDrag(
+      header,
+      panel,
+      'jinhe-drawer-pos-v1',
+      () => panel.offsetWidth || 880,
+      () => panel.offsetHeight || 620,
+      {
+        detachToFixed: true,
+        onDragStart: () => panel.classList.add('is-dragging'),
+        onDragEnd: () => panel.classList.remove('is-dragging'),
+      },
+    );
     unbindDrawerResize = bindFloatingResize(panel, 'jinhe-drawer-size-v1', {
       minWidth: 380,
       minHeight: 360,

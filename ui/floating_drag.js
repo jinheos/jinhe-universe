@@ -64,70 +64,62 @@ export function bindFloatingDrag(
   posKey,
   getWidth = () => 44,
   getHeight = () => 44,
-  { onDragStart, onDragEnd } = {},
+  { onDragStart, onDragEnd, detachToFixed = false } = {},
 ) {
   if (!handle || !target) return () => {};
 
   let dragging = false;
   let moved = false;
+  let activePointerId = null;
   let startX = 0;
   let startY = 0;
   let baseLeft = 0;
   let baseTop = 0;
 
-  const isMobileViewport = () => typeof window !== 'undefined' && Number(window.innerWidth || 0) <= 767;
-  const clearInlineDragPos = () => {
-    if (!target?.style) return;
-    target.style.left = '';
-    target.style.top = '';
-    target.style.right = '';
-    target.style.bottom = '';
-  };
+  if (handle.style) {
+    if (!handle.style.touchAction) handle.style.touchAction = 'none';
+  }
 
   const saved = readSavedPos(posKey);
-  if (saved && !isMobileViewport()) {
+  if (saved) {
+    if (detachToFixed && target.style) target.style.position = 'fixed';
     applyClampedPosition(target, saved.x, saved.y, getWidth(), getHeight());
   }
 
-  const onPointerDown = (e) => {
-    if (isMobileViewport()) return;
-    if (e.button !== undefined && e.button !== 0) return;
-    if (
-      handle !== target &&
-      typeof e.target?.closest === 'function' &&
-      e.target.closest('button, select, input, textarea, a, option')
-    ) {
-      return;
-    }
-    dragging = true;
-    moved = false;
-    startX = e.clientX;
-    startY = e.clientY;
-    const rect = target.getBoundingClientRect
-      ? target.getBoundingClientRect()
-      : { left: 0, top: 0 };
-    baseLeft = rect.left;
-    baseTop = rect.top;
-    try {
-      handle.setPointerCapture?.(e.pointerId);
-    } catch {
-      // ignore
-    }
-    if (typeof onDragStart === 'function') onDragStart();
-  };
-
   const onPointerMove = (e) => {
     if (!dragging) return;
+    if (activePointerId !== null && e.pointerId !== undefined && e.pointerId !== activePointerId) return;
     const dx = e.clientX - startX;
     const dy = e.clientY - startY;
     if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
     if (!moved) return;
+    e.preventDefault?.();
+    if (detachToFixed && target.style && target.style.position !== 'fixed') {
+      target.style.position = 'fixed';
+    }
     applyClampedPosition(target, baseLeft + dx, baseTop + dy, getWidth(), getHeight());
+  };
+
+  const detachWindowListeners = () => {
+    if (typeof globalThis.removeEventListener === 'function') {
+      globalThis.removeEventListener('pointermove', onPointerMove);
+      globalThis.removeEventListener('pointerup', onPointerUp);
+      globalThis.removeEventListener('pointercancel', onPointerCancel);
+    }
   };
 
   const finish = (e, cancelled = false) => {
     if (!dragging) return;
+    if (activePointerId !== null && e?.pointerId !== undefined && e.pointerId !== activePointerId) return;
     dragging = false;
+    const pid = activePointerId;
+    activePointerId = null;
+    detachWindowListeners();
+    try {
+      if (pid !== null) handle.releasePointerCapture?.(pid);
+    } catch {
+      // ignore
+    }
     if (typeof onDragEnd === 'function') onDragEnd(!cancelled && moved);
     if (!cancelled && moved) {
       const rect = target.getBoundingClientRect
@@ -145,11 +137,41 @@ export function bindFloatingDrag(
 
   const onPointerUp = (e) => finish(e, false);
   const onPointerCancel = (e) => finish(e, true);
-  const onResize = () => {
-    if (isMobileViewport()) {
-      clearInlineDragPos();
+
+  const onPointerDown = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (target.classList?.contains?.('is-fullscreen')) return;
+    if (
+      handle !== target &&
+      typeof e.target?.closest === 'function' &&
+      e.target.closest('button, select, input, textarea, a, option')
+    ) {
       return;
     }
+    dragging = true;
+    moved = false;
+    activePointerId = e.pointerId ?? null;
+    startX = e.clientX;
+    startY = e.clientY;
+    const rect = target.getBoundingClientRect
+      ? target.getBoundingClientRect()
+      : { left: 0, top: 0 };
+    baseLeft = rect.left;
+    baseTop = rect.top;
+    if (typeof globalThis.addEventListener === 'function') {
+      globalThis.addEventListener('pointermove', onPointerMove, { passive: false });
+      globalThis.addEventListener('pointerup', onPointerUp);
+      globalThis.addEventListener('pointercancel', onPointerCancel);
+    }
+    try {
+      handle.setPointerCapture?.(e.pointerId);
+    } catch {
+      // ignore
+    }
+    if (typeof onDragStart === 'function') onDragStart();
+  };
+
+  const onResize = () => {
     const pos = readSavedPos(posKey);
     if (pos) {
       const clamped = applyClampedPosition(target, pos.x, pos.y, getWidth(), getHeight());
@@ -158,18 +180,13 @@ export function bindFloatingDrag(
   };
 
   handle.addEventListener('pointerdown', onPointerDown);
-  handle.addEventListener('pointermove', onPointerMove);
-  handle.addEventListener('pointerup', onPointerUp);
-  handle.addEventListener('pointercancel', onPointerCancel);
   if (typeof globalThis.addEventListener === 'function') {
     globalThis.addEventListener('resize', onResize);
   }
 
   return () => {
+    detachWindowListeners();
     handle.removeEventListener('pointerdown', onPointerDown);
-    handle.removeEventListener('pointermove', onPointerMove);
-    handle.removeEventListener('pointerup', onPointerUp);
-    handle.removeEventListener('pointercancel', onPointerCancel);
     if (typeof globalThis.removeEventListener === 'function') {
       globalThis.removeEventListener('resize', onResize);
     }
@@ -463,6 +480,7 @@ export function bindFloatingResize(
 export const ALL_FLOATING_POS_KEYS = Object.freeze([
   'jinhe-side-artifact-pos-v1',
   'jinhe-side-artifact-pos-v2',
+  'jinhe-drawer-pos-v1',
   'jinhe-companion-panel-pos-v1',
   'jinhe-dossier-window-pos-v1',
   'jinhe-visit-window-pos-v1',
@@ -498,6 +516,7 @@ export function resetAllFloatingPositions() {
     const node = document.getElementById?.(id);
     if (!node || !node.style) continue;
     node.classList?.remove?.('is-fullscreen');
+    node.style.position = '';
     node.style.left = '';
     node.style.top = '';
     node.style.right = '';

@@ -233,27 +233,25 @@ export function createCompanionPanel({
 
     applyVisualPrefs();
     document.body.appendChild(panelEl);
-    if ((Number(globalThis.innerWidth) || 1280) >= 768) {
-      header.title = '按住顶部可自由拖动位置，拖拽四边或四角可自由调整大小（双击边缘复位）';
-      unbindPanelDrag = bindFloatingDrag(
-        header,
-        panelEl,
-        COMPANION_POS_KEY,
-        () => panelEl?.offsetWidth || 368,
-        () => panelEl?.offsetHeight || 560,
-        {
-          onDragStart: () => panelEl?.classList.add('is-dragging'),
-          onDragEnd: () => panelEl?.classList.remove('is-dragging'),
-        },
-      );
-      unbindPanelResize = bindFloatingResize(panelEl, COMPANION_SIZE_KEY, {
-        minWidth: 280,
-        minHeight: 300,
-        pad: 8,
-        centered: false,
-        posKey: COMPANION_POS_KEY,
-      });
-    }
+    header.title = '按住顶部可自由拖动位置，拖拽四边或四角可自由调整大小（双击边缘复位）';
+    unbindPanelDrag = bindFloatingDrag(
+      header,
+      panelEl,
+      COMPANION_POS_KEY,
+      () => panelEl?.offsetWidth || 368,
+      () => panelEl?.offsetHeight || 560,
+      {
+        onDragStart: () => panelEl?.classList.add('is-dragging'),
+        onDragEnd: () => panelEl?.classList.remove('is-dragging'),
+      },
+    );
+    unbindPanelResize = bindFloatingResize(panelEl, COMPANION_SIZE_KEY, {
+      minWidth: 280,
+      minHeight: 300,
+      pad: 8,
+      centered: false,
+      posKey: COMPANION_POS_KEY,
+    });
     return panelEl;
   }
 

@@ -1803,9 +1803,9 @@
 
 @media (max-width: 767px) {
   .jh-companion {
-    /* 部分酒馆主题的定位容器高度为零，直接按可见视口计算。 */
-    top: calc(100dvh - min(62dvh, 480px) - 8px) !important;
-    left: 8px !important;
+    /* 部分酒馆主题的定位容器高度为零，直接按可见视口计算（不加 !important 以便允许用户自由拖动）。 */
+    top: calc(100dvh - min(62dvh, 480px) - 8px);
+    left: 8px;
     right: auto;
     bottom: auto;
     width: calc(100vw - 16px);
@@ -2565,12 +2565,15 @@ body.jh-companion-open #jinhe-os-capsule {
 /* =====================================================================
  * 可拖拽非遮罩「细察密档」浮窗（纯 DOM，不锁屏，可拖移、可拉大小、可折起）
  * ===================================================================== */
-.jh-comp-head {
+.jh-comp-head,
+.jh-header {
   cursor: grab;
   user-select: none;
+  touch-action: none;
 }
 
-.jh-companion.is-dragging .jh-comp-head {
+.jh-companion.is-dragging .jh-comp-head,
+.jh-panel.is-dragging .jh-header {
   cursor: grabbing;
 }
 

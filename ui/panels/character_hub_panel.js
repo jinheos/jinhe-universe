@@ -86,6 +86,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
   const [listRes, presetRes] = await Promise.all([
     api.characterStudio.list({ cardId }),
     api.characterStudio.listPromptPresets ? api.characterStudio.listPromptPresets() : Promise.resolve({ ok: true, data: { all: [], custom: [], activePresetId: '' } }),
+    api.media?.ensureCardPacks ? api.media.ensureCardPacks({ cardId }).catch(() => null) : Promise.resolve(null),
   ]);
   const characters = listRes?.ok ? listRes.data?.characters || [] : [];
   const promptPresets = presetRes?.ok ? presetRes.data?.all || [] : [];

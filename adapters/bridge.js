@@ -358,6 +358,34 @@ export function createJinheUniverseAPI({
   const mediaSecretVault = mediaVault || new MediaSecretVault();
   const mediaPackRegistry = createMediaPackRegistry();
   const autoLoadedMediaPackUrls = new Set();
+  const MEDIA_PACK_URLS_KEY = 'jinhe-os-media-pack-urls-v1';
+  const BUILTIN_CARD_MEDIA_PACKS = {
+    'jinhe.modern.county': [
+      'https://pub-c5b60a181e7842aab0936ffe5839182c.r2.dev/nightmarket/manifest.json',
+    ],
+  };
+
+  function readSavedMediaPackUrls() {
+    try {
+      if (typeof localStorage === 'undefined') return [];
+      const raw = localStorage.getItem(MEDIA_PACK_URLS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.map((u) => String(u || '').trim()).filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveMediaPackUrl(url) {
+    try {
+      if (typeof localStorage === 'undefined' || !url) return;
+      const list = readSavedMediaPackUrls();
+      if (!list.includes(url)) {
+        list.push(url);
+        localStorage.setItem(MEDIA_PACK_URLS_KEY, JSON.stringify(list.slice(-20)));
+      }
+    } catch {}
+  }
   const chronicleEngine = createChronicleEngine({ store, assistants: scribeAssistants, getSTContext });
   const worldLauncher = launcher || createWorldLauncher();
   let cachedSoundEnabled = false;
@@ -2721,6 +2749,13 @@ export function createJinheUniverseAPI({
             }
           }
           const pack = mediaPackRegistry.register(raw, { baseUrl: inferredBase });
+          if (typeof manifestOrUrl === 'string') {
+            const trimmed = manifestOrUrl.trim();
+            if (trimmed) {
+              autoLoadedMediaPackUrls.add(trimmed);
+              saveMediaPackUrl(trimmed);
+            }
+          }
           return okResp(requestId, {
             packId: pack.packId,
             cardId: pack.cardId,
@@ -2731,6 +2766,26 @@ export function createJinheUniverseAPI({
         } catch (err) {
           return errResp(requestId, 'MEDIA_PACK_REGISTER_FAILED', err?.message || '图包注册失败');
         }
+      },
+
+      async ensureCardPacks({ cardId = '', requestId = null } = {}) {
+        const ctx = getSessionContext();
+        const cid = String(cardId || ctx?.cardId || '').trim();
+        const builtin = BUILTIN_CARD_MEDIA_PACKS[cid] || [];
+        const saved = readSavedMediaPackUrls();
+        const urls = [...new Set([...builtin, ...saved])];
+        const pending = [];
+        for (const u of urls) {
+          if (!u || autoLoadedMediaPackUrls.has(u)) continue;
+          autoLoadedMediaPackUrls.add(u);
+          pending.push(
+            api.media.registerPack(u).catch(() => {
+              autoLoadedMediaPackUrls.delete(u);
+            }),
+          );
+        }
+        if (pending.length) await Promise.all(pending);
+        return okResp(requestId, mediaPackRegistry.list({}));
       },
 
       listPacks({ cardId = '', requestId = null } = {}) {

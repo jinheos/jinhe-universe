@@ -73,6 +73,11 @@ export function createAtlasView({ api, getSession, toast }) {
   let state = {
     initializedForSession: null,
     layerId: 'planet',
+    activeLocalMapId: '',
+    selectedSpotId: '',
+    localMapZoom: 1,
+    localMapZoneFilter: '',
+    localMapLighting: 'auto', // 'auto' | 'day' | 'night'
     volumeIndex: 1,
     volume: 1,
     edition: 'auto',
@@ -89,7 +94,55 @@ export function createAtlasView({ api, getSession, toast }) {
     zoom: 1,
   };
 
-  function matchActorsToNodes(nodes, actors, atlas, layerId, volumeIndex, sess) {
+  function resolvePluginAssetUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^(?:https?:\/\/|\/(?!\/)|blob:|data:image\/)/i.test(s)) return s;
+    if (/^assets\//i.test(s)) {
+      try {
+        return new URL(`../${s}`, import.meta.url).href;
+      } catch {
+        return s;
+      }
+    }
+    return '';
+  }
+
+  function isNightTimeText(timeText) {
+    const s = String(timeText || '').trim();
+    if (!s) return false;
+    if (/(夜晚|深夜|凌晨|午夜|半夜|晚间|夜里|入夜|子时|亥时|丑时)/.test(s)) return true;
+    const m = s.match(/(?:^|[^\d])(\d{1,2})\s*[:：]\s*\d{2}/);
+    if (m) {
+      const hour = Number(m[1]);
+      if (Number.isFinite(hour) && (hour >= 19 || hour < 6)) return true;
+    }
+    return false;
+  }
+
+  function draftAtlasPrompt(promptText, btn, resetLabel) {
+    const ta = typeof document !== 'undefined' ? document.getElementById('send_textarea') : null;
+    if (ta) {
+      if (!ta.value.includes(promptText)) ta.value += (ta.value ? '\n' : '') + promptText;
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      if (btn) {
+        btn.textContent = '已拟入 ✓';
+        setTimeout(() => { btn.textContent = resetLabel; }, 1600);
+      }
+      return true;
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(promptText).catch(() => {});
+      if (btn) {
+        btn.textContent = '已复制 ✓';
+        setTimeout(() => { btn.textContent = resetLabel; }, 1600);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function matchActorsToNodes(nodes, actors, atlas, layerId, volumeIndex, sess, placeDirectory = []) {
     const byNode = new Map();
     const matchedList = [];
     if (!Array.isArray(nodes) || !nodes.length || !Array.isArray(actors) || !actors.length) {
@@ -100,30 +153,43 @@ export function createAtlasView({ api, getSession, toast }) {
       campusStage: sess?.campusStage ?? 0,
       luanhongUnlocked: Boolean(sess?.luanhongUnlocked),
     };
+    const nodeById = new Map();
     const nodeIndex = nodes.map((node) => {
       const displayName = resolveNodeDisplayName(atlas, layerId, node, volumeIndex, visOpts);
       const zoneName = node.zone ? resolveZoneDisplayName(atlas, node.zone, volumeIndex) : '';
       const aliases = Array.isArray(node.aliases) ? node.aliases.filter(Boolean) : [];
-      return { node, displayName, zoneName, aliases };
+      const item = { node, displayName, zoneName, aliases };
+      nodeById.set(node.id, item);
+      return item;
     });
+    const dirList = Array.isArray(placeDirectory) ? placeDirectory : [];
+    const resolveDirectoryAtlasItem = (rawText) => {
+      if (!rawText || !dirList.length) return null;
+      const hit = dirList.find(
+        (p) => p?.atlasNodeId && p?.name && (rawText === p.name || rawText.includes(p.name) || p.name.includes(rawText)),
+      );
+      return hit?.atlasNodeId ? nodeById.get(hit.atlasNodeId) || null : null;
+    };
 
     for (const actor of actors) {
       if (!actor?.name) continue;
-      const rawLoc = String(actor.profile?.location || (actor.present ? sess?.placeName : '') || '').trim();
+      const rawLoc = String(actor.profile?.location || (actor.present ? sess?.placeName : '') || actor.profile?.frequentPlaces?.[0] || '').trim();
       if (!rawLoc) continue;
-      let best = null;
-      let bestScore = 0;
-      for (const item of nodeIndex) {
-        let score = 0;
-        if (item.displayName && rawLoc === item.displayName) score = 100;
-        else if (item.node.name && rawLoc === item.node.name) score = 96;
-        else if (item.displayName && item.displayName.length >= 2 && (rawLoc.includes(item.displayName) || item.displayName.includes(rawLoc))) score = 82;
-        else if (item.node.name && item.node.name.length >= 2 && (rawLoc.includes(item.node.name) || item.node.name.includes(rawLoc))) score = 78;
-        else if (item.aliases.some((al) => al.length >= 2 && (rawLoc.includes(al) || al.includes(rawLoc)))) score = 70;
-        else if (item.zoneName && item.zoneName.length >= 2 && rawLoc.includes(item.zoneName)) score = item.node.pin ? 48 : 36;
-        if (score > bestScore) {
-          bestScore = score;
-          best = item;
+      let best = resolveDirectoryAtlasItem(rawLoc);
+      let bestScore = best ? 92 : 0;
+      if (!best) {
+        for (const item of nodeIndex) {
+          let score = 0;
+          if (item.displayName && rawLoc === item.displayName) score = 100;
+          else if (item.node.name && rawLoc === item.node.name) score = 96;
+          else if (item.displayName && item.displayName.length >= 2 && (rawLoc.includes(item.displayName) || item.displayName.includes(rawLoc))) score = 82;
+          else if (item.node.name && item.node.name.length >= 2 && (rawLoc.includes(item.node.name) || item.node.name.includes(rawLoc))) score = 78;
+          else if (item.aliases.some((al) => al.length >= 2 && (rawLoc.includes(al) || al.includes(rawLoc)))) score = 70;
+          else if (item.zoneName && item.zoneName.length >= 2 && rawLoc.includes(item.zoneName)) score = item.node.pin ? 48 : 36;
+          if (score > bestScore) {
+            bestScore = score;
+            best = item;
+          }
         }
       }
       if (best && bestScore >= 36) {
@@ -136,7 +202,7 @@ export function createAtlasView({ api, getSession, toast }) {
     return { byNode, matchedList };
   }
 
-  function ensureCardDefaults(sess) {
+  function ensureCardDefaults(sess, localMaps = []) {
     const cid = sess.cardId || 'jinhe.modern.county';
     const sessionScope = `${cid}::${sess.chatKey || 'standalone'}::${sess.branchKey || 'b.main'}`;
     if (state.initializedForSession === sessionScope) return;
@@ -148,6 +214,11 @@ export function createAtlasView({ api, getSession, toast }) {
     state.showAllLabels = false;
     state.universeOverlayId = '';
     state.zoom = 1;
+    state.localMapZoom = 1;
+    state.localMapZoneFilter = '';
+    const defaultLocal = (Array.isArray(localMaps) ? localMaps : []).find((m) => m?.defaultOpen) || null;
+    state.activeLocalMapId = defaultLocal ? defaultLocal.id : '';
+    state.selectedSpotId = defaultLocal?.spots?.[0]?.placeId || '';
     state.layerId = getDefaultLayerForCard(cid);
     state.zoneFilter = '';
     if (state.layerId === 'planet') state.selectedNodeId = 'jinhe';
@@ -367,7 +438,6 @@ export function createAtlasView({ api, getSession, toast }) {
   async function renderInto(container) {
     const mySeq = ++renderSeq;
     const sess = getSession();
-    ensureCardDefaults(sess);
 
     let atlas;
     try {
@@ -406,6 +476,25 @@ export function createAtlasView({ api, getSession, toast }) {
         ? wanxiangRes.data.actors
         : [...(wanxiangRes.data?.cast || []), ...(wanxiangRes.data?.offStageCast || [])]
       : [];
+    const placeDirectory = wanxiangRes?.ok && Array.isArray(wanxiangRes.data?.placeDirectory)
+      ? wanxiangRes.data.placeDirectory
+      : [];
+    const localMaps = wanxiangRes?.ok && Array.isArray(wanxiangRes.data?.localMaps)
+      ? wanxiangRes.data.localMaps
+      : [];
+    const customLocalMapUrls = settings.localMapImageUrls && typeof settings.localMapImageUrls === 'object'
+      ? settings.localMapImageUrls
+      : {};
+    const customLocalMapNightUrls = settings.localMapNightImageUrls && typeof settings.localMapNightImageUrls === 'object'
+      ? settings.localMapNightImageUrls
+      : {};
+    ensureCardDefaults(sess, localMaps);
+    if (state.activeLocalMapId && !localMaps.some((m) => m.id === state.activeLocalMapId)) {
+      state.activeLocalMapId = '';
+    }
+    const activeLocalMap = state.activeLocalMapId
+      ? localMaps.find((m) => m.id === state.activeLocalMapId) || null
+      : null;
 
     // 将结构化记忆表 v2 中的地点事件与世界格局变化转为舆图朱砂留痕
     const vf = vaultRes?.data?.filtered || { events: [], world: [] };
@@ -464,7 +553,7 @@ export function createAtlasView({ api, getSession, toast }) {
       ...nodesForMap(atlas, state.layerId, state.volumeIndex),
       ...((overlay.packNodesByLayer && overlay.packNodesByLayer[state.layerId]) || []),
     ];
-    const actorLocMap = matchActorsToNodes(layerAllNodes, liveActors, atlas, state.layerId, state.volumeIndex, sess);
+    const actorLocMap = matchActorsToNodes(layerAllNodes, liveActors, atlas, state.layerId, state.volumeIndex, sess, placeDirectory);
     const currentNodes = layerAllNodes.filter(n => !state.zoneFilter || state.layerId !== 'county' || n.zone === state.zoneFilter);
     if (!currentNodes.some((n) => n.id === state.selectedNodeId) && currentNodes.length) {
       state.selectedNodeId = currentNodes[0].id;
@@ -501,16 +590,30 @@ export function createAtlasView({ api, getSession, toast }) {
         }}, mapEditions(atlas).map(([value,text])=>h('option',{value,text,selected:state.edition===value}))),
       ]),
       h('div', { className: 'jh-row-actions' }, [
-        ...(state.layerId==='overview'?[h('button',{type:'button',className:'jh-btn',text:state.zoom===1?'放大地名':'全览地球',onClick:()=>{
+        ...localMaps.map((lm) =>
+          h('button', {
+            type: 'button',
+            className: `jh-btn${activeLocalMap?.id === lm.id ? ' jh-btn-primary' : ''}`,
+            text: `🗺 ${lm.title}`,
+            onClick: () => {
+              state.activeLocalMapId = lm.id;
+              state.selectedSpotId = lm.spots?.[0]?.placeId || '';
+              state.localMapZoneFilter = '';
+              renderInto(container);
+            },
+          }),
+        ),
+        ...(!activeLocalMap && state.layerId==='overview'?[h('button',{type:'button',className:'jh-btn',text:state.zoom===1?'放大地名':'全览地球',onClick:()=>{
           state.zoom=state.zoom===1?2:1;
           renderInto(container);
         }})]:[]),
         ...ATLAS_LAYERS.filter(l=>layers.includes(l.id)).map((l) =>
           h('button', {
             type: 'button',
-            className: `jh-btn${state.layerId === l.id ? ' jh-btn-primary' : ''}`,
+            className: `jh-btn${!activeLocalMap && state.layerId === l.id ? ' jh-btn-primary' : ''}`,
             text: l.id==='world' && state.volumeIndex===0?'废土势力图':l.label,
             onClick: () => {
+              state.activeLocalMapId = '';
               state.layerId = l.id;
               state.zoneFilter = '';
               const first = nodesForMap(atlas,l.id,state.volumeIndex).find(n=>n.id==='rusttown') || nodesForMap(atlas,l.id,state.volumeIndex)[0];
@@ -583,6 +686,414 @@ export function createAtlasView({ api, getSession, toast }) {
       ]),
     ]);
     container.appendChild(toolbar);
+
+    // ── 单卡 2.5D 实景局部地图专属渲染分支 ──
+    if (activeLocalMap) {
+      const spots = Array.isArray(activeLocalMap.spots) ? activeLocalMap.spots : [];
+      const dirById = new Map(placeDirectory.map((p) => [p.id, p]));
+      const dirByName = new Map(placeDirectory.map((p) => [p.name, p]));
+      const enrichedSpots = spots.map((sp) => {
+        const dir = dirById.get(sp.placeId) || dirByName.get(sp.name) || null;
+        return {
+          ...sp,
+          desc: sp.desc || dir?.desc || '',
+          frequentActors: Array.isArray(dir?.frequentActors) ? dir.frequentActors : [],
+        };
+      });
+      const spotActorsMap = new Map();
+      const actorSpotHits = [];
+      for (const actor of liveActors) {
+        if (!actor?.name) continue;
+        const rawLoc = String(actor.profile?.location || (actor.present ? sess?.placeName : '') || actor.profile?.frequentPlaces?.[0] || '').trim();
+        if (!rawLoc) continue;
+        const hit =
+          enrichedSpots.find((sp) => rawLoc === sp.name) ||
+          enrichedSpots.find((sp) => rawLoc.includes(sp.name) || sp.name.includes(rawLoc)) ||
+          enrichedSpots.find((sp) => {
+            const k = sp.name.slice(0, 3);
+            return k.length >= 2 && rawLoc.includes(k);
+          });
+        if (hit) {
+          const arr = spotActorsMap.get(hit.placeId) || [];
+          arr.push(actor);
+          spotActorsMap.set(hit.placeId, arr);
+          actorSpotHits.push({ actor, spot: hit, location: rawLoc });
+        }
+      }
+      const curPlaceStr = String(sess?.placeName || wanxiangRes?.data?.meta?.placeName || '').trim();
+      const currentPlayerSpot = curPlaceStr
+        ? enrichedSpots.find((sp) => curPlaceStr === sp.name || curPlaceStr.includes(sp.name) || sp.name.includes(curPlaceStr)) || null
+        : null;
+      if (!enrichedSpots.some((sp) => sp.placeId === state.selectedSpotId)) {
+        state.selectedSpotId = currentPlayerSpot?.placeId || enrichedSpots[0]?.placeId || '';
+      }
+      const selectedSpot = enrichedSpots.find((sp) => sp.placeId === state.selectedSpotId) || enrichedSpots[0] || null;
+
+      const zones = Array.from(new Set(enrichedSpots.map((sp) => sp.zone).filter(Boolean)));
+      const savedDayUrl = String(customLocalMapUrls[activeLocalMap.id] || '').trim();
+      const savedNightUrl = String(customLocalMapNightUrls[activeLocalMap.id] || '').trim();
+      const declaredDayUrl = resolvePluginAssetUrl(activeLocalMap.imageUrl);
+      const fallbackDayUrl = resolvePluginAssetUrl(activeLocalMap.localFallbackUrl);
+      const declaredNightUrl = resolvePluginAssetUrl(activeLocalMap.nightImageUrl);
+      const fallbackNightUrl = resolvePluginAssetUrl(activeLocalMap.localNightFallbackUrl);
+
+      const hasNightAsset = Boolean(resolvePluginAssetUrl(savedNightUrl) || declaredNightUrl || fallbackNightUrl);
+      const autoIsNight = isNightTimeText(wanxiangRes?.data?.meta?.timeText || '');
+      const effectiveNight =
+        hasNightAsset &&
+        (state.localMapLighting === 'night' || (state.localMapLighting === 'auto' && autoIsNight));
+      const activeImgUrl = effectiveNight
+        ? resolvePluginAssetUrl(savedNightUrl) || declaredNightUrl || fallbackNightUrl
+        : resolvePluginAssetUrl(savedDayUrl) || declaredDayUrl || fallbackDayUrl;
+      const fallbackChain = effectiveNight
+        ? [fallbackNightUrl, resolvePluginAssetUrl(savedDayUrl) || declaredDayUrl, fallbackDayUrl].filter(Boolean)
+        : [fallbackDayUrl].filter(Boolean);
+
+      const lightLabel =
+        state.localMapLighting === 'auto'
+          ? `🌓 昼夜：自动（${effectiveNight ? '夜景' : '日景'}）`
+          : state.localMapLighting === 'night'
+            ? '☾ 夜景预览'
+            : '☀ 日景预览';
+
+      const subBar = h('div', { className: 'jh-card jh-localmap-bar' }, [
+        h('div', { className: 'jh-row-actions' }, [
+          ...(hasNightAsset
+            ? [
+                h('button', {
+                  type: 'button',
+                  className: `jh-btn jh-btn-xs${effectiveNight ? ' jh-btn-primary' : ''}`,
+                  text: lightLabel,
+                  title: '点击切换：跟随游戏时段自动昼夜 / 固定日景 / 固定夜景',
+                  onClick: () => {
+                    state.localMapLighting =
+                      state.localMapLighting === 'auto'
+                        ? 'night'
+                        : state.localMapLighting === 'night'
+                          ? 'day'
+                          : 'auto';
+                    renderInto(container);
+                  },
+                }),
+              ]
+            : []),
+          h('span', { className: 'jh-muted', text: `缩放 ${Math.round(state.localMapZoom * 100)}%` }),
+          h('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: '－',
+            onClick: () => {
+              state.localMapZoom = Math.max(1, Math.round((state.localMapZoom - 0.35) * 100) / 100);
+              renderInto(container);
+            },
+          }),
+          h('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: '＋',
+            onClick: () => {
+              state.localMapZoom = Math.min(2.2, Math.round((state.localMapZoom + 0.35) * 100) / 100);
+              renderInto(container);
+            },
+          }),
+          h('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: '100%',
+            onClick: () => {
+              state.localMapZoom = 1;
+              renderInto(container);
+            },
+          }),
+          h('button', {
+            type: 'button',
+            className: `jh-btn jh-btn-xs${state.localMapZoneFilter === '' ? ' jh-btn-primary' : ''}`,
+            text: '全部分区',
+            onClick: () => {
+              state.localMapZoneFilter = '';
+              renderInto(container);
+            },
+          }),
+          ...zones.map((z) =>
+            h('button', {
+              type: 'button',
+              className: `jh-btn jh-btn-xs${state.localMapZoneFilter === z ? ' jh-btn-primary' : ''}`,
+              text: z,
+              onClick: () => {
+                state.localMapZoneFilter = state.localMapZoneFilter === z ? '' : z;
+                renderInto(container);
+              },
+            }),
+          ),
+          h('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: '← 返回县城街巷',
+            onClick: () => {
+              state.activeLocalMapId = '';
+              state.layerId = activeLocalMap.parentLayer || 'county';
+              if (activeLocalMap.parentNodeId) state.selectedNodeId = activeLocalMap.parentNodeId;
+              renderInto(container);
+            },
+          }),
+        ]),
+      ]);
+
+      // 折叠式图床外链配置（支持日景 + 夜景双直链）
+      const dayUrlInput = h('input', {
+        type: 'url',
+        className: 'jh-input',
+        placeholder: '日景 2.5D 图床直链（如 https://pomf2.lain.la/f/xxx.jpg）',
+        value: savedDayUrl || activeLocalMap.imageUrl || '',
+      });
+      const nightUrlInput = h('input', {
+        type: 'url',
+        className: 'jh-input',
+        placeholder: '夜景 2.5D 图床直链（如 https://pomf2.lain.la/f/yyy.jpg）',
+        value: savedNightUrl || activeLocalMap.nightImageUrl || '',
+      });
+      const urlStatus = h('div', {
+        className: 'jh-muted',
+        text: `当前模式：${effectiveNight ? '☾ 亮灯夜景' : '☀ 白天日景'} · 底图来源：${
+          effectiveNight
+            ? savedNightUrl
+              ? '自定义夜景图床'
+              : activeLocalMap.nightImageUrl
+                ? '卡声明夜景图床'
+                : '随包内置夜景图'
+            : savedDayUrl
+              ? '自定义日景图床'
+              : activeLocalMap.imageUrl
+                ? '卡声明日景图床'
+                : '随包内置日景图'
+        }`,
+      });
+      const urlDetails = h('details', { className: 'jh-localmap-url-box' }, [
+        h('summary', { text: '🔗 图床外链设置（日景 / 夜景直链）' }),
+        h('div', { className: 'jh-localmap-url-form' }, [
+          dayUrlInput,
+          h('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs jh-btn-primary',
+            text: '保存日景',
+            onClick: async () => {
+              const res = await api.atlas?.setLocalMapImageUrl?.({ mapId: activeLocalMap.id, url: dayUrlInput.value, variant: 'day' });
+              if (res?.ok) {
+                if (toast) toast(res.data?.url ? '已切换为自定义日景图床' : '已恢复默认日景底图');
+                renderInto(container);
+              } else if (toast) {
+                toast(res?.error?.message || '链接校验失败');
+              }
+            },
+          }),
+          h('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: '恢复默认',
+            onClick: async () => {
+              const res = await api.atlas?.setLocalMapImageUrl?.({ mapId: activeLocalMap.id, url: '', variant: 'day' });
+              if (res?.ok) {
+                if (toast) toast('已恢复默认日景底图');
+                renderInto(container);
+              }
+            },
+          }),
+        ]),
+        h('div', { className: 'jh-localmap-url-form' }, [
+          nightUrlInput,
+          h('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs jh-btn-primary',
+            text: '保存夜景',
+            onClick: async () => {
+              const res = await api.atlas?.setLocalMapImageUrl?.({ mapId: activeLocalMap.id, url: nightUrlInput.value, variant: 'night' });
+              if (res?.ok) {
+                if (toast) toast(res.data?.url ? '已切换为自定义夜景图床' : '已恢复默认夜景底图');
+                renderInto(container);
+              } else if (toast) {
+                toast(res?.error?.message || '链接校验失败');
+              }
+            },
+          }),
+          h('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: '恢复默认',
+            onClick: async () => {
+              const res = await api.atlas?.setLocalMapImageUrl?.({ mapId: activeLocalMap.id, url: '', variant: 'night' });
+              if (res?.ok) {
+                if (toast) toast('已恢复默认夜景底图');
+                renderInto(container);
+              }
+            },
+          }),
+        ]),
+        urlStatus,
+      ]);
+      subBar.appendChild(urlDetails);
+      container.appendChild(subBar);
+
+      // 人物快捷定位条
+      if (state.showActors && actorSpotHits.length > 0) {
+        container.appendChild(
+          h('div', { className: 'jh-card jh-atlas-actor-bar' }, [
+            h('span', { className: 'jh-muted', text: '校园实时行踪：' }),
+            ...actorSpotHits.map((m) =>
+              h('button', {
+                type: 'button',
+                className: `jh-btn jh-btn-xs${m.spot.placeId === selectedSpot?.placeId ? ' jh-btn-primary' : ''}`,
+                text: `${m.actor.name}${m.actor.present ? '（在场）' : ''} · ${m.spot.name.slice(0, 6)}`,
+                title: `${m.actor.name} → ${m.spot.name}`,
+                onClick: () => {
+                  state.localMapZoneFilter = '';
+                  state.selectedSpotId = m.spot.placeId;
+                  renderInto(container);
+                },
+              }),
+            ),
+          ]),
+        );
+      }
+
+      const zoneColorMap = {
+        院系与教学区: '#2563eb',
+        校内住宿区: '#db2777',
+        校内高危地标: '#d97706',
+        校外紧邻据点: '#7c3aed',
+      };
+
+      const canvasInner = h('div', { className: 'jh-localmap-inner' });
+      canvasInner.style.width = `${Math.round(state.localMapZoom * 100)}%`;
+      canvasInner.style.aspectRatio = activeLocalMap.aspectRatio || '16/9';
+
+      if (activeImgUrl) {
+        const imgEl = h('img', {
+          className: 'jh-localmap-img',
+          src: activeImgUrl,
+          alt: `${activeLocalMap.title}（${effectiveNight ? '夜景' : '日景'}）`,
+          loading: 'eager',
+        });
+        let fbIdx = 0;
+        imgEl.addEventListener('error', () => {
+          while (fbIdx < fallbackChain.length) {
+            const nextUrl = fallbackChain[fbIdx++];
+            if (nextUrl && imgEl.src !== nextUrl) {
+              imgEl.src = nextUrl;
+              return;
+            }
+          }
+          imgEl.style.display = 'none';
+        });
+        canvasInner.appendChild(imgEl);
+      }
+
+      const visibleSpots = state.localMapZoneFilter
+        ? enrichedSpots.filter((sp) => sp.zone === state.localMapZoneFilter)
+        : enrichedSpots;
+
+      for (const sp of visibleSpots) {
+        const isSel = selectedSpot?.placeId === sp.placeId;
+        const isPlayerHere = currentPlayerSpot?.placeId === sp.placeId;
+        const actorsHere = spotActorsMap.get(sp.placeId) || [];
+        const hasPresent = actorsHere.some((a) => a.present);
+        const color = zoneColorMap[sp.zone] || '#9d2420';
+        const showLabel = isSel || isPlayerHere || state.showAllLabels || hasPresent;
+
+        const pin = h('button', {
+          type: 'button',
+          className: `jh-localmap-pin${isSel ? ' is-selected' : ''}${isPlayerHere ? ' is-player' : ''}${hasPresent ? ' is-present' : ''}`,
+          'data-spot-id': sp.placeId,
+          title: `${sp.name}（${sp.zone}）${actorsHere.length ? ` · ${actorsHere.map((a) => a.name).join('、')}` : ''}`,
+          onClick: () => {
+            state.selectedSpotId = sp.placeId;
+            renderInto(container);
+          },
+        });
+        pin.style.left = `${sp.x}%`;
+        pin.style.top = `${sp.y}%`;
+        pin.style.setProperty('--pin-color', color);
+
+        pin.appendChild(h('span', { className: 'jh-localmap-dot' }));
+        if (state.showActors && actorsHere.length > 0) {
+          const badgeText = actorsHere.length === 1 ? actorsHere[0].name.slice(0, 2) : `${actorsHere[0].name.slice(0, 1)}+${actorsHere.length - 1}`;
+          pin.appendChild(h('span', { className: `jh-localmap-actor-badge${hasPresent ? ' is-present' : ''}`, text: badgeText }));
+        }
+        if (showLabel) {
+          pin.appendChild(h('span', { className: 'jh-localmap-label', text: sp.name }));
+        }
+        canvasInner.appendChild(pin);
+      }
+
+      const mapScrollWrap = h('div', { className: 'jh-localmap-viewport' }, [canvasInner]);
+
+      const detailPanel = h('aside', { className: 'jh-card jh-atlas-detail' });
+      if (selectedSpot) {
+        const hereActors = spotActorsMap.get(selectedSpot.placeId) || [];
+        detailPanel.appendChild(h('div', { className: 'jh-card-title', text: selectedSpot.name }));
+        detailPanel.appendChild(h('div', { className: 'jh-kv', text: `${selectedSpot.zone} · 坐标 (${selectedSpot.x}%, ${selectedSpot.y}%)` }));
+        if (selectedSpot.desc) {
+          detailPanel.appendChild(h('div', { className: 'jh-muted', text: selectedSpot.desc }));
+        }
+        const goSpotBtn = h('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-primary',
+          text: '动身前往此处',
+          onClick: () => {
+            draftAtlasPrompt(`我动身前往「${selectedSpot.name}」，四下转转看看能撞见谁。`, goSpotBtn, '动身前往此处');
+          },
+        });
+        detailPanel.appendChild(h('div', { className: 'jh-row-actions' }, [goSpotBtn]));
+
+        if (hereActors.length > 0) {
+          detailPanel.appendChild(
+            h('div', { className: 'jh-distort-box jh-atlas-here-actors' }, [
+              h('div', { className: 'jh-distort-title', text: `此刻在此人物（${hereActors.length} 人）` }),
+              ...hereActors.map((a) => {
+                const findBtn = h('button', {
+                  type: 'button',
+                  className: 'jh-btn jh-btn-xs',
+                  text: '去找ta',
+                  onClick: () => {
+                    draftAtlasPrompt(`我动身前往「${selectedSpot.name}」，顺道找${a.name}碰个面。`, findBtn, '去找ta');
+                  },
+                });
+                return h('div', { className: 'jh-actor-mini-head' }, [
+                  h('span', { text: `· ${a.name}${a.present ? '〔在场〕' : '〔此时段多在此〕'}` }),
+                  findBtn,
+                ]);
+              }),
+            ]),
+          );
+        }
+
+        if (selectedSpot.frequentActors.length > 0) {
+          detailPanel.appendChild(
+            h('div', { className: 'jh-distort-box jh-atlas-subplaces' }, [
+              h('div', { className: 'jh-distort-title', text: `常出没名单（${selectedSpot.frequentActors.length} 人）` }),
+              h(
+                'div',
+                { className: 'jh-beyond-pills' },
+                selectedSpot.frequentActors.map((actorName) => {
+                  const chip = h('button', {
+                    type: 'button',
+                    className: 'jh-beyond-place-chip',
+                    text: actorName,
+                    onClick: () => {
+                      draftAtlasPrompt(`我动身前往「${selectedSpot.name}」，看看能不能碰上${actorName}。`, chip, actorName);
+                    },
+                  });
+                  return chip;
+                }),
+              ),
+            ]),
+          );
+        }
+      }
+
+      const localStage = h('div', { className: 'jh-atlas-stage' }, [mapScrollWrap, detailPanel]);
+      container.appendChild(localStage);
+      return;
+    }
 
     // 人物行踪速览条（点击人物直接定位到其所在地点）
     if (state.showActors && actorLocMap.matchedList.length > 0) {
@@ -715,18 +1226,74 @@ export function createAtlasView({ api, getSession, toast }) {
             }
           },
         });
-        detailPanel.appendChild(h('div', { className: 'jh-row-actions' }, [goBtn, ...drillBtns]));
+        const localMapDrillBtns = localMaps
+          .filter((lm) => lm.parentNodeId && lm.parentNodeId === selectedNode.id)
+          .map((lm) =>
+            h('button', {
+              type: 'button',
+              className: 'jh-btn jh-btn-primary',
+              text: `进入${lm.title} ›`,
+              onClick: () => {
+                state.activeLocalMapId = lm.id;
+                state.selectedSpotId = lm.spots?.[0]?.placeId || '';
+                state.localMapZoneFilter = '';
+                renderInto(container);
+              },
+            }),
+          );
+        detailPanel.appendChild(h('div', { className: 'jh-row-actions' }, [goBtn, ...localMapDrillBtns, ...drillBtns]));
 
         // 展示当前位于此地的人物
         const hereActors = actorLocMap.byNode.get(selectedNode.id) || [];
         if (hereActors.length > 0) {
           detailPanel.appendChild(
             h('div', { className: 'jh-distort-box jh-atlas-here-actors' }, [
-              h('div', { className: 'jh-distort-title', text: `当前在此人物（${hereActors.length} 人）` }),
+              h('div', { className: 'jh-distort-title', text: `当前在此片区人物（${hereActors.length} 人）` }),
               ...hereActors.map((a) => {
+                const subLoc = a.resolvedLocation && a.resolvedLocation !== displayName ? ` · ${a.resolvedLocation}` : '';
                 const rel = a.profile?.relationLabel ? ` · ${a.profile.relationLabel}` : '';
                 const status = a.profile?.currentStatus ? `（${a.profile.currentStatus}）` : '';
-                return h('div', { text: `· ${a.name}${a.present ? '〔在场〕' : ''}${rel}${status}` });
+                return h('div', { text: `· ${a.name}${a.present ? '〔在场〕' : ''}${subLoc}${rel}${status}` });
+              }),
+            ]),
+          );
+        }
+
+        // 展示归属本片区的单卡具体设施与常出没人物速查
+        const subPlaces = placeDirectory.filter((p) => p?.atlasNodeId && p.atlasNodeId === selectedNode.id);
+        if (subPlaces.length > 0) {
+          detailPanel.appendChild(
+            h('div', { className: 'jh-distort-box jh-atlas-subplaces' }, [
+              h('div', { className: 'jh-distort-title', text: `片区设施与寻人速查（${subPlaces.length} 处）` }),
+              ...subPlaces.map((sp) => {
+                const actors = Array.isArray(sp.frequentActors) ? sp.frequentActors : [];
+                const goSubBtn = h('button', {
+                  type: 'button',
+                  className: 'jh-btn jh-btn-xs',
+                  text: '去此地',
+                  onClick: () => {
+                    const pText = `我动身前往「${sp.name}」，四下转转看看能撞见谁。`;
+                    const ta = document.getElementById('send_textarea');
+                    if (ta) {
+                      if (!ta.value.includes(pText)) ta.value += (ta.value ? '\n' : '') + pText;
+                      ta.dispatchEvent(new Event('input', { bubbles: true }));
+                      goSubBtn.textContent = '已拟入 ✓';
+                      setTimeout(() => { goSubBtn.textContent = '去此地'; }, 1600);
+                    } else if (navigator.clipboard?.writeText) {
+                      navigator.clipboard.writeText(pText).catch(() => {});
+                      goSubBtn.textContent = '已复制 ✓';
+                      setTimeout(() => { goSubBtn.textContent = '去此地'; }, 1600);
+                    }
+                  },
+                });
+                return h('div', { className: 'jh-atlas-subplace-item' }, [
+                  h('div', { className: 'jh-actor-mini-head' }, [
+                    h('strong', { text: `${sp.name}（${sp.zone}）` }),
+                    goSubBtn,
+                  ]),
+                  sp.desc ? h('div', { className: 'jh-muted', text: sp.desc }) : null,
+                  actors.length > 0 ? h('div', { className: 'jh-muted', text: `常出没：${actors.join('、')}` }) : null,
+                ]);
               }),
             ]),
           );

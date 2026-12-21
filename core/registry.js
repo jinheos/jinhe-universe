@@ -458,6 +458,10 @@ const KNOWN_DECLARATION_KEYS = new Set([
   'wanxiangPreset',
   'capabilities',
   'runtimeV4',
+  'placeDirectory',
+  'actorPlaces',
+  'localMaps',
+  'mediaPacks',
 ]);
 
 const KNOWN_RUNTIME_V4_KEYS = new Set([
@@ -496,6 +500,9 @@ export function parseCardDeclaration(config, cardId) {
     simulation: null,
     currency: null,
     fields: null,
+    placeDirectory: [],
+    actorPlaces: {},
+    localMaps: [],
     unknownCapabilities: [],
     unknownFields: [],
     invalidFields: [],
@@ -716,6 +723,110 @@ export function parseCardDeclaration(config, cardId) {
     authority.economy = acceptedCaps.includes('economy') ? 'plugin' : 'card';
   }
 
+  const placeDirectory = [];
+  if (Array.isArray(config.placeDirectory)) {
+    const seenPlaceNames = new Set();
+    for (const rawPlace of config.placeDirectory) {
+      if (placeDirectory.length >= 60) break;
+      if (!rawPlace || typeof rawPlace !== 'object' || Array.isArray(rawPlace)) continue;
+      const name = String(rawPlace.name || '').trim().slice(0, 48);
+      if (!name || seenPlaceNames.has(name)) continue;
+      seenPlaceNames.add(name);
+      const frequentActors = Array.isArray(rawPlace.frequentActors)
+        ? rawPlace.frequentActors.map((a) => String(a || '').trim().slice(0, 24)).filter(Boolean).slice(0, 24)
+        : [];
+      placeDirectory.push({
+        id: String(rawPlace.id || `place_${placeDirectory.length + 1}`).trim().slice(0, 48),
+        name,
+        zone: String(rawPlace.zone || '其他区域').trim().slice(0, 24),
+        desc: String(rawPlace.desc || '').trim().slice(0, 140),
+        atlasNodeId: String(rawPlace.atlasNodeId || '').trim().slice(0, 48),
+        frequentActors,
+      });
+    }
+  } else if (config.placeDirectory !== undefined) {
+    invalidFields.push('placeDirectory');
+  }
+
+  const actorPlaces = {};
+  if (config.actorPlaces && typeof config.actorPlaces === 'object' && !Array.isArray(config.actorPlaces)) {
+    let cnt = 0;
+    for (const [rawActor, rawList] of Object.entries(config.actorPlaces)) {
+      if (cnt >= 60) break;
+      const actorName = String(rawActor || '').trim().slice(0, 24);
+      if (!actorName || actorName === '__proto__' || actorName === 'constructor' || actorName === 'prototype') continue;
+      const places = Array.isArray(rawList)
+        ? rawList.map((p) => String(p || '').trim().slice(0, 48)).filter(Boolean).slice(0, 8)
+        : [];
+      if (places.length > 0) {
+        actorPlaces[actorName] = places;
+        cnt += 1;
+      }
+    }
+  } else if (config.actorPlaces !== undefined) {
+    invalidFields.push('actorPlaces');
+  }
+
+  const sanitizeMapUrl = (raw) => {
+    const s = String(raw || '').trim().replace(/\\/g, '/').slice(0, 600);
+    if (!s) return '';
+    if (s.startsWith('//') || /(?:^|\/)\.\.(?:\/|$)/.test(s)) return '';
+    if (/^(?:javascript|vbscript|file):/i.test(s) || /\.svg(?:[?#]|$)/i.test(s) || /svg\+xml/i.test(s)) return '';
+    if (/^https?:\/\//i.test(s)) return s;
+    if (/^\/(?!\/)/.test(s)) return s;
+    if (/^assets\/[A-Za-z0-9_.\-\/]+\.(?:png|jpe?g|webp|avif|gif)$/i.test(s)) return s;
+    return '';
+  };
+
+  const localMaps = [];
+  if (Array.isArray(config.localMaps)) {
+    const seenMapIds = new Set();
+    for (const rawMap of config.localMaps) {
+      if (localMaps.length >= 12) break;
+      if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) continue;
+      const id = String(rawMap.id || '').trim().slice(0, 48);
+      const title = String(rawMap.title || '').trim().slice(0, 48);
+      if (!id || !title || seenMapIds.has(id)) continue;
+      seenMapIds.add(id);
+      const spots = [];
+      if (Array.isArray(rawMap.spots)) {
+        for (const sp of rawMap.spots) {
+          if (spots.length >= 80) break;
+          if (!sp || typeof sp !== 'object' || Array.isArray(sp)) continue;
+          const spName = String(sp.name || '').trim().slice(0, 48);
+          const x = Number(sp.x);
+          const y = Number(sp.y);
+          if (!spName || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+          spots.push({
+            placeId: String(sp.placeId || sp.id || `spot_${spots.length + 1}`).trim().slice(0, 48),
+            name: spName,
+            zone: String(sp.zone || '其他区域').trim().slice(0, 24),
+            x: Math.max(1, Math.min(99, Math.round(x * 10) / 10)),
+            y: Math.max(1, Math.min(99, Math.round(y * 10) / 10)),
+            desc: String(sp.desc || '').trim().slice(0, 140),
+          });
+        }
+      }
+      localMaps.push({
+        id,
+        title,
+        parentLayer: String(rawMap.parentLayer || 'county').trim().slice(0, 24),
+        parentNodeId: String(rawMap.parentNodeId || '').trim().slice(0, 48),
+        aspectRatio: /^\d+(?:\.\d+)?\/\d+(?:\.\d+)?$/.test(String(rawMap.aspectRatio || '').trim())
+          ? String(rawMap.aspectRatio).trim()
+          : '16/9',
+        imageUrl: sanitizeMapUrl(rawMap.imageUrl),
+        localFallbackUrl: sanitizeMapUrl(rawMap.localFallbackUrl),
+        nightImageUrl: sanitizeMapUrl(rawMap.nightImageUrl),
+        localNightFallbackUrl: sanitizeMapUrl(rawMap.localNightFallbackUrl),
+        defaultOpen: Boolean(rawMap.defaultOpen),
+        spots,
+      });
+    }
+  } else if (config.localMaps !== undefined) {
+    invalidFields.push('localMaps');
+  }
+
   return {
     valid: true,
     reason: 'OK',
@@ -728,6 +839,9 @@ export function parseCardDeclaration(config, cardId) {
     simulation,
     currency,
     fields,
+    placeDirectory,
+    actorPlaces,
+    localMaps,
     unknownCapabilities,
     unknownFields,
     invalidFields,

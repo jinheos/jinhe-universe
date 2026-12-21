@@ -201,12 +201,186 @@ function resolvePortraitUrlFromGallery(actor, gallery = [], studioPortraitMap = 
   return hit?.imageUrl || hit?.dataUrl || hit?.url || '';
 }
 
-function buildBeyondStageCard(snap, labels, { api, onNavigate, onBack } = {}) {
+function draftPromptIntoHostInput(promptText, onToast, toastMsg) {
+  try {
+    const ta = typeof document !== 'undefined' ? document.getElementById('send_textarea') : null;
+    if (ta) {
+      if (!ta.value.includes(promptText)) ta.value += (ta.value ? '\n' : '') + promptText;
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      ta.focus?.();
+      if (typeof onToast === 'function') onToast(toastMsg || '已拟入酒馆输入框');
+      return true;
+    }
+  } catch {}
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(promptText).catch(() => {});
+      if (typeof onToast === 'function') onToast(toastMsg || '已复制到剪贴板');
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+function buildBeyondStageCard(snap, labels, { api, onNavigate, onBack, onToast } = {}) {
   const offStage = Array.isArray(snap.offStageCast) ? snap.offStageCast : [];
+  const placeDirectory = Array.isArray(snap.placeDirectory) ? snap.placeDirectory : [];
   const echoes = api?.tingfeng?.listEchoes?.()?.data || [];
-  const box = el('section', { className: 'jh-card jh-beyond-card' }, [
+  let viewMode = 'people'; // 'people' | 'places'
+  let zoneFilter = 'all';
+
+  const box = el('section', { className: 'jh-card jh-beyond-card' });
+  const contentHost = el('div', { className: 'jh-beyond-body' });
+
+  function renderBody() {
+    contentHost.textContent = '';
+    if (placeDirectory.length > 0) {
+      const tabRow = el('div', { className: 'jh-row-actions jh-beyond-mode-row' }, [
+        el('button', {
+          type: 'button',
+          className: `jh-btn jh-btn-xs${viewMode === 'people' ? ' jh-btn-primary' : ''}`,
+          text: `按人寻踪（${offStage.length}）`,
+          onClick: () => { viewMode = 'people'; renderBody(); },
+        }),
+        el('button', {
+          type: 'button',
+          className: `jh-btn jh-btn-xs${viewMode === 'places' ? ' jh-btn-primary' : ''}`,
+          text: `按地逛设施（${placeDirectory.length}）`,
+          onClick: () => { viewMode = 'places'; renderBody(); },
+        }),
+      ]);
+      contentHost.appendChild(tabRow);
+    }
+
+    if (viewMode === 'places' && placeDirectory.length > 0) {
+      const zones = Array.from(new Set(placeDirectory.map((p) => p.zone).filter(Boolean)));
+      if (zones.length > 1) {
+        contentHost.appendChild(
+          el('div', { className: 'jh-beyond-pills' }, [
+            el('button', {
+              type: 'button',
+              className: `jh-beyond-place-chip${zoneFilter === 'all' ? ' is-active' : ''}`,
+              text: '全部区域',
+              onClick: () => { zoneFilter = 'all'; renderBody(); },
+            }),
+            ...zones.map((z) =>
+              el('button', {
+                type: 'button',
+                className: `jh-beyond-place-chip${zoneFilter === z ? ' is-active' : ''}`,
+                text: z,
+                onClick: () => { zoneFilter = z; renderBody(); },
+              }),
+            ),
+          ]),
+        );
+      }
+      const list = zoneFilter === 'all' ? placeDirectory : placeDirectory.filter((p) => p.zone === zoneFilter);
+      for (const spot of list) {
+        const actors = Array.isArray(spot.frequentActors) ? spot.frequentActors : [];
+        contentHost.appendChild(
+          el('div', { className: 'jh-beyond-item' }, [
+            el('div', { className: 'jh-actor-mini-head' }, [
+              el('strong', { text: spot.name }),
+              el('button', {
+                type: 'button',
+                className: 'jh-btn jh-btn-xs',
+                text: '去这里',
+                title: `拟入前往「${spot.name}」到酒馆输入框`,
+                onClick: () => {
+                  draftPromptIntoHostInput(
+                    `我动身前往「${spot.name}」，四下转转看看能撞见谁。`,
+                    onToast,
+                    `已拟入前往「${spot.name}」`,
+                  );
+                },
+              }),
+            ]),
+            spot.desc ? el('div', { className: 'jh-muted', text: spot.desc }) : null,
+            actors.length > 0
+              ? el(
+                  'div',
+                  { className: 'jh-beyond-pills' },
+                  actors.map((actorName) =>
+                    el('button', {
+                      type: 'button',
+                      className: 'jh-beyond-place-chip',
+                      text: actorName,
+                      title: `拟入去「${spot.name}」找${actorName}`,
+                      onClick: () => {
+                        draftPromptIntoHostInput(
+                          `我动身前往「${spot.name}」，顺道找${actorName}碰个面。`,
+                          onToast,
+                          `已拟入去「${spot.name}」找${actorName}`,
+                        );
+                      },
+                    }),
+                  ),
+                )
+              : null,
+          ]),
+        );
+      }
+    } else if (offStage.length > 0) {
+      contentHost.appendChild(el('div', { className: 'jh-beyond-sec-title', text: `暂未在场（${offStage.length}人）` }));
+      for (const actor of offStage) {
+        const p = actor.profile || {};
+        const freq = Array.isArray(p.frequentPlaces) ? p.frequentPlaces : [];
+        const targetLoc = p.location || freq[0] || '';
+        contentHost.appendChild(
+          el('div', { className: 'jh-beyond-item' }, [
+            el('div', { className: 'jh-actor-mini-head' }, [
+              el('strong', { text: actor.name }),
+              el('span', { className: 'jh-muted', text: targetLoc || p.relationLabel || '别处' }),
+            ]),
+            el('div', { className: 'jh-muted', text: p.currentStatus || p.identity || '正各自料理事务。' }),
+            freq.length > 0
+              ? el(
+                  'div',
+                  { className: 'jh-beyond-pills' },
+                  freq.map((spotName) =>
+                    el('button', {
+                      type: 'button',
+                      className: `jh-beyond-place-chip${spotName === targetLoc ? ' is-active' : ''}`,
+                      text: `🗺 ${spotName}`,
+                      title: `点击拟入前往「${spotName}」寻找${actor.name}`,
+                      onClick: () => {
+                        draftPromptIntoHostInput(
+                          `我动身前往「${spotName}」，顺道看看${actor.name}在不在附近。`,
+                          onToast,
+                          `已拟入前往「${spotName}」找${actor.name}`,
+                        );
+                      },
+                    }),
+                  ),
+                )
+              : null,
+          ]),
+        );
+      }
+    }
+
+    if (echoes.length > 0) {
+      contentHost.appendChild(el('div', { className: 'jh-beyond-sec-title', text: '最新城中风声' }));
+      for (const e of echoes.slice(0, 2)) {
+        contentHost.appendChild(
+          el('div', { className: 'jh-beyond-item' }, [
+            el('div', { className: 'jh-muted', text: e.carrierTitle || '市井传闻' }),
+            el('div', { className: 'jh-beyond-text', text: e.text }),
+          ]),
+        );
+      }
+    }
+
+    if (offStage.length === 0 && placeDirectory.length === 0 && echoes.length === 0) {
+      contentHost.appendChild(
+        el('div', { className: 'jh-muted', text: '此刻幕外寂静无声，可切「听风」打探城中暗流。' }),
+      );
+    }
+  }
+
+  box.appendChild(
     el('div', { className: 'jh-card-head-row' }, [
-      el('div', { className: 'jh-card-title', text: labels.beyondTitle }),
+      el('div', { className: 'jh-card-title', text: placeDirectory.length > 0 ? `${labels.beyondTitle} · 寻人速查` : labels.beyondTitle }),
       el('div', { className: 'jh-row-actions' }, [
         el('button', {
           type: 'button',
@@ -226,41 +400,9 @@ function buildBeyondStageCard(snap, labels, { api, onNavigate, onBack } = {}) {
         }),
       ]),
     ]),
-  ]);
-
-  if (offStage.length > 0) {
-    box.appendChild(el('div', { className: 'jh-beyond-sec-title', text: `暂未在场（${offStage.length}人）` }));
-    for (const actor of offStage) {
-      const p = actor.profile || {};
-      box.appendChild(
-        el('div', { className: 'jh-beyond-item' }, [
-          el('div', { className: 'jh-actor-mini-head' }, [
-            el('strong', { text: actor.name }),
-            el('span', { className: 'jh-muted', text: p.location || p.relationLabel || '别处' }),
-          ]),
-          el('div', { className: 'jh-muted', text: p.currentStatus || p.identity || '正各自料理事务。' }),
-        ]),
-      );
-    }
-  }
-
-  if (echoes.length > 0) {
-    box.appendChild(el('div', { className: 'jh-beyond-sec-title', text: '最新城中风声' }));
-    for (const e of echoes.slice(0, 2)) {
-      box.appendChild(
-        el('div', { className: 'jh-beyond-item' }, [
-          el('div', { className: 'jh-muted', text: e.carrierTitle || '市井传闻' }),
-          el('div', { className: 'jh-beyond-text', text: e.text }),
-        ]),
-      );
-    }
-  }
-
-  if (offStage.length === 0 && echoes.length === 0) {
-    box.appendChild(
-      el('div', { className: 'jh-muted', text: '此刻幕外寂静无声，可切「听风」打探城中暗流。' }),
-    );
-  }
+  );
+  box.appendChild(contentHost);
+  renderBody();
   return box;
 }
 
@@ -287,6 +429,7 @@ function buildJinheHeroCharacterCard(
   const metaBits = [
     p.age ? `${p.age}岁` : '',
     p.identity || actor.blocks?.identity || '',
+    Array.isArray(p.frequentPlaces) && p.frequentPlaces.length > 0 ? `常出没：${p.frequentPlaces.slice(0, 2).join(' / ')}` : '',
   ].filter(Boolean).join(' · ');
 
   // ── 1. 金河原创「暗绯画幅」英雄立绘区 ──
@@ -794,6 +937,7 @@ export async function renderWanxiangView(
         buildBeyondStageCard(snap, labels, {
           api,
           onNavigate,
+          onToast,
           onBack: () => {
             beyondMode = false;
             rerenderCastHost();

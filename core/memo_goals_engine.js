@@ -66,6 +66,8 @@ export function buildActionIdeasPrompt({
   placeName = '',
   currentDate = '',
   actors = [],
+  offStageCast = [],
+  placeDirectory = [],
   selectedStyles = [],
   recentExcerpt = '',
 } = {}) {
@@ -86,9 +88,21 @@ export function buildActionIdeasPrompt({
     .map((a) => `${a.name}${a.profile?.relationLabel ? `（${a.profile.relationLabel}）` : ''}`)
     .join('、');
 
+  const spotHints = (Array.isArray(placeDirectory) ? placeDirectory : [])
+    .filter((p) => p?.name)
+    .slice(0, 6)
+    .map((p) => `${p.name}${Array.isArray(p.frequentActors) && p.frequentActors.length ? `（常出没：${p.frequentActors.slice(0, 3).join('、')}）` : ''}`)
+    .join('；');
+  const offStageHint = (Array.isArray(offStageCast) ? offStageCast : [])
+    .filter((a) => a?.name && (a.profile?.location || a.profile?.frequentPlaces?.length))
+    .slice(0, 4)
+    .map((a) => `${a.name}→${a.profile?.location || a.profile?.frequentPlaces?.[0]}`)
+    .join('，');
   const user = [
     `时代：${era} | 当前时间：${currentDate || '当下'} | 地点：${placeName || '金河'}`,
     actorList ? `身旁/已知人物：${actorList}` : '',
+    offStageHint ? `别处可寻人物：${offStageHint}` : '',
+    spotHints ? `可前往设施：${spotHints}` : '',
     recentExcerpt ? `最近剧情：\n${recentExcerpt}` : '',
   ]
     .filter(Boolean)
@@ -124,12 +138,20 @@ export function buildLocalActionIdeas({
   era = 'ancient',
   placeName = '',
   actors = [],
+  offStageCast = [],
+  placeDirectory = [],
   selectedStyles = [],
 } = {}) {
   const mainActor = actors[0]?.name || '她';
   const loc = placeName || (era === 'wasteland' ? '哨站' : era === 'modern' ? '夜色街头' : '雅间');
   const wantSensual = selectedStyles.includes('sensual') || selectedStyles.length === 0;
   const wantCareer = selectedStyles.includes('career') || selectedStyles.length === 0;
+  const targetOffActor = (Array.isArray(offStageCast) ? offStageCast : []).find(
+    (a) => a?.name && (a.profile?.location || a.profile?.frequentPlaces?.length),
+  );
+  const targetSpot = (Array.isArray(placeDirectory) ? placeDirectory : []).find(
+    (p) => p?.name && (!placeName || !placeName.includes(p.name.slice(0, 3))),
+  ) || (Array.isArray(placeDirectory) ? placeDirectory[0] : null);
 
   if (era === 'wasteland') {
     return [
@@ -168,12 +190,26 @@ export function buildLocalActionIdeas({
         actor: mainActor,
         prompt: `我晃了晃手机里刚搜到的隐秘去处，朝${mainActor}扬了扬下巴：“别理外头那些人了，今晚跟我溜出去吹吹风，算我欠你一个人情。”`,
       },
-      {
-        kind: '秘闻暗查',
-        title: '顺藤摸瓜翻旧动态',
-        actor: '',
-        prompt: `我留了个心眼，不动声色地向旁人打听起刚才话里一闪而过的那个名字，看看${loc}背后还藏着什么不为人知的隐情。`,
-      },
+      targetOffActor
+        ? {
+            kind: '游历奇遇',
+            title: `去「${targetOffActor.profile?.location || targetOffActor.profile?.frequentPlaces?.[0]}」碰碰运气`,
+            actor: targetOffActor.name,
+            prompt: `我离开${loc}，顺路拐去「${targetOffActor.profile?.location || targetOffActor.profile?.frequentPlaces?.[0]}」转一圈，看看能不能正好撞见${targetOffActor.name}。`,
+          }
+        : targetSpot
+          ? {
+              kind: '游历奇遇',
+              title: `顺路去「${targetSpot.name}」逛逛`,
+              actor: targetSpot.frequentActors?.[0] || '',
+              prompt: `我离开${loc}，步行前往「${targetSpot.name}」转转，顺便看看附近有没有熟人出没。`,
+            }
+          : {
+              kind: '秘闻暗查',
+              title: '顺藤摸瓜翻旧动态',
+              actor: '',
+              prompt: `我留了个心眼，不动声色地向旁人打听起刚才话里一闪而过的那个名字，看看${loc}背后还藏着什么不为人知的隐情。`,
+            },
     ];
   }
 

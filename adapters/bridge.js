@@ -2516,6 +2516,43 @@ export function createJinheUniverseAPI({
         const atlas = await loadAtlasData();
         return okResp(null, computeFullVoyageRoute(atlas, fromId, toId, season));
       },
+      async getLocalMapImageUrls({ requestId = null } = {}) {
+        const settings = await store.getSettings();
+        return okResp(requestId, { ...(settings.localMapImageUrls || {}) });
+      },
+      async getLocalMapNightImageUrls({ requestId = null } = {}) {
+        const settings = await store.getSettings();
+        return okResp(requestId, { ...(settings.localMapNightImageUrls || {}) });
+      },
+      async setLocalMapImageUrl({ mapId = '', url = '', variant = 'day' } = {}, { requestId = null } = {}) {
+        const cleanId = String(mapId || '').trim().slice(0, 48);
+        if (!cleanId || cleanId === '__proto__' || cleanId === 'constructor' || cleanId === 'prototype') {
+          return errResp(requestId, 'BAD_CODE', '缺少有效的地图编号');
+        }
+        const isNight = String(variant || 'day').trim().toLowerCase() === 'night';
+        const storeKey = isNight ? 'localMapNightImageUrls' : 'localMapImageUrls';
+        const rawUrl = String(url || '').trim().replace(/\\/g, '/').slice(0, 600);
+        if (rawUrl) {
+          const safe =
+            !rawUrl.startsWith('//') &&
+            !/(?:^|\/)\.\.(?:\/|$)/.test(rawUrl) &&
+            !/^(?:javascript|vbscript|file):/i.test(rawUrl) &&
+            !/\.svg(?:[?#]|$)/i.test(rawUrl) &&
+            !/svg\+xml/i.test(rawUrl) &&
+            (/^(?:https?:\/\/|\/(?!\/))/i.test(rawUrl) || /^assets\/[A-Za-z0-9_.\-\/]+\.(?:png|jpe?g|webp|avif|gif)$/i.test(rawUrl));
+          if (!safe) {
+            return errResp(requestId, 'UNSAFE_URL', '请输入合法的 http(s) 图床图片外链或站内图片路径（不支持 svg 或脚本协议）');
+          }
+        }
+        const updated = await store.updateSettings((s) => {
+          const map = s[storeKey] && typeof s[storeKey] === 'object' ? { ...s[storeKey] } : {};
+          if (rawUrl) map[cleanId] = rawUrl;
+          else delete map[cleanId];
+          s[storeKey] = map;
+          return s;
+        });
+        return okResp(requestId, { mapId: cleanId, variant: isNight ? 'night' : 'day', url: updated[storeKey]?.[cleanId] || '' });
+      },
       async markExplored({ cardId, chatKey, branchKey = null, nodeId }, { requestId = null } = {}) {
         const ctx = getSessionContext();
         const res = await store.markExploredNode({
@@ -5016,11 +5053,46 @@ export function createJinheUniverseAPI({
       buildSnapshot(params = {}, { requestId = null } = {}) {
         const ctx = getSessionContext();
         const st = getSTContext();
+        const targetCardId = params.cardId ?? ctx.cardId ?? null;
+        const regMatches =
+          registration &&
+          registration.cardId === targetCardId &&
+          registration.chatKey === ctx.chatKey &&
+          registration.epoch === sessionEpoch;
+        const staticDecl =
+          ctx.characterObj?.data?.extensions?.jinhe &&
+          (!targetCardId || ctx.characterObj.data.extensions.jinhe.cardId === targetCardId)
+            ? parseCardDeclaration(ctx.characterObj.data.extensions.jinhe, targetCardId)
+            : null;
+        const activePlaceDirectory =
+          params.placeDirectory ??
+          (regMatches && registration.parsed?.placeDirectory?.length > 0
+            ? registration.parsed.placeDirectory
+            : staticDecl?.valid && staticDecl.placeDirectory?.length > 0
+              ? staticDecl.placeDirectory
+              : []);
+        const activeActorPlaces =
+          params.actorPlaces ??
+          (regMatches && registration.parsed?.actorPlaces && Object.keys(registration.parsed.actorPlaces).length > 0
+            ? registration.parsed.actorPlaces
+            : staticDecl?.valid && staticDecl.actorPlaces
+              ? staticDecl.actorPlaces
+              : {});
+        const activeLocalMaps =
+          params.localMaps ??
+          (regMatches && registration.parsed?.localMaps?.length > 0
+            ? registration.parsed.localMaps
+            : staticDecl?.valid && staticDecl.localMaps?.length > 0
+              ? staticDecl.localMaps
+              : []);
         const snap = buildWanxiangSnapshot({
-          cardId: params.cardId ?? ctx.cardId ?? null,
+          cardId: targetCardId,
           messages: params.messages ?? st?.chat ?? [],
           campusStage: params.campusStage ?? ctx.campusStage ?? 0,
           luanhongUnlocked: params.luanhongUnlocked ?? Boolean(ctx.luanhongUnlocked),
+          placeDirectory: activePlaceDirectory,
+          actorPlaces: activeActorPlaces,
+          localMaps: activeLocalMaps,
           ...params,
         });
         return okResp(requestId, snap);
@@ -6181,6 +6253,8 @@ export function createJinheUniverseAPI({
           placeName: snap.meta?.placeName || ctx.placeName || '',
           currentDate: snap.meta?.timeText || '',
           actors: snap.cast || [],
+          offStageCast: snap.offStageCast || [],
+          placeDirectory: snap.placeDirectory || [],
           selectedStyles,
           recentExcerpt: excerpt,
         });
@@ -6233,6 +6307,8 @@ export function createJinheUniverseAPI({
             era,
             placeName: snap.meta?.placeName || ctx.placeName || '',
             actors: snap.cast || [],
+            offStageCast: snap.offStageCast || [],
+            placeDirectory: snap.placeDirectory || [],
             selectedStyles,
           });
         }

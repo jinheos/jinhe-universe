@@ -371,6 +371,17 @@ function buildRichActorProfile(rawObj, actor, luanhongVis) {
   const intention = src['下一步打算'] || src['打算'] || src['意图'] || src['近期目标'] || src['暗中打算'] || src.intention || src.goal || '';
   const privateAsset = src['私产简述'] || src['随身物'] || src['持有物'] || src.privateAsset || '';
   const location = src['所在地'] || src['位置'] || src.location || '';
+  const rawFrequent = src['常出没'] || src['常出没地点'] || src['活动地点'] || src.frequentPlaces || [];
+  let frequentPlaces = [];
+  if (Array.isArray(rawFrequent)) {
+    frequentPlaces = rawFrequent.map((item) => scrub(String(item || '').trim())).filter(Boolean).slice(0, 8);
+  } else if (typeof rawFrequent === 'string' && rawFrequent.trim()) {
+    frequentPlaces = rawFrequent
+      .split(/[\/、,，;；]+/)
+      .map((item) => scrub(item.trim()))
+      .filter(Boolean)
+      .slice(0, 8);
+  }
   const avatarUrl = typeof (src.avatar || src['立绘'] || src['头像']) === 'string'
     ? String(src.avatar || src['立绘'] || src['头像']).trim()
     : '';
@@ -400,6 +411,7 @@ function buildRichActorProfile(rawObj, actor, luanhongVis) {
     outfitLayers,
     privateAsset: privateAsset ? scrub(privateAsset) : '',
     location: location ? scrub(location) : '',
+    frequentPlaces,
     avatarUrl: avatarUrl && /^(?:https?:\/\/|\/(?!\/)|blob:|data:image\/(?:png|jpe?g|webp|gif|avif);base64,)/i.test(String(avatarUrl).trim()) ? String(avatarUrl).trim() : '',
     meters: extractActorMeters(src),
   };
@@ -576,6 +588,96 @@ function extractCommitments(statData, luanhongVis) {
 /**
  * 构建完整 7 组契约的「此刻」万相状态栏快照（纯本地 0 Token）
  */
+function normalizePlaceDirectoryList(declaredDirectory = [], activeStat = {}, luanhongVis) {
+  const scrub = (t) => scrubLuanhongLeak(String(t ?? ''), luanhongVis);
+  const byName = new Map();
+  const list = [];
+  const pushEntry = (raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    const name = scrub(String(raw.name || '').trim());
+    if (!name || byName.has(name)) return;
+    const entry = {
+      id: String(raw.id || `place_${list.length + 1}`).trim(),
+      name,
+      zone: scrub(String(raw.zone || '其他区域').trim()) || '其他区域',
+      desc: scrub(String(raw.desc || '').trim()),
+      atlasNodeId: String(raw.atlasNodeId || '').trim(),
+      frequentActors: Array.isArray(raw.frequentActors)
+        ? raw.frequentActors
+            .map((a) => String(a || '').trim())
+            .filter((a) => a && (luanhongVis.visible || !/乱红|luanhong/i.test(a)))
+            .map((a) => scrub(a))
+        : [],
+    };
+    byName.set(name, entry);
+    list.push(entry);
+  };
+
+  for (const item of Array.isArray(declaredDirectory) ? declaredDirectory : []) {
+    pushEntry(item);
+  }
+
+  const lookup = activeStat?.['人物地点速查'];
+  if (lookup && typeof lookup === 'object' && !Array.isArray(lookup)) {
+    const facilities = lookup['校园设施'] || lookup['设施分区'];
+    if (facilities && typeof facilities === 'object' && !Array.isArray(facilities)) {
+      for (const [zone, names] of Object.entries(facilities)) {
+        if (!Array.isArray(names)) continue;
+        for (const pName of names) {
+          pushEntry({ name: pName, zone });
+        }
+      }
+    }
+    const freqMap = lookup['常出没速查'];
+    if (freqMap && typeof freqMap === 'object' && !Array.isArray(freqMap)) {
+      for (const [actorName, rawPlaces] of Object.entries(freqMap)) {
+        if (!actorName || (!luanhongVis.visible && /乱红|luanhong/i.test(actorName))) continue;
+        const places = Array.isArray(rawPlaces)
+          ? rawPlaces.map((x) => String(x || '').trim()).filter(Boolean)
+          : String(rawPlaces || '').split(/[\/、,，;；]+/).map((x) => x.trim()).filter(Boolean);
+        for (const pName of places) {
+          const cleanName = scrub(pName);
+          if (!byName.has(cleanName)) pushEntry({ name: cleanName, zone: '相关地点' });
+          const target = byName.get(cleanName);
+          if (target && !target.frequentActors.includes(actorName)) {
+            target.frequentActors.push(scrub(actorName));
+          }
+        }
+      }
+    }
+  }
+  return list;
+}
+
+function resolveActorFrequentPlacesMap(declaredActorPlaces = {}, activeStat = {}, luanhongVis) {
+  const scrub = (t) => scrubLuanhongLeak(String(t ?? ''), luanhongVis);
+  const out = {};
+  const setPlaces = (name, places) => {
+    const cleanActor = String(name || '').trim();
+    if (!cleanActor || (!luanhongVis.visible && /乱红|luanhong/i.test(cleanActor))) return;
+    const arr = Array.isArray(places)
+      ? places.map((p) => scrub(String(p || '').trim())).filter(Boolean)
+      : String(places || '').split(/[\/、,，;；]+/).map((p) => scrub(p.trim())).filter(Boolean);
+    if (arr.length > 0 && !out[cleanActor]) out[cleanActor] = arr.slice(0, 8);
+  };
+  const archive = activeStat?.['角色档案'];
+  if (archive && typeof archive === 'object' && !Array.isArray(archive)) {
+    for (const [k, v] of Object.entries(archive)) {
+      if (v && typeof v === 'object' && (v['常出没'] || v['常出没地点'])) {
+        setPlaces(v['姓名'] || k, v['常出没'] || v['常出没地点']);
+      }
+    }
+  }
+  const freqMap = activeStat?.['人物地点速查']?.['常出没速查'];
+  if (freqMap && typeof freqMap === 'object' && !Array.isArray(freqMap)) {
+    for (const [k, v] of Object.entries(freqMap)) setPlaces(k, v);
+  }
+  if (declaredActorPlaces && typeof declaredActorPlaces === 'object' && !Array.isArray(declaredActorPlaces)) {
+    for (const [k, v] of Object.entries(declaredActorPlaces)) setPlaces(k, v);
+  }
+  return out;
+}
+
 export function buildWanxiangSnapshot({
   cardId = null,
   cardConfig = null,
@@ -586,6 +688,9 @@ export function buildWanxiangSnapshot({
   campusStage = 0,
   luanhongUnlocked = false,
   stoneHits = [],
+  placeDirectory: declaredPlaceDirectory = [],
+  actorPlaces: declaredActorPlaces = {},
+  localMaps: declaredLocalMaps = [],
 } = {}) {
   const preset = cardConfig || getCardPreset(cardId) || {
     cardId: cardId || 'generic',
@@ -681,6 +786,29 @@ export function buildWanxiangSnapshot({
       };
     });
 
+  const placeDirectory = normalizePlaceDirectoryList(declaredPlaceDirectory, activeStat, luanhongVis);
+  const localMaps = (Array.isArray(declaredLocalMaps) ? declaredLocalMaps : [])
+    .filter((m) => m && typeof m === 'object' && m.id && m.title)
+    .map((m) => ({
+      ...m,
+      title: scrubLuanhongLeak(String(m.title), luanhongVis),
+      spots: (Array.isArray(m.spots) ? m.spots : [])
+        .filter((sp) => sp && sp.name && (luanhongVis.visible || !/乱红|luanhong/i.test(String(sp.name))))
+        .map((sp) => ({
+          ...sp,
+          name: scrubLuanhongLeak(String(sp.name), luanhongVis),
+          zone: scrubLuanhongLeak(String(sp.zone || '其他区域'), luanhongVis),
+          desc: scrubLuanhongLeak(String(sp.desc || ''), luanhongVis),
+        })),
+    }));
+  const actorPlacesMap = resolveActorFrequentPlacesMap(declaredActorPlaces, activeStat, luanhongVis);
+  const archiveMap = activeStat?.['角色档案'] && typeof activeStat['角色档案'] === 'object' && !Array.isArray(activeStat['角色档案'])
+    ? activeStat['角色档案']
+    : {};
+  const liveHintsMap = activeStat?.['人物地点速查']?.['此刻去向'] && typeof activeStat['人物地点速查']['此刻去向'] === 'object'
+    ? activeStat['人物地点速查']['此刻去向']
+    : {};
+
   // 4. cast[]（稳定 actorId，严禁按姓名去重，大学 0 阶段严防乱红泄漏）
   const rawActors = Array.isArray(sniff?.presentActors) ? sniff.presentActors : [];
   const roleMap = activeStat?.['角色'] && typeof activeStat['角色'] === 'object' ? activeStat['角色'] : {};
@@ -702,19 +830,31 @@ export function buildWanxiangSnapshot({
       const focusHit = Array.isArray(activeStat['在场焦点状态'])
         ? activeStat['在场焦点状态'].find((it) => it && typeof it === 'object' && String(it['角色'] || it['姓名'] || it.name || '').trim() === a.name)
         : null;
+      const archObj = archiveMap[a.name] && typeof archiveMap[a.name] === 'object' ? archiveMap[a.name] : {};
       const affVal = activeStat['好感度']?.[a.name];
       const rivalObj = activeStat['男配']?.[a.name];
+      const freqList = Array.isArray(archObj['常出没']) && archObj['常出没'].length > 0
+        ? archObj['常出没']
+        : (actorPlacesMap[a.name] || []);
+      const curState = focusHit?.['动作神态'] || focusHit?.['状态'] || focusHit?.['当前状态'] || archObj['状态'];
+      const curOutfit = focusHit?.['当前着装'] || focusHit?.['衣着'] || archObj['衣着'];
+      const curThought = focusHit?.['内心独白'] || focusHit?.['心声'] || archObj['内心独白'];
       rawObj = {
         姓名: a.name,
+        位置: placeName || archObj['位置'] || freqList[0] || '',
+        ...(freqList.length > 0 ? { 常出没: freqList } : {}),
         ...(affVal !== undefined ? { 好感度: affVal } : {}),
-        ...(focusHit?.['状态'] || focusHit?.['当前状态'] ? { 当前状态: focusHit['状态'] || focusHit['当前状态'] } : {}),
-        ...(focusHit?.['衣着'] ? { 衣着: focusHit['衣着'] } : {}),
-        ...(focusHit?.['心声'] || focusHit?.['内心独白'] ? { 内心独白: focusHit['心声'] || focusHit['内心独白'] } : {}),
+        ...(curState ? { 当前状态: curState } : {}),
+        ...(curOutfit ? { 衣着: curOutfit } : {}),
+        ...(curThought ? { 内心独白: curThought } : {}),
         ...(rivalObj && typeof rivalObj === 'object' ? { 阶段: rivalObj['阶段'], 阵营: rivalObj['阵营'] } : {}),
       };
     } else if (rawObj) {
       if (!visibleRecord(rawObj)) continue;
       if (!isPhysicallyPresentActor(rawObj, { cardId })) continue;
+      if (!rawObj['常出没'] && !rawObj['常出没地点'] && actorPlacesMap[a.name]) {
+        rawObj = { ...rawObj, 常出没: actorPlacesMap[a.name] };
+      }
     }
     const isLuanhong = /乱红|luanhong/i.test(String(a.actorId)) || /乱红/.test(String(a.name || ''));
     if (isLuanhong && !luanhongVis.visible) continue;
@@ -780,14 +920,44 @@ export function buildWanxiangSnapshot({
       if (offStageCast.length >= 6) break;
     }
   }
-  if (cardId === 'jinhe.modern.campus' && offStageCast.length < 6) {
+  if (cardId === 'jinhe.modern.campus' && offStageCast.length < 24) {
     const appeared = activeStat['已出场角色'] && typeof activeStat['已出场角色'] === 'object' ? activeStat['已出场角色'] : {};
     const affMap = activeStat['好感度'] && typeof activeStat['好感度'] === 'object' ? activeStat['好感度'] : {};
-    for (const [name, isApp] of Object.entries(appeared)) {
-      if (isApp !== true) continue;
-      const synth = { 姓名: name, ...(affMap[name] !== undefined ? { 好感度: affMap[name] } : {}) };
+    const rivalMap = activeStat['男配'] && typeof activeStat['男配'] === 'object' ? activeStat['男配'] : {};
+    const candidateNames = new Set([
+      ...Object.keys(appeared),
+      ...Object.keys(archiveMap),
+      ...Object.keys(actorPlacesMap),
+    ]);
+    const sortedNames = Array.from(candidateNames).sort((a, b) => {
+      const appDiff = (appeared[b] === true ? 1 : 0) - (appeared[a] === true ? 1 : 0);
+      if (appDiff !== 0) return appDiff;
+      const affA = Number.isFinite(Number(affMap[a])) ? Number(affMap[a]) : -999;
+      const affB = Number.isFinite(Number(affMap[b])) ? Number(affMap[b]) : -999;
+      return affB - affA;
+    });
+    for (const name of sortedNames) {
+      const isApp = appeared[name] === true;
+      const archObj = archiveMap[name] && typeof archiveMap[name] === 'object' ? archiveMap[name] : null;
+      const freqList = Array.isArray(archObj?.['常出没']) && archObj['常出没'].length > 0
+        ? archObj['常出没']
+        : (actorPlacesMap[name] || []);
+      if (!isApp && !archObj && freqList.length === 0) continue;
+      const rawHint = typeof liveHintsMap[name] === 'string' ? liveHintsMap[name].replace(/^此刻在场（|）$/g, '').trim() : '';
+      const archLoc = archObj?.['位置'] && archObj['位置'] !== '金河校园' && archObj['位置'] !== '金河大学' ? archObj['位置'] : '';
+      const resolvedLoc = archLoc || rawHint || freqList[0] || '';
+      const rivalObj = rivalMap[name];
+      const synth = {
+        姓名: name,
+        ...(affMap[name] !== undefined ? { 好感度: affMap[name] } : {}),
+        ...(resolvedLoc ? { 位置: resolvedLoc } : {}),
+        ...(freqList.length > 0 ? { 常出没: freqList } : {}),
+        ...(archObj?.['状态'] ? { 当前状态: archObj['状态'] } : {}),
+        ...(archObj?.['衣着'] ? { 衣着: archObj['衣着'] } : {}),
+        ...(rivalObj && typeof rivalObj === 'object' ? { 阶段: rivalObj['阶段'], 阵营: rivalObj['阵营'] } : {}),
+      };
       pushOffStage(name, synth);
-      if (offStageCast.length >= 6) break;
+      if (offStageCast.length >= 24) break;
     }
   }
 
@@ -839,6 +1009,8 @@ export function buildWanxiangSnapshot({
     cast,
     offStageCast,
     actors,
+    placeDirectory,
+    localMaps,
     deltas,
     notices,
     commitments,

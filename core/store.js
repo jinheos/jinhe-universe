@@ -277,6 +277,8 @@ function defaultUserSettings() {
     achievementMetrics: {}, // v2.0.1 万世百零八刻真实行为实证计数
     mutedEntityIds: [],
     exploredNodesByChat: {}, // 按 cardId::chatKey(::branchKey) 记录玩家探索迷雾足迹
+    localMapImageUrls: {}, // 按 mapId 记录玩家自定义日景图床外链（支持单卡 2.5D 局部地图覆盖）
+    localMapNightImageUrls: {}, // 按 mapId 记录玩家自定义夜景图床外链
     legacyAdoptedAt: null,
     soundEnabled: false,
     luanhongGlobalUnlocked: false, // 仅存本机布尔态，绝不写入公开石碑码
@@ -563,6 +565,14 @@ export class JinheStore {
       exploredNodesByChat:
         existing.exploredNodesByChat && typeof existing.exploredNodesByChat === 'object'
           ? existing.exploredNodesByChat
+          : {},
+      localMapImageUrls:
+        existing.localMapImageUrls && typeof existing.localMapImageUrls === 'object' && !Array.isArray(existing.localMapImageUrls)
+          ? existing.localMapImageUrls
+          : {},
+      localMapNightImageUrls:
+        existing.localMapNightImageUrls && typeof existing.localMapNightImageUrls === 'object' && !Array.isArray(existing.localMapNightImageUrls)
+          ? existing.localMapNightImageUrls
           : {},
       luanhongGlobalUnlocked: Boolean(existing.luanhongGlobalUnlocked),
       userSpace: this.userSpace,

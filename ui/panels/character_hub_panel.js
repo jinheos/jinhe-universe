@@ -1216,10 +1216,57 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
       packCard.appendChild(el('div', { className: 'jh-row', style: 'gap:6px;margin-bottom:8px;' }, [urlInput, loadBtn]));
 
       if (packs.length > 0) {
+        const allForCharRes = api.media.queryPack({
+          character: active.name,
+          limit: 500,
+        });
+        const allForChar = allForCharRes?.ok ? allForCharRes.data || [] : [];
+
+        // 自动聚合当前角色的分类标签与张数，生成一键切换标签栏
+        const tagCounts = new Map();
+        for (const it of allForChar) {
+          for (const t of it.tags || []) {
+            if (!t || t === active.name) continue;
+            tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+          }
+        }
+        const sortedTags = [...tagCounts.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 24);
+
+        const tagBar = el('div', {
+          style: 'display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;',
+        }, [
+          el('button', {
+            type: 'button',
+            className: `jh-btn jh-btn-xs${!uiState.packTagFilter ? ' is-active' : ''}`,
+            style: !uiState.packTagFilter ? 'background:#9e2a2b;color:#fff;border-color:#9e2a2b;' : '',
+            text: `全部 (${allForChar.length})`,
+            onClick: () => {
+              uiState.packTagFilter = '';
+              onRefresh?.();
+            },
+          }),
+          ...sortedTags.map(([tag, cnt]) => {
+            const activeTag = uiState.packTagFilter === tag;
+            return el('button', {
+              type: 'button',
+              className: `jh-btn jh-btn-xs${activeTag ? ' is-active' : ''}`,
+              style: activeTag ? 'background:#9e2a2b;color:#fff;border-color:#9e2a2b;' : '',
+              text: `${tag} (${cnt})`,
+              onClick: () => {
+                uiState.packTagFilter = activeTag ? '' : tag;
+                onRefresh?.();
+              },
+            });
+          }),
+        ]);
+        packCard.appendChild(tagBar);
+
         const tagInput = el('input', {
           type: 'text',
           className: 'jh-input',
-          placeholder: `按标签筛选「${active.name}」的云端图（如：护士服、旗袍、POV…）`,
+          placeholder: `或输入关键词筛选「${active.name}」（如：护士服、旗袍、POV…）`,
           value: uiState.packTagFilter,
           onInput: (e) => {
             uiState.packTagFilter = e.target.value;
@@ -1239,29 +1286,35 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
         const qRes = api.media.queryPack({
           character: active.name,
           tags: uiState.packTagFilter,
-          limit: 120,
+          limit: 200,
         });
         const matched = qRes?.ok ? qRes.data || [] : [];
 
         if (!matched.length) {
           packCard.appendChild(el('div', { className: 'jh-muted', text: `当前图包中未找到「${active.name}」的匹配图片。` }));
         } else {
-          packCard.appendChild(el('div', { className: 'jh-muted', text: `共匹配到「${active.name}」${matched.length} 张云端图（点击缩略图查看大图）` }));
+          packCard.appendChild(el('div', { className: 'jh-muted', style: 'margin-bottom:8px;', text: `共匹配到「${active.name}」${matched.length} 张云端图（点击看高清大图）` }));
           const pGrid = el(
             'div',
-            { className: 'jh-gallery-grid' },
+            {
+              style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px;align-items:start;',
+            },
             matched.map((item) => {
               const imgEl = el('img', {
                 src: item.url,
                 alt: item.title,
                 loading: 'lazy',
-                className: 'jh-gallery-thumb',
+                style: 'width:100%;aspect-ratio:2/3;object-fit:contain;background:rgba(0,0,0,0.06);border-radius:8px;cursor:pointer;display:block;',
                 onClick: () => openImageLightbox(item.url, `${active.name} · ${item.title}`),
               });
               enhanceImageEl(imgEl, { fallbackText: item.title });
-              return el('div', { className: 'jh-gallery-item' }, [
+              return el('div', { style: 'display:flex;flex-direction:column;gap:4px;' }, [
                 imgEl,
-                el('div', { className: 'jh-muted', style: 'font-size:11px;margin-top:4px;word-break:break-all;', text: item.title }),
+                el('div', {
+                  className: 'jh-muted',
+                  style: 'font-size:11px;line-height:1.3;text-align:center;word-break:break-all;',
+                  text: item.title,
+                }),
               ]);
             }),
           );

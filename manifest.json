@@ -1,11 +1,11 @@
 {
-  "display_name": "金河宇宙 1.0 正式版",
+  "display_name": "金河宇宙 1.01 正式版",
   "loading_order": 12,
   "js": "index.js",
   "css": "style.css",
   "generate_interceptor": "jinheUniverseGenerateInterceptor",
   "author": "金河宇宙创作组",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "auto_update": false,
   "minimum_client_version": "1.12.0"
 }

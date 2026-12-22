@@ -36,7 +36,6 @@ export function createSideArtifactWidget({
 } = {}) {
   let btn = null;
   let labelEl = null;
-  let closeEl = null;
   let unbindDrag = null;
   let hidden = readHiddenPref();
 
@@ -65,12 +64,11 @@ export function createSideArtifactWidget({
 
   function mount(parent = document.body) {
     if (btn || !parent) return btn;
-    btn = document.createElement('div');
+    btn = document.createElement('button');
+    btn.type = 'button';
     btn.id = 'jinhe-side-artifact-btn';
     btn.className = 'jh-side-artifact';
-    btn.setAttribute('role', 'button');
-    btn.setAttribute('tabindex', '0');
-    btn.setAttribute('aria-label', '打开金河宇宙随身伴侣浮窗（按住可拖拽，点右侧×可隐藏悬浮球）');
+    btn.setAttribute('aria-label', '打开金河宇宙随身伴侣浮窗（按住可拖拽，右键或在轻伴侣/扩展菜单里可隐藏）');
     // 关键固定定位兜底：无惧浏览器旧 CSS 缓存
     btn.style.position = 'fixed';
     btn.style.zIndex = '9975';
@@ -78,35 +76,11 @@ export function createSideArtifactWidget({
     labelEl = document.createElement('span');
     labelEl.className = 'jh-side-artifact-label';
     labelEl.textContent = '印 金河';
-
-    closeEl = document.createElement('button');
-    closeEl.type = 'button';
-    closeEl.className = 'jh-side-artifact-close';
-    closeEl.textContent = '×';
-    closeEl.title = '关闭/隐藏悬浮球（可在魔法棒扩展菜单里随时重新打开）';
-    closeEl.setAttribute('aria-label', '关闭悬浮球');
-    closeEl.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-    });
-    closeEl.addEventListener('click', (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      setHidden(true);
-    });
-
     btn.appendChild(labelEl);
-    btn.appendChild(closeEl);
 
-    btn.addEventListener('click', (e) => {
-      if (e.target === closeEl) return;
+    btn.addEventListener('click', () => {
       if (dragJustEnded()) return;
       if (typeof onOpen === 'function') onOpen();
-    });
-    btn.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        if (typeof onOpen === 'function') onOpen();
-      }
     });
     btn.addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -118,7 +92,7 @@ export function createSideArtifactWidget({
       btn,
       btn,
       POS_STORAGE_KEY,
-      () => btn?.offsetWidth || 92,
+      () => btn?.offsetWidth || 78,
       () => btn?.offsetHeight || 38,
       {
         onDragStart: () => btn?.classList.add('is-dragging'),
@@ -139,7 +113,7 @@ export function createSideArtifactWidget({
       btn.dataset.artifact = artifact.id;
       btn.dataset.mode = display.mode;
       btn.classList.toggle('is-alert', Boolean(hasAlert));
-      btn.title = `${artifact.hint}（点击展开轻伴侣 · 按住自由拖拽 · 点×或右键隐藏悬浮球）`;
+      btn.title = `${artifact.hint}（点击展开轻伴侣 · 按住自由拖拽 · 右键或魔法棒菜单隐藏）`;
       if (labelEl) labelEl.textContent = `${artifact.glyph} 金河`;
     }
     return { artifact, display };
@@ -151,7 +125,6 @@ export function createSideArtifactWidget({
     if (btn && btn.parentNode) btn.parentNode.removeChild(btn);
     btn = null;
     labelEl = null;
-    closeEl = null;
   }
 
   return { mount, update, destroy, isHidden, setHidden, toggleHidden };

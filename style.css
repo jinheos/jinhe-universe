@@ -4122,10 +4122,51 @@ body.jh-companion-open #jinhe-os-capsule {
 
 .jh-atlas-actor-bar {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-start;
   gap: 6px;
-  padding: 8px 12px;
+  padding: 8px 10px;
+}
+
+.jh-atlas-actor-details {
+  padding: 7px 10px;
+}
+
+.jh-atlas-actor-details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--jh-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  user-select: none;
+}
+
+.jh-atlas-actor-chips {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  margin-top: 6px;
+  max-height: 116px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.jh-atlas-actor-bar .jh-btn,
+.jh-atlas-actor-chips .jh-btn {
+  min-height: 26px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .jh-atlas-here-actors {

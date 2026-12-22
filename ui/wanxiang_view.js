@@ -785,14 +785,21 @@ function buildJinheHeroCharacterCard(
           el('div', { className: 'jh-contrast-tag', text: '示人衣容' }),
           el('div', {
             className: 'jh-contrast-text',
-            text: p.outfit || actor.blocks?.appearance || '端庄仪容，衣袂间自有风韵。',
+            text:
+              (Array.isArray(p.outfitLayers) ? p.outfitLayers.find((l) => l?.label === '外衣')?.value : '') ||
+              p.outfit ||
+              actor.blocks?.appearance ||
+              '端庄仪容，衣袂间自有风韵。',
           }),
         ]),
         el('div', { className: 'jh-contrast-pane is-sensual' }, [
           el('div', { className: 'jh-contrast-tag', text: '衣下暗香' }),
           el('div', {
             className: 'jh-contrast-text',
-            text: p.bodyState ? `${labels.underOutfitFallback}\n此刻体感：${p.bodyState}` : labels.underOutfitFallback,
+            text: (() => {
+              const baseInner = p.innerWear || labels.underOutfitFallback;
+              return p.bodyState ? `${baseInner}\n此刻体感：${p.bodyState}` : baseInner;
+            })(),
           }),
         ]),
       ]),
@@ -814,11 +821,12 @@ function buildJinheHeroCharacterCard(
         ]),
       );
     }
-    if (p.assets) {
+    const assetText = p.assets || p.privateAsset;
+    if (assetText) {
       drawerBody.appendChild(
         el('div', { className: 'jh-fact-line' }, [
           el('span', { className: 'jh-fact-k', text: '私物' }),
-          el('span', { className: 'jh-fact-v', text: p.assets }),
+          el('span', { className: 'jh-fact-v', text: assetText }),
         ]),
       );
     }

@@ -471,7 +471,42 @@ const KNOWN_RUNTIME_V4_KEYS = new Set([
   'simulation',
   'currency',
   'fields',
+  'actorFields',
 ]);
+
+const ALLOWED_ACTOR_FIELD_KEYS = new Set([
+  'name',
+  'identity',
+  'age',
+  'gender',
+  'location',
+  'innerThought',
+  'currentStatus',
+  'bodyState',
+  'intention',
+  'relationLabel',
+  'intimacyStage',
+  'privateAsset',
+  'avatarUrl',
+  'outfit',
+  'outerWear',
+  'innerWear',
+  'outfitState',
+  'frequentPlaces',
+]);
+
+const SAFE_SEGMENT_RE = /^[A-Za-z0-9_\u4e00-\u9fa5]{1,32}$/;
+
+function sanitizeMapUrl(raw) {
+  const s = String(raw || '').trim().replace(/\\/g, '/').slice(0, 600);
+  if (!s) return '';
+  if (s.startsWith('//') || /(?:^|\/)\.\.(?:\/|$)/.test(s)) return '';
+  if (/^(?:javascript|vbscript|file):/i.test(s) || /\.svg(?:[?#]|$)/i.test(s) || /svg\+xml/i.test(s)) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^\/(?!\/)/.test(s)) return s;
+  if (/^assets\/[A-Za-z0-9_.\-\/]+\.(?:png|jpe?g|webp|avif|gif)$/i.test(s)) return s;
+  return '';
+}
 
 const SAFE_FIELD_PATH_RE = /^[A-Za-z0-9_\u4e00-\u9fa5]+(?:\.[A-Za-z0-9_\u4e00-\u9fa5]+)*$/;
 
@@ -500,6 +535,7 @@ export function parseCardDeclaration(config, cardId) {
     simulation: null,
     currency: null,
     fields: null,
+    actorFields: null,
     placeDirectory: [],
     actorPlaces: {},
     localMaps: [],
@@ -592,6 +628,7 @@ export function parseCardDeclaration(config, cardId) {
   let simulation = null;
   let currency = null;
   let fields = null;
+  let actorFields = null;
   let hasRuntimeV4 = false;
   let explicitEconomyAuthority = null;
 
@@ -715,6 +752,115 @@ export function parseCardDeclaration(config, cardId) {
           invalidFields.push('runtimeV4.fields');
         }
       }
+
+      if (rv4.actorFields !== undefined) {
+        if (rv4.actorFields && typeof rv4.actorFields === 'object' && !Array.isArray(rv4.actorFields)) {
+          const af = rv4.actorFields;
+          const parsedAF = {};
+          const parsePathList = (rawSpec, fieldLabel, limit = 6) => {
+            const list = Array.isArray(rawSpec) ? rawSpec : typeof rawSpec === 'string' ? [rawSpec] : null;
+            if (!list) {
+              invalidFields.push(fieldLabel);
+              return [];
+            }
+            const out = [];
+            for (const p of list) {
+              if (out.length >= limit) break;
+              if (isSafeFieldPath(p)) out.push(p.trim());
+              else invalidFields.push(fieldLabel);
+            }
+            return out;
+          };
+          if (af.poolPath !== undefined) {
+            const p = parsePathList(af.poolPath, 'runtimeV4.actorFields.poolPath', 4);
+            if (p.length > 0) parsedAF.poolPath = p;
+          }
+          if (af.rosterPath !== undefined) {
+            const p = parsePathList(af.rosterPath, 'runtimeV4.actorFields.rosterPath', 4);
+            if (p.length > 0) parsedAF.rosterPath = p;
+          }
+          if (af.rosterSnapshotKey !== undefined) {
+            const sk = String(af.rosterSnapshotKey || '').trim();
+            if (SAFE_SEGMENT_RE.test(sk) && sk !== '__proto__' && sk !== 'constructor' && sk !== 'prototype') {
+              parsedAF.rosterSnapshotKey = sk;
+            } else {
+              invalidFields.push('runtimeV4.actorFields.rosterSnapshotKey');
+            }
+          }
+          if (af.maxOffStage !== undefined) {
+            const n = Number(af.maxOffStage);
+            if (Number.isFinite(n) && n >= 1) {
+              parsedAF.maxOffStage = Math.max(6, Math.min(60, Math.floor(n)));
+            } else {
+              invalidFields.push('runtimeV4.actorFields.maxOffStage');
+            }
+          }
+          if (af.fields !== undefined) {
+            if (af.fields && typeof af.fields === 'object' && !Array.isArray(af.fields)) {
+              const fm = {};
+              for (const [fk, fPaths] of Object.entries(af.fields)) {
+                if (!ALLOWED_ACTOR_FIELD_KEYS.has(fk)) {
+                  unknownFields.push(`runtimeV4.actorFields.fields.${fk}`);
+                  continue;
+                }
+                const safeList = parsePathList(fPaths, `runtimeV4.actorFields.fields.${fk}`, 6);
+                if (safeList.length > 0) fm[fk] = safeList;
+              }
+              if (Object.keys(fm).length > 0) parsedAF.fields = fm;
+            } else {
+              invalidFields.push('runtimeV4.actorFields.fields');
+            }
+          }
+          if (af.meters !== undefined) {
+            if (Array.isArray(af.meters)) {
+              const meters = [];
+              for (const rawM of af.meters) {
+                if (meters.length >= 6) break;
+                if (!rawM || typeof rawM !== 'object' || Array.isArray(rawM)) {
+                  invalidFields.push('runtimeV4.actorFields.meters');
+                  continue;
+                }
+                const label = String(rawM.label || '').trim().slice(0, 12);
+                const paths = parsePathList(rawM.path, 'runtimeV4.actorFields.meters.path', 4);
+                const rawMax = rawM.max !== undefined ? Number(rawM.max) : 100;
+                const max = Number.isFinite(rawMax) && rawMax > 0 ? Math.min(100000, rawMax) : 100;
+                if (!label || paths.length === 0) {
+                  invalidFields.push('runtimeV4.actorFields.meters');
+                  continue;
+                }
+                meters.push({ label, path: paths, max });
+              }
+              if (meters.length > 0) parsedAF.meters = meters;
+            } else {
+              invalidFields.push('runtimeV4.actorFields.meters');
+            }
+          }
+          if (af.portraitMap !== undefined) {
+            if (af.portraitMap && typeof af.portraitMap === 'object' && !Array.isArray(af.portraitMap)) {
+              const pm = {};
+              let cnt = 0;
+              for (const [rawName, rawUrl] of Object.entries(af.portraitMap)) {
+                if (cnt >= 60) break;
+                const actorName = String(rawName || '').trim().slice(0, 24);
+                if (!actorName || actorName === '__proto__' || actorName === 'constructor' || actorName === 'prototype') continue;
+                const safeUrl = sanitizeMapUrl(rawUrl);
+                if (safeUrl) {
+                  pm[actorName] = safeUrl;
+                  cnt += 1;
+                } else {
+                  invalidFields.push('runtimeV4.actorFields.portraitMap');
+                }
+              }
+              if (Object.keys(pm).length > 0) parsedAF.portraitMap = pm;
+            } else {
+              invalidFields.push('runtimeV4.actorFields.portraitMap');
+            }
+          }
+          if (Object.keys(parsedAF).length > 0) actorFields = parsedAF;
+        } else {
+          invalidFields.push('runtimeV4.actorFields');
+        }
+      }
     }
   }
 
@@ -766,17 +912,6 @@ export function parseCardDeclaration(config, cardId) {
   } else if (config.actorPlaces !== undefined) {
     invalidFields.push('actorPlaces');
   }
-
-  const sanitizeMapUrl = (raw) => {
-    const s = String(raw || '').trim().replace(/\\/g, '/').slice(0, 600);
-    if (!s) return '';
-    if (s.startsWith('//') || /(?:^|\/)\.\.(?:\/|$)/.test(s)) return '';
-    if (/^(?:javascript|vbscript|file):/i.test(s) || /\.svg(?:[?#]|$)/i.test(s) || /svg\+xml/i.test(s)) return '';
-    if (/^https?:\/\//i.test(s)) return s;
-    if (/^\/(?!\/)/.test(s)) return s;
-    if (/^assets\/[A-Za-z0-9_.\-\/]+\.(?:png|jpe?g|webp|avif|gif)$/i.test(s)) return s;
-    return '';
-  };
 
   const localMaps = [];
   if (Array.isArray(config.localMaps)) {
@@ -839,6 +974,7 @@ export function parseCardDeclaration(config, cardId) {
     simulation,
     currency,
     fields,
+    actorFields,
     placeDirectory,
     actorPlaces,
     localMaps,

@@ -702,22 +702,48 @@ export function createAtlasView({ api, getSession, toast }) {
       });
       const spotActorsMap = new Map();
       const actorSpotHits = [];
-      for (const actor of liveActors) {
-        if (!actor?.name) continue;
-        const rawLoc = String(actor.profile?.location || (actor.present ? sess?.placeName : '') || actor.profile?.frequentPlaces?.[0] || '').trim();
-        if (!rawLoc) continue;
-        const hit =
-          enrichedSpots.find((sp) => rawLoc === sp.name) ||
-          enrichedSpots.find((sp) => rawLoc.includes(sp.name) || sp.name.includes(rawLoc)) ||
+      const matchSpotByText = (locText) => {
+        const t = String(locText || '').trim();
+        if (!t) return null;
+        return (
+          enrichedSpots.find((sp) => t === sp.name || t === sp.placeId) ||
+          enrichedSpots.find((sp) => t.includes(sp.name) || sp.name.includes(t)) ||
+          enrichedSpots.find((sp) => {
+            const parts = sp.name.split(/[··\s]+/).filter((p) => p.length >= 2);
+            return parts.some((p) => t.includes(p));
+          }) ||
           enrichedSpots.find((sp) => {
             const k = sp.name.slice(0, 3);
-            return k.length >= 2 && rawLoc.includes(k);
-          });
+            return k.length >= 2 && t.includes(k);
+          }) ||
+          null
+        );
+      };
+      for (const actor of liveActors) {
+        if (!actor?.name) continue;
+        const primaryLoc = String(actor.profile?.location || (actor.present ? sess?.placeName : '') || actor.profile?.frequentPlaces?.[0] || '').trim();
+        const freqList = Array.isArray(actor.profile?.frequentPlaces) ? actor.profile.frequentPlaces : [];
+        let hit = matchSpotByText(primaryLoc);
+        let matchedLoc = primaryLoc;
+        if (!hit && freqList.length > 0) {
+          for (const fl of freqList) {
+            const fHit = matchSpotByText(fl);
+            if (fHit) {
+              hit = fHit;
+              matchedLoc = String(fl);
+              break;
+            }
+          }
+        }
+        if (!hit) {
+          hit = enrichedSpots.find((sp) => Array.isArray(sp.frequentActors) && sp.frequentActors.includes(actor.name)) || null;
+          if (hit) matchedLoc = hit.name;
+        }
         if (hit) {
           const arr = spotActorsMap.get(hit.placeId) || [];
           arr.push(actor);
           spotActorsMap.set(hit.placeId, arr);
-          actorSpotHits.push({ actor, spot: hit, location: rawLoc });
+          actorSpotHits.push({ actor, spot: hit, location: matchedLoc || hit.name });
         }
       }
       const curPlaceStr = String(sess?.placeName || wanxiangRes?.data?.meta?.placeName || '').trim();
@@ -933,33 +959,63 @@ export function createAtlasView({ api, getSession, toast }) {
       subBar.appendChild(urlDetails);
       container.appendChild(subBar);
 
-      // 人物快捷定位条
-      if (state.showActors && actorSpotHits.length > 0) {
-        container.appendChild(
-          h('div', { className: 'jh-card jh-atlas-actor-bar' }, [
-            h('span', { className: 'jh-muted', text: '校园实时行踪：' }),
-            ...actorSpotHits.map((m) =>
-              h('button', {
-                type: 'button',
-                className: `jh-btn jh-btn-xs${m.spot.placeId === selectedSpot?.placeId ? ' jh-btn-primary' : ''}`,
-                text: `${m.actor.name}${m.actor.present ? '（在场）' : ''} · ${m.spot.name.slice(0, 6)}`,
-                title: `${m.actor.name} → ${m.spot.name}`,
-                onClick: () => {
-                  state.localMapZoneFilter = '';
-                  state.selectedSpotId = m.spot.placeId;
-                  renderInto(container);
-                },
-              }),
-            ),
-          ]),
-        );
-      }
+      const shortSpotLabel = (rawName) => {
+        const clean = String(rawName || '').trim();
+        if (!clean) return '';
+        const parts = clean.split('·').map((s) => s.trim()).filter(Boolean);
+        const core = parts.length > 1 ? parts[parts.length - 1] : clean;
+        return core.length > 7 ? `${core.slice(0, 6)}…` : core;
+      };
+
+      const actorBarLabel =
+        sess?.cardId === 'jinhe.modern.carnation'
+          ? '会所实时行踪'
+          : sess?.cardId === 'jinhe.modern.campus'
+            ? '校园实时行踪'
+            : '实时行踪';
+
+      const actorQuickBar =
+        state.showActors && actorSpotHits.length > 0
+          ? (() => {
+              const details = h('details', { className: 'jh-card jh-atlas-actor-details' });
+              if (actorSpotHits.length <= 8) details.setAttribute('open', 'open');
+              const presentCount = actorSpotHits.filter((m) => m.actor.present).length;
+              const summaryText = presentCount > 0
+                ? `${actorBarLabel}（共 ${actorSpotHits.length} 人 · 在场 ${presentCount} 人，点此展开/收起快捷定位）`
+                : `${actorBarLabel}（共 ${actorSpotHits.length} 人 · 点此展开/收起快捷定位）`;
+              details.appendChild(h('summary', { text: summaryText }));
+              details.appendChild(
+                h(
+                  'div',
+                  { className: 'jh-atlas-actor-chips' },
+                  actorSpotHits.map((m) =>
+                    h('button', {
+                      type: 'button',
+                      className: `jh-btn jh-btn-xs${m.spot.placeId === selectedSpot?.placeId ? ' jh-btn-primary' : ''}`,
+                      text: `${m.actor.name}${m.actor.present ? '·在场' : ''}｜${shortSpotLabel(m.spot.name)}`,
+                      title: `${m.actor.name} → ${m.spot.name}`,
+                      onClick: () => {
+                        state.localMapZoneFilter = '';
+                        state.selectedSpotId = m.spot.placeId;
+                        renderInto(container);
+                      },
+                    }),
+                  ),
+                ),
+              );
+              return details;
+            })()
+          : null;
 
       const zoneColorMap = {
         院系与教学区: '#2563eb',
         校内住宿区: '#db2777',
         校内高危地标: '#d97706',
         校外紧邻据点: '#7c3aed',
+        主楼核心区: '#b45309',
+        东翼百合楼: '#db2777',
+        西翼特区: '#7c3aed',
+        后院与地宫: '#991b1b',
       };
 
       const canvasInner = h('div', { className: 'jh-localmap-inner' });
@@ -1092,6 +1148,7 @@ export function createAtlasView({ api, getSession, toast }) {
 
       const localStage = h('div', { className: 'jh-atlas-stage' }, [mapScrollWrap, detailPanel]);
       container.appendChild(localStage);
+      if (actorQuickBar) container.appendChild(actorQuickBar);
       return;
     }
 

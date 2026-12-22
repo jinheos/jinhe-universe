@@ -5140,6 +5140,13 @@ export function createJinheUniverseAPI({
             : staticDecl?.valid && staticDecl.localMaps?.length > 0
               ? staticDecl.localMaps
               : []);
+        const activeActorFields =
+          params.actorFields ??
+          (regMatches && registration.parsed?.actorFields
+            ? registration.parsed.actorFields
+            : staticDecl?.valid && staticDecl.actorFields
+              ? staticDecl.actorFields
+              : null);
         const snap = buildWanxiangSnapshot({
           cardId: targetCardId,
           messages: params.messages ?? st?.chat ?? [],
@@ -5148,6 +5155,7 @@ export function createJinheUniverseAPI({
           placeDirectory: activePlaceDirectory,
           actorPlaces: activeActorPlaces,
           localMaps: activeLocalMaps,
+          actorFields: activeActorFields,
           ...params,
         });
         return okResp(requestId, snap);

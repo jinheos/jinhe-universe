@@ -171,6 +171,266 @@ export const BUILTIN_CARD_PRESETS = Object.freeze({
       { id: 'cash', label: '手头资金', path: ['player.cash', '资产.现金'], kind: 'counter', priority: 'pin' },
       { id: 'rep', label: '会所声望', path: ['club.reputation', '声望'], kind: 'meter', max: 100, priority: 'normal' },
     ],
+    placeDirectory: [
+      // ── 庄园全景总览点位 ──
+      { id: 'club_front_plaza', name: '庄园前庭·迎宾喷泉广场', desc: '圆形石砖大道与大型喷泉迎宾广场，黑车车队抵离与正门门楼入口。', frequentActors: ['周思雨', '沈韵'] },
+      { id: 'club_hall', name: '主楼·一层迎宾大厅', desc: '百米级深灰大理石挑高大中庭，中央发光红康乃馨水景装置、双侧旋转楼梯与左右壁炉沙龙。', frequentActors: ['周思雨', '沈韵', '林岚'] },
+      { id: 'club_baihua', name: '主楼·二层百花廊', desc: '圆形中庭天井与周雨彤值守圆厅，两翼二十余间发光磨砂玻璃屏风花台，西连廊通选美专馆。', frequentActors: ['周雨彤', '沈曼', '林雅琪', '邓阿桃'] },
+      { id: 'club_jinfen', name: '主楼·三层金粉厅', desc: '暗红地毯大回廊与鎏金服务中枢，木本名花 VIP 套房群与背侧单向观察暗廊，东连廊通百合楼。', frequentActors: ['钱惠', '赵婉清', '赵美琳', '陆曼'] },
+      { id: 'club_zhizhen', name: '主楼·四层至臻殿', desc: '生物识别专梯直达；中央帝国贵妃阁与黑曜石汤池，四周展开至臻五芳五大专属宫殿。', frequentActors: ['苏晚凝', '陈若水', '顾倾城', '林清欢', '叶霜华'] },
+      { id: 'club_baihe_lounge', name: '东侧百合楼·花瓣温泉泻湖', desc: '东翼粉紫社交酒廊与旋转舞台，直通多层跌水发光花瓣露天温泉泻湖群。', frequentActors: ['沈幼薇', '林岚', '顾倾城'] },
+      { id: 'club_baihe_garden', name: '东侧百合楼·套房与空中花园', desc: '东翼两排法式花卉私享套房与三层露天玫瑰空中花园茶亭，三楼拱廊连回主楼。', frequentActors: ['林清欢', '苏晚凝', '赵美琳'] },
+      { id: 'club_pageant_wing', name: '西侧特区·选美专馆', desc: '水晶宫级选美剧院展厅、后台化妆 SPA 区、迎宾酒廊与二层四大主题密室及安保指挥中心。', frequentActors: ['汉娜', '费利西亚', '罗莎琳德', '维罗妮卡', '凯瑟琳'] },
+      { id: 'club_mixed_vip', name: '西翼特区·混合VIP悬崖酒廊', desc: '独立悬崖现代侧翼；双层环形吧台、A/B 卡座、雪茄牌桌包厢与三座无边泳池露台死角。', frequentActors: ['汉娜', '索菲亚', '维多利亚', '陆曼'] },
+      { id: 'club_office_backyard', name: '南侧后院·管理体检区与停机坪', desc: '围墙合围的行政车队、停机坪、沈韵/赵婉清总部办公区与林姐体检形体学院。', frequentActors: ['沈韵', '赵婉清', '林淑华'] },
+      { id: 'club_dungeon', name: '地下一层·红蕊调教室入口', desc: '后院安全暗梯直降地下重型双开隔音钢门，通往暗红穹顶主区与暗金金库。', frequentActors: ['林淑华', '沈韵'] },
+      // ── 各层/各楼内部细化房间目录 ──
+      { id: 'club_1f_atrium', name: '中央康乃馨花艺水景中庭', desc: '八角水池中央矗立巨型发光红康乃馨雕塑，鎏金列柱环绕。', frequentActors: ['周思雨', '沈韵'] },
+      { id: 'club_1f_stairs', name: '双侧旋转楼梯与黄铜电梯厅', desc: '马蹄形双侧旋转大理石楼梯与整排黄铜贵宾电梯。', frequentActors: ['周思雨'] },
+      { id: 'club_1f_west_salon', name: '西翼壁炉贵宾沙龙与室内花庭', desc: '多组壁炉丝绒沙龙与室内喷泉花园中庭。', frequentActors: ['林岚'] },
+      { id: 'club_1f_east_rotunda', name: '东翼圆形香槟酒廊与宴会厅', desc: '圆形香槟吧台与多间高规格私人宴会厅。', frequentActors: ['沈韵', '林岚'] },
+      { id: 'club_2f_center', name: '百花廊中庭值守圆厅', desc: '俯瞰一层中庭的圆形值守大厅，周雨彤日常坐镇调度。', frequentActors: ['周雨彤'] },
+      { id: 'club_2f_west_booths', name: '西段磨砂屏风花台雅座', desc: '十余间发光磨砂玻璃花卉屏风半隔断花台，配室内喷泉。', frequentActors: ['沈曼', '林雅琪'] },
+      { id: 'club_2f_east_booths', name: '东段磨砂屏风花台与香槟吧', desc: '东段雅座群与独立香槟吧台，常有见习与老客对坐。', frequentActors: ['邓阿桃', '周雨彤'] },
+      { id: 'club_3f_rotunda', name: '金粉厅中央鎏金服务圆厅', desc: '钱惠与赵婉清打理的三层核心中枢，掌控八大名花套房排期。', frequentActors: ['钱惠', '赵婉清'] },
+      { id: 'club_3f_suites_west', name: '暗香·梅与浮光·桂 VIP 套房', desc: '西翼木本名花总统级包厢群，配红木茶席与丝绸卧榻。', frequentActors: ['赵美琳', '钱惠'] },
+      { id: 'club_3f_suites_east', name: '春睡·海棠与夜合·木槿 VIP 套房', desc: '东翼木本名花豪华套房群，带私密露台与独立卫浴。', frequentActors: ['陆曼', '赵婉清'] },
+      { id: 'club_3f_secret_corridor', name: '背侧单向透视隐秘观察暗廊', desc: '藏于紫檀衣柜暗门后的整条单向透视暗廊，仅高层可入。', frequentActors: ['沈韵', '赵婉清'] },
+      { id: 'club_4f_guifei', name: '中央贵妃阁·圆床与黑曜石汤池', desc: '四层中枢帝国贵妃阁，柚木帷幔大圆床与列柱环绕热气黑曜石汤池。', frequentActors: ['沈韵', '苏晚凝'] },
+      { id: 'club_4f_tea', name: '苏晚凝·水景禅意茶院', desc: '自带小桥流水锦鲤池与中式亭台的整座禅意茶院。', frequentActors: ['苏晚凝'] },
+      { id: 'club_4f_music', name: '陈若水·古典钢琴与古筝演奏厅', desc: '私人音乐厅级古典演奏空间，常置三角钢琴与古筝。', frequentActors: ['陈若水'] },
+      { id: 'club_4f_dance', name: '顾倾城·镜面鱼骨拼花舞殿', desc: '宽阔挑高鱼骨拼花地板舞殿，四周镜墙与舞台级灯光。', frequentActors: ['顾倾城'] },
+      { id: 'club_4f_flower', name: '林清欢·十字水晶穹顶植物花房', desc: '十字形玻璃穹顶空中植物园，兰花玫瑰环绕喷泉。', frequentActors: ['林清欢'] },
+      { id: 'club_4f_study', name: '叶霜华·红木藏书阁与壁炉书房', desc: '多层红木藏书墙、壁炉与静谧阅览区。', frequentActors: ['叶霜华'] },
+      { id: 'club_baihe_stage', name: '百合楼一层·粉紫酒廊与旋转舞台', desc: '粉紫霓虹社交酒廊与圆形华丽旋转舞台。', frequentActors: ['沈幼薇', '顾倾城'] },
+      { id: 'club_baihe_pool', name: '花瓣露天温泉泻湖群', desc: '层层跌水的发光蓝绿色花瓣露天温泉池与池畔凉亭。', frequentActors: ['林岚', '沈幼薇'] },
+      { id: 'club_baihe_rooftop', name: '三层露天玫瑰空中花园茶亭', desc: '繁花攀援的屋顶空中花园与发光玻璃茶亭。', frequentActors: ['林清欢', '苏晚凝', '赵美琳'] },
+      { id: 'club_pageant_runway', name: '一层·T型舞台剧院展厅', desc: '剧院式大理石 T 型秀场与环绕丝绒 VIP 观众包厢。', frequentActors: ['费利西亚', '罗莎琳德', '维罗妮卡', '凯瑟琳'] },
+      { id: 'club_pageant_bar', name: '一层·圆形迎宾特区吧台', desc: '汉娜坐镇的西翼特区圆形鸡尾酒迎宾大厅。', frequentActors: ['汉娜'] },
+      { id: 'club_pageant_red', name: '二层主题密室·红室', desc: '炽烈猩红丝绒与水晶吊灯的封闭主题密室。', frequentActors: ['费利西亚'] },
+      { id: 'club_pageant_purple', name: '二层主题密室·紫室', desc: '紫晶帷幔与暗紫柔光的主题密室。', frequentActors: ['罗莎琳德'] },
+      { id: 'club_pageant_ivory', name: '二层主题密室·象牙室', desc: '纯白大理石与真丝帷幔的象牙主题密室。', frequentActors: ['维罗妮卡'] },
+      { id: 'club_pageant_velvet', name: '二层主题密室·天鹅绒室', desc: '祖母绿天鹅绒与鎏金雕花的主题密室。', frequentActors: ['凯瑟琳'] },
+      { id: 'club_vip_bar', name: '中央双层弧形鸡尾酒吧台', desc: '混合 VIP 酒廊核心双层发光吧台，360° 视野掌控全场。', frequentActors: ['汉娜', '索菲亚'] },
+      { id: 'club_vip_cigar', name: '暗影雪茄包厢与牌桌厅', desc: '深色木饰面私密雪茄沙龙、威士忌品鉴室与牌桌包厢。', frequentActors: ['陆曼', '维多利亚'] },
+      { id: 'club_vip_terrace', name: '悬崖无边泳池与帷幔露台死角', desc: '临崖三座无边泳池、篝火卡座与半遮挡帷幔露台。', frequentActors: ['索菲亚', '维多利亚'] },
+      { id: 'club_backyard_offices', name: '地上·沈韵与赵婉清行政办公区', desc: '红木总部办公室、大型财务档案厅与员工阶梯会议室。', frequentActors: ['沈韵', '赵婉清'] },
+      { id: 'club_backyard_training', name: '地上·林姐体检与形体培训学院', desc: '现代入职健康体检区与整面落地镜形体仪态训练大厅。', frequentActors: ['林淑华', '沈曼'] },
+      { id: 'club_b1_arena', name: '地下一层·红蕊暗红穹顶主区', desc: '重型双开防爆隔音门后的环形暗红穹顶主区。', frequentActors: ['林淑华', '沈韵'] },
+      { id: 'club_b1_vault', name: '地下一层·暗金重型金库与隔间', desc: '暗金器械展示长廊尽头的重型金库与私密隔间。', frequentActors: ['林淑华'] },
+    ],
+    actorPlaces: {
+      沈韵: ['南侧后院·管理体检区与停机坪', '地上·沈韵与赵婉清行政办公区', '中央康乃馨花艺水景中庭', '中央贵妃阁·圆床与黑曜石汤池', '地下一层·红蕊暗红穹顶主区'],
+      赵婉清: ['南侧后院·管理体检区与停机坪', '地上·沈韵与赵婉清行政办公区', '金粉厅中央鎏金服务圆厅', '背侧单向透视隐秘观察暗廊'],
+      林淑华: ['南侧后院·管理体检区与停机坪', '地上·林姐体检与形体培训学院', '地下一层·红蕊暗红穹顶主区', '地下一层·红蕊调教室入口'],
+      周雨彤: ['主楼·二层百花廊', '百花廊中庭值守圆厅', '东段磨砂屏风花台与香槟吧'],
+      周思雨: ['主楼·一层迎宾大厅', '中央康乃馨花艺水景中庭', '庄园前庭·迎宾喷泉广场'],
+      钱惠: ['主楼·三层金粉厅', '金粉厅中央鎏金服务圆厅', '暗香·梅与浮光·桂 VIP 套房'],
+      苏晚凝: ['主楼·四层至臻殿', '苏晚凝·水景禅意茶院', '三层露天玫瑰空中花园茶亭'],
+      陈若水: ['主楼·四层至臻殿', '陈若水·古典钢琴与古筝演奏厅'],
+      顾倾城: ['主楼·四层至臻殿', '顾倾城·镜面鱼骨拼花舞殿', '百合楼一层·粉紫酒廊与旋转舞台'],
+      林清欢: ['主楼·四层至臻殿', '林清欢·十字水晶穹顶植物花房', '三层露天玫瑰空中花园茶亭'],
+      叶霜华: ['主楼·四层至臻殿', '叶霜华·红木藏书阁与壁炉书房'],
+      沈曼: ['主楼·二层百花廊', '西段磨砂屏风花台雅座', '地上·林姐体检与形体培训学院'],
+      林雅琪: ['主楼·二层百花廊', '西段磨砂屏风花台雅座'],
+      邓阿桃: ['主楼·二层百花廊', '东段磨砂屏风花台与香槟吧'],
+      林岚: ['东侧百合楼·花瓣温泉泻湖', '花瓣露天温泉泻湖群', '西翼壁炉贵宾沙龙与室内花庭'],
+      赵美琳: ['主楼·三层金粉厅', '暗香·梅与浮光·桂 VIP 套房', '三层露天玫瑰空中花园茶亭'],
+      陆曼: ['主楼·三层金粉厅', '春睡·海棠与夜合·木槿 VIP 套房', '暗影雪茄包厢与牌桌厅'],
+      沈幼薇: ['东侧百合楼·花瓣温泉泻湖', '百合楼一层·粉紫酒廊与旋转舞台', '花瓣露天温泉泻湖群'],
+      汉娜: ['西侧特区·选美专馆', '一层·圆形迎宾特区吧台', '中央双层弧形鸡尾酒吧台'],
+      费利西亚: ['西侧特区·选美专馆', '二层主题密室·红室', '一层·T型舞台剧院展厅'],
+      罗莎琳德: ['西侧特区·选美专馆', '二层主题密室·紫室', '一层·T型舞台剧院展厅'],
+      维罗妮卡: ['西侧特区·选美专馆', '二层主题密室·象牙室', '一层·T型舞台剧院展厅'],
+      凯瑟琳: ['西侧特区·选美专馆', '二层主题密室·天鹅绒室', '一层·T型舞台剧院展厅'],
+      索菲亚: ['西翼特区·混合VIP悬崖酒廊', '中央双层弧形鸡尾酒吧台', '悬崖无边泳池与帷幔露台死角'],
+      维多利亚: ['西翼特区·混合VIP悬崖酒廊', '暗影雪茄包厢与牌桌厅', '悬崖无边泳池与帷幔露台死角'],
+    },
+    localMaps: [
+      {
+        id: 'jinhe_carnation_overview',
+        title: '康乃馨 · 庄园全景',
+        parentLayer: 'county',
+        parentNodeId: 'jinshui_resort',
+        aspectRatio: '16/9',
+        imageUrl: 'https://pomf2.lain.la/f/4hf9b1kd.webp',
+        localFallbackUrl: 'assets/maps/jinhe_carnation_overview.webp',
+        nightImageUrl: 'https://pomf2.lain.la/f/4hf9b1kd.webp',
+        localNightFallbackUrl: 'assets/maps/jinhe_carnation_overview.webp',
+        defaultOpen: true,
+        spots: [
+          { placeId: 'club_front_plaza', name: '庄园前庭·迎宾喷泉广场', zone: '主楼核心区', x: 47, y: 63 },
+          { placeId: 'club_hall', name: '主楼·一层迎宾大厅', zone: '主楼核心区', x: 51, y: 51 },
+          { placeId: 'club_baihua', name: '主楼·二层百花廊', zone: '主楼核心区', x: 43, y: 45 },
+          { placeId: 'club_jinfen', name: '主楼·三层金粉厅', zone: '主楼核心区', x: 59, y: 46 },
+          { placeId: 'club_zhizhen', name: '主楼·四层至臻殿', zone: '主楼核心区', x: 52, y: 39 },
+          { placeId: 'club_baihe_lounge', name: '东侧百合楼·花瓣温泉泻湖', zone: '东翼百合楼', x: 84, y: 69 },
+          { placeId: 'club_baihe_garden', name: '东侧百合楼·套房与空中花园', zone: '东翼百合楼', x: 84, y: 50 },
+          { placeId: 'club_pageant_wing', name: '西侧特区·选美专馆', zone: '西翼特区', x: 21, y: 38 },
+          { placeId: 'club_mixed_vip', name: '西翼特区·混合VIP悬崖酒廊', zone: '西翼特区', x: 11, y: 53 },
+          { placeId: 'club_office_backyard', name: '南侧后院·管理体检区与停机坪', zone: '后院与地宫', x: 54, y: 79 },
+          { placeId: 'club_dungeon', name: '地下一层·红蕊调教室入口', zone: '后院与地宫', x: 27, y: 71 },
+        ],
+      },
+      {
+        id: 'jinhe_carnation_1f',
+        title: '主楼1F · 迎宾大厅',
+        parentLayer: 'county',
+        parentNodeId: 'jinshui_resort',
+        aspectRatio: '16/9',
+        imageUrl: 'https://pomf2.lain.la/f/uehd4t4f.webp',
+        localFallbackUrl: 'assets/maps/jinhe_carnation_1f.webp',
+        nightImageUrl: 'https://pomf2.lain.la/f/uehd4t4f.webp',
+        localNightFallbackUrl: 'assets/maps/jinhe_carnation_1f.webp',
+        defaultOpen: false,
+        spots: [
+          { placeId: 'club_1f_atrium', name: '中央康乃馨花艺水景中庭', zone: '主楼核心区', x: 50, y: 51 },
+          { placeId: 'club_1f_stairs', name: '双侧旋转楼梯与黄铜电梯厅', zone: '主楼核心区', x: 55, y: 28 },
+          { placeId: 'club_1f_west_salon', name: '西翼壁炉贵宾沙龙与室内花庭', zone: '主楼核心区', x: 24, y: 46 },
+          { placeId: 'club_1f_east_rotunda', name: '东翼圆形香槟酒廊与宴会厅', zone: '主楼核心区', x: 83, y: 34 },
+          { placeId: 'club_front_plaza', name: '庄园前庭·迎宾喷泉广场', zone: '主楼核心区', x: 36, y: 80 },
+        ],
+      },
+      {
+        id: 'jinhe_carnation_2f',
+        title: '主楼2F · 百花廊',
+        parentLayer: 'county',
+        parentNodeId: 'jinshui_resort',
+        aspectRatio: '16/9',
+        imageUrl: 'https://pomf2.lain.la/f/9y9ld7i6.webp',
+        localFallbackUrl: 'assets/maps/jinhe_carnation_2f.webp',
+        nightImageUrl: 'https://pomf2.lain.la/f/9y9ld7i6.webp',
+        localNightFallbackUrl: 'assets/maps/jinhe_carnation_2f.webp',
+        defaultOpen: false,
+        spots: [
+          { placeId: 'club_2f_center', name: '百花廊中庭值守圆厅', zone: '主楼核心区', x: 49, y: 46 },
+          { placeId: 'club_2f_west_booths', name: '西段磨砂屏风花台雅座', zone: '主楼核心区', x: 31, y: 33 },
+          { placeId: 'club_2f_east_booths', name: '东段磨砂屏风花台与香槟吧', zone: '主楼核心区', x: 72, y: 63 },
+          { placeId: 'club_pageant_wing', name: '西侧封闭玻璃连廊（通选美专馆）', zone: '西翼特区', x: 9, y: 17 },
+        ],
+      },
+      {
+        id: 'jinhe_carnation_3f',
+        title: '主楼3F · 金粉厅',
+        parentLayer: 'county',
+        parentNodeId: 'jinshui_resort',
+        aspectRatio: '16/9',
+        imageUrl: 'https://pomf2.lain.la/f/h5qi9e7t.webp',
+        localFallbackUrl: 'assets/maps/jinhe_carnation_3f.webp',
+        nightImageUrl: 'https://pomf2.lain.la/f/h5qi9e7t.webp',
+        localNightFallbackUrl: 'assets/maps/jinhe_carnation_3f.webp',
+        defaultOpen: false,
+        spots: [
+          { placeId: 'club_3f_rotunda', name: '金粉厅中央鎏金服务圆厅', zone: '主楼核心区', x: 49, y: 47 },
+          { placeId: 'club_3f_suites_west', name: '暗香·梅与浮光·桂 VIP 套房', zone: '主楼核心区', x: 24, y: 61 },
+          { placeId: 'club_3f_suites_east', name: '春睡·海棠与夜合·木槿 VIP 套房', zone: '主楼核心区', x: 68, y: 74 },
+          { placeId: 'club_3f_secret_corridor', name: '背侧单向透视隐秘观察暗廊', zone: '后院与地宫', x: 56, y: 26 },
+          { placeId: 'club_baihe_garden', name: '东侧封闭拱廊（通百合楼）', zone: '东翼百合楼', x: 92, y: 74 },
+        ],
+      },
+      {
+        id: 'jinhe_carnation_4f',
+        title: '主楼4F · 至臻殿',
+        parentLayer: 'county',
+        parentNodeId: 'jinshui_resort',
+        aspectRatio: '16/9',
+        imageUrl: 'https://pomf2.lain.la/f/3tv2ookr.webp',
+        localFallbackUrl: 'assets/maps/jinhe_carnation_4f.webp',
+        nightImageUrl: 'https://pomf2.lain.la/f/3tv2ookr.webp',
+        localNightFallbackUrl: 'assets/maps/jinhe_carnation_4f.webp',
+        defaultOpen: false,
+        spots: [
+          { placeId: 'club_4f_guifei', name: '中央贵妃阁·圆床与黑曜石汤池', zone: '主楼核心区', x: 54, y: 47 },
+          { placeId: 'club_4f_tea', name: '苏晚凝·水景禅意茶院', zone: '主楼核心区', x: 23, y: 31 },
+          { placeId: 'club_4f_music', name: '陈若水·古典钢琴与古筝演奏厅', zone: '主楼核心区', x: 49, y: 15 },
+          { placeId: 'club_4f_dance', name: '顾倾城·镜面鱼骨拼花舞殿', zone: '主楼核心区', x: 79, y: 33 },
+          { placeId: 'club_4f_flower', name: '林清欢·十字水晶穹顶植物花房', zone: '主楼核心区', x: 78, y: 72 },
+          { placeId: 'club_4f_study', name: '叶霜华·红木藏书阁与壁炉书房', zone: '主楼核心区', x: 23, y: 70 },
+          { placeId: 'club_zhizhen', name: '四层生物识别专梯圆厅', zone: '主楼核心区', x: 50, y: 78 },
+        ],
+      },
+      {
+        id: 'jinhe_carnation_baihe',
+        title: '东翼 · 百合楼',
+        parentLayer: 'county',
+        parentNodeId: 'jinshui_resort',
+        aspectRatio: '16/9',
+        imageUrl: 'https://pomf2.lain.la/f/6v8kcsvq.webp',
+        localFallbackUrl: 'assets/maps/jinhe_carnation_baihe.webp',
+        nightImageUrl: 'https://pomf2.lain.la/f/6v8kcsvq.webp',
+        localNightFallbackUrl: 'assets/maps/jinhe_carnation_baihe.webp',
+        defaultOpen: false,
+        spots: [
+          { placeId: 'club_baihe_stage', name: '百合楼一层·粉紫酒廊与旋转舞台', zone: '东翼百合楼', x: 55, y: 31 },
+          { placeId: 'club_baihe_pool', name: '花瓣露天温泉泻湖群', zone: '东翼百合楼', x: 48, y: 69 },
+          { placeId: 'club_baihe_suites_w', name: '百合楼西翼·花卉私享套房', zone: '东翼百合楼', x: 19, y: 46 },
+          { placeId: 'club_baihe_suites_e', name: '百合楼东翼·花卉私享套房', zone: '东翼百合楼', x: 84, y: 62 },
+          { placeId: 'club_baihe_rooftop', name: '三层露天玫瑰空中花园茶亭', zone: '东翼百合楼', x: 85, y: 24 },
+          { placeId: 'club_jinfen', name: '三楼连廊（接主楼金粉厅）', zone: '东翼百合楼', x: 10, y: 19 },
+        ],
+      },
+      {
+        id: 'jinhe_carnation_pageant',
+        title: '西翼 · 选美专馆',
+        parentLayer: 'county',
+        parentNodeId: 'jinshui_resort',
+        aspectRatio: '16/9',
+        imageUrl: 'https://pomf2.lain.la/f/7t2bnrlx.webp',
+        localFallbackUrl: 'assets/maps/jinhe_carnation_pageant.webp',
+        nightImageUrl: 'https://pomf2.lain.la/f/7t2bnrlx.webp',
+        localNightFallbackUrl: 'assets/maps/jinhe_carnation_pageant.webp',
+        defaultOpen: false,
+        spots: [
+          { placeId: 'club_pageant_runway', name: '一层·T型舞台剧院展厅', zone: '西翼特区', x: 35, y: 52 },
+          { placeId: 'club_pageant_bar', name: '一层·圆形迎宾特区吧台', zone: '西翼特区', x: 56, y: 72 },
+          { placeId: 'club_pageant_backstage', name: '一层·后台化妆更衣与SPA区', zone: '西翼特区', x: 28, y: 24 },
+          { placeId: 'club_pageant_red', name: '二层主题密室·红室', zone: '西翼特区', x: 64, y: 15 },
+          { placeId: 'club_pageant_purple', name: '二层主题密室·紫室', zone: '西翼特区', x: 76, y: 15 },
+          { placeId: 'club_pageant_ivory', name: '二层主题密室·象牙室', zone: '西翼特区', x: 85, y: 24 },
+          { placeId: 'club_pageant_velvet', name: '二层主题密室·天鹅绒室', zone: '西翼特区', x: 88, y: 36 },
+          { placeId: 'club_pageant_security', name: '二层·多屏安保监控指挥室', zone: '西翼特区', x: 68, y: 28 },
+        ],
+      },
+      {
+        id: 'jinhe_carnation_mixed_vip',
+        title: '西翼 · 混合VIP酒廊',
+        parentLayer: 'county',
+        parentNodeId: 'jinshui_resort',
+        aspectRatio: '16/9',
+        imageUrl: 'https://pomf2.lain.la/f/64azchq8.webp',
+        localFallbackUrl: 'assets/maps/jinhe_carnation_mixed_vip.webp',
+        nightImageUrl: 'https://pomf2.lain.la/f/64azchq8.webp',
+        localNightFallbackUrl: 'assets/maps/jinhe_carnation_mixed_vip.webp',
+        defaultOpen: false,
+        spots: [
+          { placeId: 'club_vip_bar', name: '中央双层弧形鸡尾酒吧台', zone: '西翼特区', x: 49, y: 47 },
+          { placeId: 'club_vip_booths', name: 'A/B区环绕软包卡座', zone: '西翼特区', x: 38, y: 35 },
+          { placeId: 'club_vip_cigar', name: '暗影雪茄包厢与牌桌厅', zone: '西翼特区', x: 81, y: 50 },
+          { placeId: 'club_vip_terrace', name: '悬崖无边泳池与帷幔露台死角', zone: '西翼特区', x: 24, y: 73 },
+          { placeId: 'club_vip_corridor', name: '后侧双门隐蔽暗道与监控室', zone: '西翼特区', x: 41, y: 17 },
+        ],
+      },
+      {
+        id: 'jinhe_carnation_backyard',
+        title: '后院管理 & B1红蕊室',
+        parentLayer: 'county',
+        parentNodeId: 'jinshui_resort',
+        aspectRatio: '16/9',
+        imageUrl: 'https://pomf2.lain.la/f/cbiwmydy.webp',
+        localFallbackUrl: 'assets/maps/jinhe_carnation_backyard.webp',
+        nightImageUrl: 'https://pomf2.lain.la/f/cbiwmydy.webp',
+        localNightFallbackUrl: 'assets/maps/jinhe_carnation_backyard.webp',
+        defaultOpen: false,
+        spots: [
+          { placeId: 'club_backyard_offices', name: '地上·沈韵与赵婉清行政办公区', zone: '后院与地宫', x: 34, y: 36 },
+          { placeId: 'club_backyard_training', name: '地上·林姐体检与形体培训学院', zone: '后院与地宫', x: 78, y: 44 },
+          { placeId: 'club_backyard_helipad', name: '地上·行政车队与停机坪', zone: '后院与地宫', x: 55, y: 11 },
+          { placeId: 'club_b1_arena', name: '地下一层·红蕊暗红穹顶主区', zone: '后院与地宫', x: 42, y: 70 },
+          { placeId: 'club_b1_gallery', name: '地下一层·暗金器械展示长廊', zone: '后院与地宫', x: 62, y: 69 },
+          { placeId: 'club_b1_vault', name: '地下一层·暗金重型金库与隔间', zone: '后院与地宫', x: 80, y: 72 },
+        ],
+      },
+    ],
     slots: [],
   },
 });
@@ -282,7 +542,19 @@ function extractEmotionHint(src, situationText) {
   return text.slice(0, 6);
 }
 
-function extractActorMeters(src) {
+function pickDeclaredActorField(src, actorFields, key) {
+  const paths = actorFields?.fields?.[key];
+  if (!paths || !Array.isArray(paths) || paths.length === 0) return undefined;
+  for (const p of paths) {
+    const val = resolvePathValue(src, p);
+    if (val !== undefined && val !== null && (typeof val !== 'string' || val.trim() !== '')) {
+      return val;
+    }
+  }
+  return undefined;
+}
+
+function extractActorMeters(src, actorFields = null) {
   const meters = [];
   const seen = new Set();
   const pushMeter = (label, rawVal, max = 100) => {
@@ -291,6 +563,17 @@ function extractActorMeters(src) {
     seen.add(label);
     meters.push({ label, value: num, max });
   };
+
+  if (Array.isArray(actorFields?.meters)) {
+    for (const m of actorFields.meters) {
+      if (meters.length >= 5) break;
+      if (!m || !m.label || !m.path) continue;
+      const val = resolvePathValue(src, m.path);
+      if (val !== undefined && val !== null) {
+        pushMeter(m.label, val, m.max || 100);
+      }
+    }
+  }
 
   if (src['关系'] && typeof src['关系'] === 'object' && !Array.isArray(src['关系'])) {
     const order = ['信任', '爱意', '好感度', '好感', '敬重', '安心', '亲密度', '张力', '委屈'];
@@ -315,13 +598,28 @@ function extractActorMeters(src) {
   return meters.slice(0, 5);
 }
 
-function extractOutfitLayers(src, scrub) {
+function extractOutfitLayers(src, scrub, actorFields = null) {
   const outfitObj =
     src['穿着'] && typeof src['穿着'] === 'object' && !Array.isArray(src['穿着'])
       ? src['穿着']
       : src['衣着'] && typeof src['衣着'] === 'object' && !Array.isArray(src['衣着'])
         ? src['衣着']
         : null;
+  const layers = [];
+  const seenLabels = new Set();
+  const pushLayer = (label, rawVal) => {
+    if (seenLabels.has(label) || rawVal === undefined || rawVal === null) return;
+    const text = formatReadableValue(rawVal, scrub);
+    if (text && text !== '无') {
+      seenLabels.add(label);
+      layers.push({ label, value: text });
+    }
+  };
+  if (actorFields?.fields) {
+    pushLayer('外衣', pickDeclaredActorField(src, actorFields, 'outerWear'));
+    pushLayer('内衣', pickDeclaredActorField(src, actorFields, 'innerWear'));
+    pushLayer('仪态', pickDeclaredActorField(src, actorFields, 'outfitState'));
+  }
   const keys = [
     ['发饰', ['发饰', '头饰', '发型']],
     ['外衣', ['外衣', '外套', '外衫', '上衣']],
@@ -331,23 +629,25 @@ function extractOutfitLayers(src, scrub) {
     ['袜履', ['袜履', '鞋袜', '袜', '鞋', '足饰']],
     ['佩饰', ['配饰', '饰品', '佩饰', '手饰']],
   ];
-  const layers = [];
   for (const [label, candidates] of keys) {
+    if (seenLabels.has(label)) continue;
     for (const k of candidates) {
       const v = src[k] ?? outfitObj?.[k];
       if (v !== undefined && v !== null && String(v).trim() && String(v).trim() !== '无') {
-        layers.push({ label, value: formatReadableValue(v, scrub) });
+        pushLayer(label, v);
         break;
       }
     }
   }
-  if (outfitObj && outfitObj['状态'] && String(outfitObj['状态']).trim() && String(outfitObj['状态']).trim() !== '无') {
-    layers.push({ label: '仪态', value: formatReadableValue(outfitObj['状态'], scrub) });
+  if (!seenLabels.has('仪态') && outfitObj && outfitObj['状态'] && String(outfitObj['状态']).trim() && String(outfitObj['状态']).trim() !== '无') {
+    pushLayer('仪态', outfitObj['状态']);
   }
   return layers;
 }
 
-function summarizeOutfitText(src, outfitLayers, scrub) {
+function summarizeOutfitText(src, outfitLayers, scrub, actorFields = null) {
+  const declaredOutfit = pickDeclaredActorField(src, actorFields, 'outfit');
+  if (typeof declaredOutfit === 'string' && declaredOutfit.trim()) return scrub(declaredOutfit);
   const rawOutfit = src['当前穿着'] || src['穿着'] || src['衣着'] || src['穿搭'] || src['外观'] || src.outfit || src.appearance || '';
   if (typeof rawOutfit === 'string' && rawOutfit.trim()) return scrub(rawOutfit);
   if (outfitLayers.length > 0) {
@@ -356,22 +656,27 @@ function summarizeOutfitText(src, outfitLayers, scrub) {
   return rawOutfit ? formatReadableValue(rawOutfit, scrub) : '';
 }
 
-function buildRichActorProfile(rawObj, actor, luanhongVis) {
+function buildRichActorProfile(rawObj, actor, luanhongVis, actorFields = null) {
   const src = rawObj && typeof rawObj === 'object' ? rawObj : {};
   const scrub = (t) => scrubLuanhongLeak(String(t ?? ''), luanhongVis);
 
-  const identity = src['身份'] || src.identity || src.role || actor.role || '';
-  const gender = src['性别'] || src.gender || '';
-  const age = src['年龄'] ?? src.age ?? null;
-  const outfitLayers = extractOutfitLayers(src, scrub);
-  const outfit = summarizeOutfitText(src, outfitLayers, scrub);
-  const currentStatus = src['心情与处境'] || src['当前状态'] || src['当前动态'] || src['处境'] || src['行动'] || src.activity || src.status || '';
-  const bodyState = src['体况'] || src['身体状态'] || src['生理状态'] || src['神态'] || src['姿态'] || src['气息'] || src.bodyState || src.physical || '';
-  const innerThought = src['心声'] || src['内心想法'] || src['内心独白'] || src['暗想'] || src['想法'] || src.innerThought || src.thought || '';
-  const intention = src['下一步打算'] || src['打算'] || src['意图'] || src['近期目标'] || src['暗中打算'] || src.intention || src.goal || '';
-  const privateAsset = src['私产简述'] || src['随身物'] || src['持有物'] || src.privateAsset || '';
-  const location = src['所在地'] || src['位置'] || src.location || '';
-  const rawFrequent = src['常出没'] || src['常出没地点'] || src['活动地点'] || src.frequentPlaces || [];
+  const identity = pickDeclaredActorField(src, actorFields, 'identity') || src['身份'] || src.identity || src.role || actor.role || '';
+  const gender = pickDeclaredActorField(src, actorFields, 'gender') || src['性别'] || src.gender || '';
+  const age = pickDeclaredActorField(src, actorFields, 'age') ?? src['年龄'] ?? src.age ?? null;
+  const outfitLayers = extractOutfitLayers(src, scrub, actorFields);
+  const outfit = summarizeOutfitText(src, outfitLayers, scrub, actorFields);
+  const declaredInnerWear = pickDeclaredActorField(src, actorFields, 'innerWear');
+  const innerWear =
+    (declaredInnerWear !== undefined ? formatReadableValue(declaredInnerWear, scrub) : '') ||
+    outfitLayers.find((l) => l.label === '内衣')?.value ||
+    '';
+  const currentStatus = pickDeclaredActorField(src, actorFields, 'currentStatus') || src['心情与处境'] || src['当前状态'] || src['当前动态'] || src['处境'] || src['行动'] || src.activity || src.status || '';
+  const bodyState = pickDeclaredActorField(src, actorFields, 'bodyState') || src['体况'] || src['身体状态'] || src['生理状态'] || src['神态'] || src['姿态'] || src['气息'] || src.bodyState || src.physical || '';
+  const innerThought = pickDeclaredActorField(src, actorFields, 'innerThought') || src['心声'] || src['内心想法'] || src['内心独白'] || src['暗想'] || src['想法'] || src.innerThought || src.thought || '';
+  const intention = pickDeclaredActorField(src, actorFields, 'intention') || src['下一步打算'] || src['打算'] || src['意图'] || src['近期目标'] || src['暗中打算'] || src.intention || src.goal || '';
+  const privateAsset = pickDeclaredActorField(src, actorFields, 'privateAsset') || src['私产简述'] || src['随身物'] || src['持有物'] || src.privateAsset || '';
+  const location = pickDeclaredActorField(src, actorFields, 'location') || src['所在地'] || src['位置'] || src.location || '';
+  const rawFrequent = pickDeclaredActorField(src, actorFields, 'frequentPlaces') || src['常出没'] || src['常出没地点'] || src['活动地点'] || src.frequentPlaces || [];
   let frequentPlaces = [];
   if (Array.isArray(rawFrequent)) {
     frequentPlaces = rawFrequent.map((item) => scrub(String(item || '').trim())).filter(Boolean).slice(0, 8);
@@ -382,50 +687,62 @@ function buildRichActorProfile(rawObj, actor, luanhongVis) {
       .filter(Boolean)
       .slice(0, 8);
   }
-  const avatarUrl = typeof (src.avatar || src['立绘'] || src['头像']) === 'string'
-    ? String(src.avatar || src['立绘'] || src['头像']).trim()
-    : '';
+  const declaredAvatar = pickDeclaredActorField(src, actorFields, 'avatarUrl');
+  const actorNameForPortrait = String(actor?.name || src['姓名'] || src.name || '').trim();
+  const mappedPortrait =
+    actorNameForPortrait && actorFields?.portraitMap && typeof actorFields.portraitMap === 'object'
+      ? actorFields.portraitMap[actorNameForPortrait] || ''
+      : '';
+  const rawAvatar = declaredAvatar || src.avatar || src['立绘'] || src['头像'] || mappedPortrait || '';
+  const avatarUrl = typeof rawAvatar === 'string' ? rawAvatar.trim() : '';
   const emotion = extractEmotionHint(src, currentStatus);
 
   let relationLabel = '';
   let intimacyStage = '';
-  if (src['关系'] && typeof src['关系'] === 'object' && !Array.isArray(src['关系'])) {
-    relationLabel = scrub(src['关系']['关系定位'] || src['关系']['关系阶段'] || src['关系']['定位'] || '');
-    intimacyStage = scrub(src['关系']['亲密阶段'] || src['关系']['阶段'] || '');
-  } else if (src['关系'] || src.relationship) {
-    relationLabel = formatReadableValue(src['关系'] || src.relationship, scrub);
+  const declaredRel = pickDeclaredActorField(src, actorFields, 'relationLabel');
+  const declaredStage = pickDeclaredActorField(src, actorFields, 'intimacyStage');
+  if (declaredRel !== undefined) relationLabel = formatReadableValue(declaredRel, scrub);
+  if (declaredStage !== undefined) intimacyStage = formatReadableValue(declaredStage, scrub);
+  if (!relationLabel || !intimacyStage) {
+    if (src['关系'] && typeof src['关系'] === 'object' && !Array.isArray(src['关系'])) {
+      if (!relationLabel) relationLabel = scrub(src['关系']['关系定位'] || src['关系']['关系阶段'] || src['关系']['定位'] || '');
+      if (!intimacyStage) intimacyStage = scrub(src['关系']['亲密阶段'] || src['关系']['阶段'] || '');
+    } else if (!relationLabel && (src['关系'] || src.relationship)) {
+      relationLabel = formatReadableValue(src['关系'] || src.relationship, scrub);
+    }
   }
 
   return {
-    identity: identity ? scrub(identity) : '',
+    identity: identity ? formatReadableValue(identity, scrub) : '',
     gender: gender ? scrub(gender) : '',
     age: age !== null && age !== undefined && String(age).trim() !== '' ? String(age) : '',
     emotion: emotion ? scrub(emotion) : '',
     relationLabel,
     intimacyStage,
-    innerThought: innerThought ? scrub(innerThought) : '',
-    currentStatus: currentStatus ? scrub(currentStatus) : '',
+    innerThought: innerThought ? formatReadableValue(innerThought, scrub) : '',
+    currentStatus: currentStatus ? formatReadableValue(currentStatus, scrub) : '',
     bodyState: bodyState ? formatReadableValue(bodyState, scrub) : '',
-    intention: intention ? scrub(intention) : '',
+    intention: intention ? formatReadableValue(intention, scrub) : '',
     outfit: outfit ? scrub(outfit) : '',
+    innerWear: innerWear ? scrub(innerWear) : '',
     outfitLayers,
-    privateAsset: privateAsset ? scrub(privateAsset) : '',
-    location: location ? scrub(location) : '',
+    privateAsset: privateAsset ? formatReadableValue(privateAsset, scrub) : '',
+    location: location ? formatReadableValue(location, scrub) : '',
     frequentPlaces,
-    avatarUrl: avatarUrl && /^(?:https?:\/\/|\/(?!\/)|blob:|data:image\/(?:png|jpe?g|webp|gif|avif);base64,)/i.test(String(avatarUrl).trim()) ? String(avatarUrl).trim() : '',
-    meters: extractActorMeters(src),
+    avatarUrl: avatarUrl && /^(?:https?:\/\/|\/(?!\/)|assets\/|blob:|data:image\/(?:png|jpe?g|webp|gif|avif);base64,)/i.test(avatarUrl) ? avatarUrl : '',
+    meters: extractActorMeters(src, actorFields),
   };
 }
 
-function buildActorProfileBlocks(rawObj, actor, luanhongVis) {
+function buildActorProfileBlocks(rawObj, actor, luanhongVis, actorFields = null) {
   const blocks = {};
   const src = rawObj && typeof rawObj === 'object' ? rawObj : {};
   const scrub = (t) => scrubLuanhongLeak(String(t ?? ''), luanhongVis);
 
-  const identity = src['身份'] || src.identity || src.role || actor.role || '';
-  if (identity) blocks.identity = scrub(identity);
+  const identity = pickDeclaredActorField(src, actorFields, 'identity') || src['身份'] || src.identity || src.role || actor.role || '';
+  if (identity) blocks.identity = formatReadableValue(identity, scrub);
 
-  const appearance = summarizeOutfitText(src, extractOutfitLayers(src, scrub), scrub);
+  const appearance = summarizeOutfitText(src, extractOutfitLayers(src, scrub, actorFields), scrub, actorFields);
   if (appearance) blocks.appearance = appearance;
 
   const relParts = [];
@@ -691,6 +1008,7 @@ export function buildWanxiangSnapshot({
   placeDirectory: declaredPlaceDirectory = [],
   actorPlaces: declaredActorPlaces = {},
   localMaps: declaredLocalMaps = [],
+  actorFields: declaredActorFields = null,
 } = {}) {
   const preset = cardConfig || getCardPreset(cardId) || {
     cardId: cardId || 'generic',
@@ -786,8 +1104,23 @@ export function buildWanxiangSnapshot({
       };
     });
 
-  const placeDirectory = normalizePlaceDirectoryList(declaredPlaceDirectory, activeStat, luanhongVis);
-  const localMaps = (Array.isArray(declaredLocalMaps) ? declaredLocalMaps : [])
+  const effectiveActorFields =
+    declaredActorFields && typeof declaredActorFields === 'object'
+      ? declaredActorFields
+      : preset.actorFields && typeof preset.actorFields === 'object'
+        ? preset.actorFields
+        : null;
+  const effectivePlaceDirectory = Array.isArray(declaredPlaceDirectory) && declaredPlaceDirectory.length > 0
+    ? declaredPlaceDirectory
+    : (Array.isArray(preset.placeDirectory) ? preset.placeDirectory : []);
+  const effectiveLocalMaps = Array.isArray(declaredLocalMaps) && declaredLocalMaps.length > 0
+    ? declaredLocalMaps
+    : (Array.isArray(preset.localMaps) ? preset.localMaps : []);
+  const effectiveActorPlaces = declaredActorPlaces && typeof declaredActorPlaces === 'object' && Object.keys(declaredActorPlaces).length > 0
+    ? declaredActorPlaces
+    : (preset.actorPlaces && typeof preset.actorPlaces === 'object' ? preset.actorPlaces : {});
+  const placeDirectory = normalizePlaceDirectoryList(effectivePlaceDirectory, activeStat, luanhongVis);
+  const localMaps = effectiveLocalMaps
     .filter((m) => m && typeof m === 'object' && m.id && m.title)
     .map((m) => ({
       ...m,
@@ -801,7 +1134,7 @@ export function buildWanxiangSnapshot({
           desc: scrubLuanhongLeak(String(sp.desc || ''), luanhongVis),
         })),
     }));
-  const actorPlacesMap = resolveActorFrequentPlacesMap(declaredActorPlaces, activeStat, luanhongVis);
+  const actorPlacesMap = resolveActorFrequentPlacesMap(effectiveActorPlaces, activeStat, luanhongVis);
   const archiveMap = activeStat?.['角色档案'] && typeof activeStat['角色档案'] === 'object' && !Array.isArray(activeStat['角色档案'])
     ? activeStat['角色档案']
     : {};
@@ -812,6 +1145,10 @@ export function buildWanxiangSnapshot({
   // 4. cast[]（稳定 actorId，严禁按姓名去重，大学 0 阶段严防乱红泄漏）
   const rawActors = Array.isArray(sniff?.presentActors) ? sniff.presentActors : [];
   const roleMap = activeStat?.['角色'] && typeof activeStat['角色'] === 'object' ? activeStat['角色'] : {};
+  const declaredPoolObj = effectiveActorFields?.poolPath
+    ? resolvePathValue(activeStat, effectiveActorFields.poolPath)
+    : null;
+  const declaredPool = visibleRecord(declaredPoolObj) ? declaredPoolObj : null;
   const cast = [];
   const seenActorIds = new Set();
 
@@ -819,13 +1156,35 @@ export function buildWanxiangSnapshot({
     if (!a || !a.actorId) continue;
     if (seenActorIds.has(a.actorId)) continue;
     let rawObj = roleMap[a.sourceKey] || roleMap[a.name] || null;
-    if (cardId === 'jinhe.modern.county' || cardId === 'jinhe.modern.carnation') {
+    if (declaredPool && declaredPool[a.sourceKey]) {
+      const person = declaredPool[a.sourceKey];
+      if (!visibleRecord(person) || !isPhysicallyPresentActor(person, { cardId })) continue;
+      const pName = String(pickDeclaredActorField(person, effectiveActorFields, 'name') || person['姓名'] || person.name || '').trim();
+      if (!pName || pName.includes('_')) continue;
+      const freqList = actorPlacesMap[pName] || [];
+      const liveLoc = pickDeclaredActorField(person, effectiveActorFields, 'location') || person['位置'] || person.location || placeName || freqList[0] || '';
+      rawObj = {
+        ...person,
+        ...(liveLoc ? { 位置: liveLoc } : {}),
+        ...(freqList.length > 0 && !person['常出没'] ? { 常出没: freqList } : {}),
+      };
+    } else if (cardId === 'jinhe.modern.county' || cardId === 'jinhe.modern.carnation') {
       // 现代县城与康乃馨人物的在场标记和可见性都在 active_girls，不能只检查通用角色表。
       const person = activeStat.active_girls?.[a.sourceKey];
       if (!visibleRecord(activeStat.active_girls) || !visibleRecord(person) ||
           !isPhysicallyPresentActor(person, { cardId }) ||
           typeof person.name !== 'string' || !person.name.trim() || person.name.includes('_')) continue;
-      rawObj = person;
+      if (cardId === 'jinhe.modern.carnation') {
+        const freqList = actorPlacesMap[person.name] || [];
+        const liveLoc = person['位置'] || person.location || placeName || person.club_profile?.assigned_floor || freqList[0] || '';
+        rawObj = {
+          ...person,
+          ...(liveLoc ? { 位置: liveLoc } : {}),
+          ...(freqList.length > 0 && !person['常出没'] ? { 常出没: freqList } : {}),
+        };
+      } else {
+        rawObj = person;
+      }
     } else if (cardId === 'jinhe.modern.campus' && !rawObj) {
       const focusHit = Array.isArray(activeStat['在场焦点状态'])
         ? activeStat['在场焦点状态'].find((it) => it && typeof it === 'object' && String(it['角色'] || it['姓名'] || it.name || '').trim() === a.name)
@@ -864,9 +1223,39 @@ export function buildWanxiangSnapshot({
       sourceKey: String(a.sourceKey || a.name || a.actorId),
       name: isLuanhong && !luanhongVis.canMentionName ? luanhongVis.displayAlias || '旧人' : scrubLuanhongLeak(String(a.name || a.actorId), luanhongVis),
       present: true,
-      blocks: buildActorProfileBlocks(rawObj, a, luanhongVis),
-      profile: buildRichActorProfile(rawObj, a, luanhongVis),
+      blocks: buildActorProfileBlocks(rawObj, a, luanhongVis, effectiveActorFields),
+      profile: buildRichActorProfile(rawObj, a, luanhongVis, effectiveActorFields),
     });
+  }
+
+  // 若单卡声明了 poolPath 且 sniff 未嗅探到全部在场人物，则从声明池兜底补齐在场角色
+  if (declaredPool) {
+    for (const [k, person] of Object.entries(declaredPool)) {
+      if (!visibleRecord(person) || !isPhysicallyPresentActor(person, { cardId })) continue;
+      const pName = String(pickDeclaredActorField(person, effectiveActorFields, 'name') || person['姓名'] || person.name || '').trim();
+      if (!pName || pName.includes('_')) continue;
+      const stableId = String(person.actorId || person.id || `${cardId || 'jinhe'}::${k}`).trim();
+      if (seenActorIds.has(stableId) || cast.some((c) => c.sourceKey === k || c.name === pName)) continue;
+      const isLuanhong = /乱红|luanhong/i.test(k) || /乱红/.test(pName);
+      if (isLuanhong && !luanhongVis.visible) continue;
+      seenActorIds.add(stableId);
+      const freqList = actorPlacesMap[pName] || [];
+      const liveLoc = pickDeclaredActorField(person, effectiveActorFields, 'location') || person['位置'] || person.location || placeName || freqList[0] || '';
+      const enriched = {
+        ...person,
+        ...(liveLoc ? { 位置: liveLoc } : {}),
+        ...(freqList.length > 0 && !person['常出没'] ? { 常出没: freqList } : {}),
+      };
+      const actorStub = { actorId: stableId, sourceKey: k, name: pName };
+      cast.push({
+        actorId: stableId,
+        sourceKey: String(k),
+        name: isLuanhong && !luanhongVis.canMentionName ? luanhongVis.displayAlias || '旧人' : scrubLuanhongLeak(pName, luanhongVis),
+        present: true,
+        blocks: buildActorProfileBlocks(enriched, actorStub, luanhongVis, effectiveActorFields),
+        profile: buildRichActorProfile(enriched, actorStub, luanhongVis, effectiveActorFields),
+      });
+    }
   }
 
   // 补充 cardConfig.people 中声明的静态/映射人物（同样按 actorId 唯一，不按姓名去重）
@@ -882,8 +1271,8 @@ export function buildWanxiangSnapshot({
       sourceKey: String(p.sourceKey || p.name || p.actorId),
       name: isLuanhong && !luanhongVis.canMentionName ? luanhongVis.displayAlias || '旧人' : scrubLuanhongLeak(String(p.name || p.actorId), luanhongVis),
       present: Boolean(rawObj ? isPhysicallyPresentActor(rawObj, { cardId }) : p.present),
-      blocks: buildActorProfileBlocks(rawObj, p, luanhongVis),
-      profile: buildRichActorProfile(rawObj, p, luanhongVis),
+      blocks: buildActorProfileBlocks(rawObj, p, luanhongVis, effectiveActorFields),
+      profile: buildRichActorProfile(rawObj, p, luanhongVis, effectiveActorFields),
     });
   }
 
@@ -907,7 +1296,7 @@ export function buildWanxiangSnapshot({
       sourceKey: String(k),
       name: isLuanhong && !luanhongVis.canMentionName ? luanhongVis.displayAlias || '旧人' : scrubLuanhongLeak(displayName, luanhongVis),
       present: false,
-      profile: buildRichActorProfile(rawObj, actorStub, luanhongVis),
+      profile: buildRichActorProfile(rawObj, actorStub, luanhongVis, effectiveActorFields),
     });
   };
   for (const [k, rawObj] of Object.entries(roleMap)) {
@@ -957,6 +1346,95 @@ export function buildWanxiangSnapshot({
         ...(rivalObj && typeof rivalObj === 'object' ? { 阶段: rivalObj['阶段'], 阵营: rivalObj['阵营'] } : {}),
       };
       pushOffStage(name, synth);
+      if (offStageCast.length >= 24) break;
+    }
+  }
+  // 通用声明式幕外花名册读取（支持任意声明了 actorFields.rosterPath / poolPath 的卡片，零硬编码卡名）
+  const declaredOffStageCap = Number(effectiveActorFields?.maxOffStage) || 24;
+  if ((effectiveActorFields?.rosterPath || effectiveActorFields?.poolPath) && offStageCast.length < declaredOffStageCap) {
+    const trackedNames = new Set([
+      ...cast.map((c) => c.name),
+      ...offStageCast.map((c) => c.name),
+    ]);
+    const snapKey = effectiveActorFields.rosterSnapshotKey || 'snapshot';
+    const rawRosterObj = effectiveActorFields.rosterPath ? resolvePathValue(activeStat, effectiveActorFields.rosterPath) : null;
+    const rosterMap = visibleRecord(rawRosterObj) ? rawRosterObj : {};
+    const byName = new Map();
+    const ingestPool = (mapObj, unwrapSnapshot = false) => {
+      for (const [k, rawEntry] of Object.entries(mapObj || {})) {
+        if (!visibleRecord(rawEntry)) continue;
+        const innerSnap = unwrapSnapshot && snapKey && visibleRecord(rawEntry[snapKey]) ? rawEntry[snapKey] : null;
+        const merged = innerSnap ? { ...rawEntry, ...innerSnap } : rawEntry;
+        const nm = String(pickDeclaredActorField(merged, effectiveActorFields, 'name') || merged['姓名'] || merged.name || '').trim();
+        if (!nm || nm.includes('_') || byName.has(nm)) continue;
+        byName.set(nm, { key: k, obj: merged });
+      }
+    };
+    if (declaredPool) ingestPool(declaredPool, false);
+    ingestPool(rosterMap, true);
+    const candidateNames = new Set([
+      ...byName.keys(),
+      ...Object.keys(actorPlacesMap),
+    ]);
+    for (const name of candidateNames) {
+      if (trackedNames.has(name)) continue;
+      const entry = byName.get(name);
+      const rec = entry?.obj || null;
+      const freqList = actorPlacesMap[name] || [];
+      const rawHint = typeof liveHintsMap[name] === 'string' ? liveHintsMap[name].replace(/^此刻在场（|）$/g, '').trim() : '';
+      const declaredLoc = rec ? pickDeclaredActorField(rec, effectiveActorFields, 'location') : '';
+      const resolvedLoc = String(declaredLoc || rec?.['位置'] || rec?.location || rawHint || freqList[0] || '').trim();
+      if (!resolvedLoc && freqList.length === 0 && !rec) continue;
+      const synth = {
+        ...(rec && typeof rec === 'object' ? rec : {}),
+        姓名: name,
+        ...(resolvedLoc ? { 位置: resolvedLoc } : {}),
+        ...(freqList.length > 0 ? { 常出没: freqList } : {}),
+      };
+      pushOffStage(entry?.key || name, synth);
+      trackedNames.add(name);
+      if (offStageCast.length >= declaredOffStageCap) break;
+    }
+  }
+  if (cardId === 'jinhe.modern.carnation' && offStageCast.length < 24) {
+    const trackedNames = new Set([
+      ...cast.map((c) => c.name),
+      ...offStageCast.map((c) => c.name),
+    ]);
+    const rosterMap = activeStat?.collection?.roster && typeof activeStat.collection.roster === 'object' ? activeStat.collection.roster : {};
+    const activeGirlsMap = visibleRecord(activeStat.active_girls) ? activeStat.active_girls : {};
+    const girlByName = new Map();
+    for (const [k, g] of Object.entries(activeGirlsMap)) {
+      if (visibleRecord(g) && typeof g.name === 'string' && g.name.trim() && !g.name.includes('_')) {
+        girlByName.set(g.name.trim(), { key: k, obj: g });
+      }
+    }
+    for (const [k, r] of Object.entries(rosterMap)) {
+      if (visibleRecord(r) && typeof r.name === 'string' && r.name.trim() && !r.name.includes('_') && !girlByName.has(r.name.trim())) {
+        girlByName.set(r.name.trim(), { key: k, obj: r });
+      }
+    }
+    const candidateNames = new Set([
+      ...girlByName.keys(),
+      ...Object.keys(actorPlacesMap),
+    ]);
+    for (const name of candidateNames) {
+      if (trackedNames.has(name)) continue;
+      const entry = girlByName.get(name);
+      const rec = entry?.obj || null;
+      const freqList = actorPlacesMap[name] || [];
+      const rawHint = typeof liveHintsMap[name] === 'string' ? liveHintsMap[name].replace(/^此刻在场（|）$/g, '').trim() : '';
+      const assignedFloor = String(rec?.club_profile?.assigned_floor || rec?.assigned_floor || '').trim();
+      const resolvedLoc = String(rec?.['位置'] || rec?.location || rawHint || assignedFloor || freqList[0] || '').trim();
+      if (!resolvedLoc && freqList.length === 0) continue;
+      const synth = {
+        ...(rec && typeof rec === 'object' ? rec : {}),
+        姓名: name,
+        ...(resolvedLoc ? { 位置: resolvedLoc } : {}),
+        ...(freqList.length > 0 ? { 常出没: freqList } : {}),
+      };
+      pushOffStage(entry?.key || name, synth);
+      trackedNames.add(name);
       if (offStageCast.length >= 24) break;
     }
   }

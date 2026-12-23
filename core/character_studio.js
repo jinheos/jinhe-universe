@@ -181,6 +181,7 @@ export function createBlankCharacterRecord(actorKey, name = '', role = 'npc') {
     outfits: [],
     activeOutfitId: '',
     portraits: [],
+    packAvatarUrl: '',
     currentPortraitId: null,
     randomPoolIds: [],
     allowNsfwTheme: false,
@@ -281,6 +282,12 @@ export function normalizeCharacterRecord(raw = {}, fallbackKey = '') {
     ? raw.portraits.map((p) => normalizePortraitEntry(p)).filter(Boolean).slice(0, 60)
     : [];
   base.portraits = portraits;
+  // 独立记录图包地址，切换头像不占用本地立绘名额，也不清空随机池。
+  const avatar = cleanStr(raw.packAvatarUrl, 1025);
+  if (avatar.length <= 1024 && /^(?:https?:\/\/[^/\s]+\/|\/(?!\/))/i.test(avatar)
+      && !/[\\\s]/.test(avatar) && !/\.svg(?:[?#]|$)/i.test(avatar)) {
+    base.packAvatarUrl = avatar;
+  }
   const validIds = new Set(portraits.map((p) => p.id));
   base.currentPortraitId = validIds.has(raw.currentPortraitId)
     ? raw.currentPortraitId
@@ -817,6 +824,7 @@ export function addCharacterPortrait(record, rawEntry) {
 export function setCurrentPortrait(record, portraitId) {
   const next = normalizeCharacterRecord(record);
   if (next.portraits.some((p) => p.id === portraitId)) {
+    next.packAvatarUrl = '';
     next.currentPortraitId = portraitId;
     next.updatedAt = Date.now();
   }
@@ -846,10 +854,11 @@ export function removeCharacterPortrait(record, portraitId) {
 }
 
 /**
- * 解析当前应展示的人物立绘（随机立绘池 >= 2 张时按 rng 轮换，否则用主立绘）
+ * 图包头像优先，解除固定后恢复原随机池或主立绘。
  */
 export function resolveDisplayedPortrait(record, { rng = Math.random } = {}) {
   const rec = normalizeCharacterRecord(record);
+  if (rec.packAvatarUrl) return { id: 'pack-avatar', imageUrl: rec.packAvatarUrl, source: 'pack' };
   if (rec.portraits.length === 0) return null;
   const pool = rec.randomPoolIds
     .map((id) => rec.portraits.find((p) => p.id === id))

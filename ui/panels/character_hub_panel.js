@@ -219,6 +219,29 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
   }
 
   // ── 2. 人物概览卡头 ──
+  let avatarBusy = false;
+  async function setPackAvatar(url, deferRefresh = false) {
+    if (avatarBusy || wrap.isConnected === false || uiState.selectedActorKey !== active.actorKey) return false;
+    avatarBusy = true;
+    try {
+      const res = await api.characterStudio.saveProfile({
+        cardId, actorKey: active.actorKey,
+        patch: { name: active.name, packAvatarUrl: url },
+      });
+      if (!res?.ok) {
+        toast(res?.error?.message || '头像保存失败', 'error');
+        return false;
+      }
+      toast(url ? `已设为「${active.name}」的头像` : '已恢复原头像');
+      if (!deferRefresh) onRefresh?.();
+      return true;
+    } catch {
+      toast('头像保存失败，请稍后重试', 'error');
+      return false;
+    } finally {
+      avatarBusy = false;
+    }
+  }
   const currentCover = resolveDisplayedPortrait(active, { rng: () => 0 });
   const hasDna = Boolean(active.charTags?.appearance || active.charTags?.body);
   const headCard = el('div', { className: 'jh-card jh-char-head-card' }, [
@@ -232,11 +255,13 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
               title: '点击查看大图',
               onClick: () => {
                 openImageLightbox({
-                  items: active.portraits.map((p, i) => ({
-                    floorId: i + 1,
-                    imageUrl: p.imageUrl,
-                    caption: `${active.name} · ${PORTRAIT_PRESETS.find((x) => x.id === p.preset)?.label || p.preset} · ${PORTRAIT_THEMES.find((x) => x.id === p.theme)?.label || p.theme}`,
-                  })),
+                  items: active.packAvatarUrl
+                    ? [{ imageUrl: active.packAvatarUrl, title: `${active.name} · 图包头像` }]
+                    : active.portraits.map((p, i) => ({
+                        floorId: i + 1,
+                        imageUrl: p.imageUrl,
+                        caption: `${active.name} · ${PORTRAIT_PRESETS.find((x) => x.id === p.preset)?.label || p.preset} · ${PORTRAIT_THEMES.find((x) => x.id === p.theme)?.label || p.theme}`,
+                      })),
                   startIndex: Math.max(0, active.portraits.findIndex((p) => p.id === currentCover.id)),
                   onToast: toast,
                 });
@@ -257,7 +282,10 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
             text: active.fanwork ? '同人标签模式' : hasDna ? '外貌 DNA 已锁定' : '未设固定 DNA',
           }),
           el('span', { className: 'jh-status-pill', text: `已存立绘 ${active.portraits.length} 张` }),
-          el('span', {
+          active.packAvatarUrl ? el('button', {
+            type: 'button', className: 'jh-btn jh-btn-xs',
+            text: '图包头像 · 恢复原头像', onClick: () => setPackAvatar(''),
+          }) : el('span', {
             className: `jh-status-pill${active.randomPoolIds.length >= 2 ? ' is-ok' : ''}`,
             text: active.randomPoolIds.length >= 2 ? `随机池 ${active.randomPoolIds.length} 张轮换` : '随机池未启用',
           }),
@@ -1045,7 +1073,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
       'div',
       { className: 'jh-char-portrait-grid' },
       active.portraits.map((p, idx) => {
-        const isCurrent = active.currentPortraitId === p.id;
+        const isCurrent = !active.packAvatarUrl && active.currentPortraitId === p.id;
         const inPool = active.randomPoolIds.includes(p.id);
         const isSelected = uiState.selectedPortraitIds.has(p.id);
         const pLabel = PORTRAIT_PRESETS.find((x) => x.id === p.preset)?.label || p.preset;
@@ -1311,7 +1339,11 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
                 alt: item.title,
                 loading: 'lazy',
                 style: 'width:100%;aspect-ratio:2/3;object-fit:contain;background:rgba(0,0,0,0.06);border-radius:8px;cursor:pointer;display:block;',
-                onClick: () => openImageLightbox({ items: slides, startIndex: idx }),
+                onClick: () => openImageLightbox({
+                  items: slides, startIndex: idx, avatarUrl: active.packAvatarUrl,
+                  onSetAvatar: (slide) => setPackAvatar(slide.imageUrl, true),
+                  onAvatarChanged: () => { if (wrap.isConnected !== false) onRefresh?.(); },
+                }),
               });
               enhanceImageEl(imgEl, { fallbackText: item.title });
               return el('div', { style: 'display:flex;flex-direction:column;gap:4px;' }, [
@@ -1320,6 +1352,12 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
                   className: 'jh-muted',
                   style: 'font-size:11px;line-height:1.3;text-align:center;word-break:break-all;',
                   text: item.title,
+                }),
+                el('button', {
+                  type: 'button', className: 'jh-btn jh-btn-xs',
+                  text: active.packAvatarUrl === item.url ? '当前头像' : '设为头像',
+                  disabled: active.packAvatarUrl === item.url,
+                  onClick: () => setPackAvatar(item.url),
                 }),
               ]);
             }),

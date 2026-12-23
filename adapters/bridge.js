@@ -242,6 +242,7 @@ import {
   applyPromptPresetToPrompt,
   applyVisualDiffChanges,
   buildCharacterPortraitPrompt,
+  withFixedDna,
   buildVisualDiffExtractionMessages,
   BUILT_IN_OUTFIT_TEMPLATES,
   BUILT_IN_PROMPT_PRESETS,
@@ -2942,6 +2943,7 @@ export function createJinheUniverseAPI({
 
       async generateImage(
         {
+          characterSubject = null,
           track = 'auto',
           channel = '',
           prompt = '',
@@ -2966,6 +2968,11 @@ export function createJinheUniverseAPI({
         syncDailyBudgetFromSettings(settings);
         const cfg = normalizeMediaHubConfig(settings.mediaHub);
         const liveST = stContext || getSTContext();
+        if (characterSubject) {
+          const prepared = await api.characterStudio.applyFixedDna({ ...characterSubject, prompt });
+          if (!prepared.ok) return prepared;
+          prompt = prepared.data.prompt;
+        }
         const effectiveReqId = paramRequestId ?? requestId ?? null;
         const res = await generateScheduledImage({
           track,
@@ -3367,6 +3374,21 @@ export function createJinheUniverseAPI({
         return okResp(requestId, suggestion);
       },
 
+      async applyFixedDna({ cardId, actorKey, name, prompt } = {}, { requestId = null } = {}) {
+        const ctx = getSessionContext();
+        const cid = ctx.cardId || 'global';
+        const scope = captureChatScope(ctx);
+        if (cardId && cardId !== cid) return errResp(requestId, 'STALE_SESSION', '请重新选择当前卡的人物');
+        const { data } = await api.characterStudio._loadStore(cid);
+        if (!scope.isCurrent(getSessionContext())) return errResp(requestId, 'STALE_SESSION', '聊天已切换，请重新选择人物');
+        // 在场人物的序号会变动，按姓名匹配新档和旧档，避免沿用上一个人的特征。
+        const raw = /^present_\d+$/.test(actorKey) && name ? 'present:' + name : normalizeActorKey(actorKey, name);
+        const key = api.characterStudio._resolveRecordKey(data.records, raw, name);
+        const rec = data.records[key];
+        const match = rec && (!name || rec.name === name) ? rec : null;
+        return okResp(requestId, { prompt: withFixedDna(prompt, match, ctx) });
+      },
+
       async buildPortraitPrompt(
         {
           cardId = null,
@@ -3396,6 +3418,7 @@ export function createJinheUniverseAPI({
         const styleObj = allStyles.find((s) => s.id === styleId) || allStyles[0] || null;
         let built = buildCharacterPortraitPrompt({
           record: rec,
+          cardId: cid,
           preset,
           theme,
           emotion,
@@ -3446,6 +3469,7 @@ export function createJinheUniverseAPI({
         const cid = cardId || ctx.cardId || 'global';
         const rawKey = normalizeActorKey(actorKey, name);
         if (!rawKey) return errResp(requestId, 'BAD_ACTOR_KEY', '请先选择一位人物');
+        const scope = captureChatScope(ctx);
         const preLoaded = await api.characterStudio._loadStore(cid);
         const key = api.characterStudio._resolveRecordKey(preLoaded.data.records, rawKey, name) || rawKey;
         const builtRes = await api.characterStudio.buildPortraitPrompt({
@@ -3463,7 +3487,7 @@ export function createJinheUniverseAPI({
           extraPrompt,
         });
         const built = builtRes.data;
-        const finalPrompt = String(customPrompt || built.prompt || '').trim();
+        const finalPrompt = withFixedDna(String(customPrompt || '').trim() || built.prompt, preLoaded.data.records[key], ctx);
         const finalNegative = String(customNegative || built.negativePrompt || '').trim();
         const finalAspect = aspect || built.aspect || 'portrait';
         const aspectDims =
@@ -3472,6 +3496,7 @@ export function createJinheUniverseAPI({
             : finalAspect === 'landscape'
               ? { width: 1216, height: 832 }
               : { width: 832, height: 1216 };
+        if (!scope.isCurrent(getSessionContext())) return errResp(requestId, 'STALE_SESSION', '会话已切换，已取消生图');
         const genRes = await api.media.generateImage(
           {
             prompt: finalPrompt,
@@ -3490,6 +3515,7 @@ export function createJinheUniverseAPI({
         const imageUrl = String(genRes.data?.imageUrl || '').trim();
         if (!imageUrl) return errResp(requestId, 'MEDIA_EMPTY_IMAGE', '生图未返回有效图片');
         const { key: storageKey, data } = await api.characterStudio._loadStore(cid);
+        if (!scope.isCurrent(getSessionContext())) return errResp(requestId, 'STALE_SESSION', '会话已切换，未写入图库');
         const existing = data.records[key] || createBlankCharacterRecord(key, name);
         const { record: updated, added } = addCharacterPortrait(existing, {
           imageUrl,
@@ -4700,6 +4726,12 @@ export function createJinheUniverseAPI({
       async listPastChats({ cardId } = {}, { requestId = null } = {}) {
         const res = await worldLauncher.listPastChats(cardId);
         if (!res.ok) return errResp(requestId, res.code || 'LAUNCHER_ERROR', res.message || '读取历史存档失败');
+        return okResp(requestId, res.data);
+      },
+
+      async deleteChat(params = {}, { requestId = null } = {}) {
+        const res = await worldLauncher.deleteChat(params);
+        if (!res.ok) return errResp(requestId, res.code || 'LAUNCHER_ERROR', res.message || '删除存档失败');
         return okResp(requestId, res.data);
       },
 

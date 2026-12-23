@@ -5,6 +5,7 @@
  * 美学定调：宣纸墨韵（浅）/ 玄墨鎏金（深）双皮肤，主界面零人物插画，320px 窄屏友好。
  */
 
+import { captureChatScope } from '../core/chat_scope.js';
 import { ANCHOR_CLASSES, CARD_REGISTRY } from '../core/registry.js';
 import { buildHistoricalDistortions } from '../core/transformer.js';
 import { SCRIBE_PRESETS } from '../core/scribe_assistants.js';
@@ -465,15 +466,18 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
 
     const loadPastChatsFor = async (cardId, force = false) => {
       if (!force && pastChatsCache.has(cardId) && !pastChatsCache.get(cardId)?.loading) {
+        render();
         return;
       }
-      setPastChatsCacheEntry(cardId, { loading: true, error: null, chats: [] });
+      const pending = { loading: true, error: null, chats: [] };
+      setPastChatsCacheEntry(cardId, pending);
       render();
-      const res = await api.launcher.listPastChats({ cardId });
+      const res = await api.launcher.listPastChats({ cardId }).catch(() => ({ ok: false }));
+      if (pastChatsCache.get(cardId) !== pending) return;
       if (!res.ok) {
         setPastChatsCacheEntry(cardId, { loading: false, error: res.error?.message || '读取历史存档失败', chats: [] });
       } else {
-        setPastChatsCacheEntry(cardId, { loading: false, error: null, chats: res.data?.chats || [] });
+        setPastChatsCacheEntry(cardId, { loading: false, error: null, avatar: res.data?.avatar, chats: res.data?.chats || [] });
       }
       render();
     };
@@ -682,7 +686,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
             const cache = pastChatsCache.get(c.cardId) || { loading: false, error: null, chats: [] };
             const chatsPanel = el('div', { className: 'jh-launcher-chats' }, [
               el('div', { className: 'jh-launcher-chats-head' }, [
-                el('span', { className: 'jh-muted', text: `历史聊天存档（按需读取 · 支持直接改别名）` }),
+                el('span', { className: 'jh-muted', text: `历史存档 · 删除当前档前请先切换` }),
                 el('button', {
                   type: 'button',
                   className: 'jh-btn jh-btn-ghost jh-btn-xs',
@@ -731,6 +735,36 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
                         render();
                       },
                     }),
+                    !chat.isCurrent && cache.avatar && api.launcher.deleteChat ? el('button', {
+                      type: 'button',
+                      className: 'jh-btn jh-btn-xs jh-chat-delete',
+                      text: '删除存档',
+                      onClick: async (event) => {
+                        const button = event.currentTarget;
+                        if (button.disabled || pastChatsCache.get(c.cardId) !== cache) return;
+                        button.disabled = true;
+                        try {
+                          const res = await api.launcher.deleteChat({
+                            cardId: c.cardId, chatId: chat.chatId, avatar: cache.avatar, alias: customAlias,
+                            messageCount: chat.messageCount, sortTs: chat.sortTs,
+                          });
+                          if (res.error?.code === 'CANCELLED') return;
+                          if (!res.ok) toast(res.error?.message || '删除存档失败', 'error');
+                          else toast('已删除存档「' + (customAlias || chat.chatId) + '」');
+                          if (editingPastChatKey === rowEditKey) editingPastChatKey = null;
+                          if (res.ok && pastChatsCache.get(c.cardId) === cache) {
+                            setPastChatsCacheEntry(c.cardId, { loading: false, error: null, avatar: cache.avatar, chats: res.data.chats });
+                            render();
+                          } else if (pastChatsCache.has(c.cardId)) {
+                            await loadPastChatsFor(c.cardId, true);
+                          }
+                        } catch {
+                          toast('无法确认删除结果，请刷新列表核对', 'error');
+                        } finally {
+                          button.disabled = false;
+                        }
+                      },
+                    }) : null,
                     el('button', {
                       type: 'button',
                       className: `jh-btn jh-btn-xs${chat.isCurrent ? '' : ' jh-btn-primary'}`,
@@ -2137,6 +2171,10 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
     }
     const activeStyle = allStyles.find((st) => st.id === studioStyleId) || allStyles[0] || null;
 
+    const studioScope = captureChatScope(sess);
+    const characterSubject = studioMode === 'character' && activeSubject
+      ? { cardId: sess.cardId || 'global', actorKey: activeSubject.id, name: activeSubject.name }
+      : null;
     const syncAutoPrompt = () => {
       const built = api.media.buildPrompt({
         mode: studioMode,
@@ -2150,8 +2188,13 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
         studioPromptDirty = false;
       }
     };
-    if (!studioPromptDirty && !studioPositive) {
-      syncAutoPrompt();
+    if (!studioPromptDirty) syncAutoPrompt();
+    if (characterSubject && api.characterStudio?.applyFixedDna) {
+      const original = studioPositive;
+      const prepared = await api.characterStudio.applyFixedDna({ ...characterSubject, prompt: original });
+      if (prepared.ok && studioScope.isCurrent(getSession()) && original === studioPositive && studioSelectedSubjectId === characterSubject.actorKey) {
+        studioPositive = prepared.data.prompt;
+      }
     }
 
     // === 三步傻瓜出图工作台 ===
@@ -2355,6 +2398,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
             render();
             try {
               const res = await api.media.generateImage({
+                characterSubject,
                 track: studioTrack,
                 channel: studioChannel,
                 prompt: posArea.value,
@@ -2366,6 +2410,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
                 toast(res?.error?.message || '生图失败', 'error');
                 return;
               }
+              if (!studioScope.isCurrent(getSession())) return;
               studioLastResult = res.data;
               studioPreviewUrl = res.data.imageUrl || '';
               toast(
@@ -3659,6 +3704,12 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
     pendingConflictCode = '';
     selectedDistortionHash = null;
     pastChatsCache.clear();
+    studioSubjectData = null;
+    studioSubjectCacheKey = '';
+    studioPositive = studioNegative = '';
+    studioPromptDirty = false;
+    studioPreviewUrl = '';
+    studioLastResult = null;
     revokeScrollPreview();
     resetAnnalsPanelTransientState();
     if (capsuleEl) capsuleEl.hidden = true;

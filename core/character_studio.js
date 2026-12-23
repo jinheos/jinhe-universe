@@ -210,7 +210,7 @@ export function normalizePortraitEntry(raw = {}) {
     styleName: cleanStr(raw.styleName, 80),
     createdAt: Number(raw.createdAt) || Date.now(),
     gen: {
-      prompt: cleanStr(genRaw.prompt ?? raw.prompt, 2400),
+      prompt: cleanStr(genRaw.prompt ?? raw.prompt, 7500),
       negativePrompt: cleanStr(genRaw.negativePrompt ?? raw.negativePrompt, 1600),
       channel: cleanStr(genRaw.channel, 40),
       model: cleanStr(genRaw.model, 80),
@@ -387,6 +387,38 @@ export function extractLocalDnaSuggestion({ name = '', summary = '', visualField
       : 'natural proportion, graceful posture',
     source: 'local_fallback',
   };
+}
+
+// 只补当前人物缺少的固定标签。保留用户原文、权重组及多角色分行。
+export function withFixedDna(prompt, record, context = {}) {
+  const text = String(prompt || '').trim();
+  if (!record?.useCharTags || (record.fanwork && (record.fanTags?.character || record.fanTags?.copyright))) return text;
+  const visibility = evaluateLuanhongVisibility({
+    cardId: context.cardId, campusStage: context.campusStage ?? 0,
+    explicitlyUnlocked: Boolean(context.luanhongUnlocked),
+  });
+  const normalize = part => part.trim().replace(/\s+/g, ' ').toLowerCase();
+  const seen = new Set(text.split(/[,\n，]/).map(normalize));
+  const missing = [];
+  for (const part of [record.charTags?.appearance, record.charTags?.body]) {
+    if (!part) continue;
+    const clean = scrubLuanhongLeak(part, visibility).trim();
+    const grouped = /[{}()\[\]\n]|::/.test(clean);
+    if (grouped && normalize(text).includes(normalize(clean))) continue;
+    const tags = grouped ? [clean] : clean.split(/[,，]/);
+    for (const tag of tags) {
+      const token = normalize(tag);
+      if (!token || seen.has(token)) continue;
+      seen.add(token);
+      missing.push(tag.trim());
+    }
+  }
+  if (!missing.length) return text;
+  const dna = missing.join(', ');
+  if (/^\s*Character\s+1\s+Prompt\s*[:：]/im.test(text)) {
+    return text.replace(/^(\s*Character\s+1\s+Prompt\s*[:：][ \t]*)/im, (_, start) => start + dna + ', ');
+  }
+  return [dna, text].filter(Boolean).join(', ');
 }
 
 /**
@@ -589,7 +621,7 @@ export function applyPromptPresetToPrompt(built, promptPreset) {
   const mergeUnique = (...parts) => {
     const out = [];
     for (const p of parts) {
-      const s = cleanStr(p, 2400).replace(/^,+|,+$/g, '').trim();
+      const s = cleanStr(p, 7500).replace(/^,+|,+$/g, '').trim();
       if (!s) continue;
       if (!out.some((prev) => prev.toLowerCase() === s.toLowerCase())) out.push(s);
     }

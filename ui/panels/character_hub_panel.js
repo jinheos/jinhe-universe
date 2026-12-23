@@ -168,6 +168,12 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
   const toast = (msg, kind = 'info') => onToast?.(msg, kind);
   const cardId = sess?.cardId || 'global';
   const scope = captureChatScope(sess);
+  const promptScope = JSON.stringify([cardId, sess?.chatKey, sess?.branchKey]);
+  if (uiState.promptScope !== promptScope) {
+    uiState.promptScope = promptScope;
+    uiState.promptDirty = false;
+    uiState.customPrompt = uiState.customNegative = uiState.extraPrompt = '';
+  }
   const [listRes, presetRes] = await Promise.all([
     api.characterStudio.list({ cardId }),
     api.characterStudio.listPromptPresets ? api.characterStudio.listPromptPresets() : Promise.resolve({ ok: true, data: { all: [], custom: [], activePresetId: '' } }),
@@ -372,6 +378,9 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
   }
   const currentCover = resolveDisplayedPortrait(active, { rng: () => 0 });
   const hasDna = Boolean(active.charTags?.appearance || active.charTags?.body);
+  const fanMode = active.fanwork && (active.fanTags?.character || active.fanTags?.copyright);
+  const dnaStatus = fanMode ? '同人标签优先，固定 DNA 暂停' : !hasDna ? '未设固定 DNA'
+    : active.useCharTags === false ? '固定 DNA 自动拼入已关闭' : '生图自动拼入固定 DNA';
   const headCard = el('div', { className: 'jh-card jh-char-head-card' }, [
     el('div', { className: 'jh-char-head-inner' }, [
       currentCover?.imageUrl
@@ -409,8 +418,8 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
         ]),
         el('div', { className: 'jh-char-badges' }, [
           el('span', {
-            className: `jh-status-pill${hasDna ? ' is-ok' : ''}`,
-            text: active.fanwork ? '同人标签模式' : hasDna ? '外貌 DNA 已锁定' : '未设固定 DNA',
+            className: `jh-status-pill${hasDna && !fanMode && active.useCharTags !== false ? ' is-ok' : ''}`,
+            text: dnaStatus,
           }),
           el('span', { className: 'jh-status-pill', text: `已存立绘 ${active.portraits.length} 张` }),
           active.packAvatarUrl ? el('button', {
@@ -543,7 +552,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
             });
             if (res?.ok) {
               uiState.promptDirty = false;
-              toast(`已锁定「${active.name}」的一致性 DNA`);
+              toast(useDnaCheck.checked ? '人物 DNA 设置已保存' : '已保存，固定 DNA 自动拼入已关闭');
               onRefresh?.();
             }
           },
@@ -1071,6 +1080,9 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
     ]),
   );
   genCard.appendChild(promptDetails);
+  if (hasDna && !fanMode && active.useCharTags !== false) {
+    genCard.appendChild(el('div', { className: 'jh-muted', text: '手动改词或重绘时会自动补齐固定 DNA。可在「档案与 DNA」中关闭并保存。' }));
+  }
 
   const genBtn = el('button', {
     type: 'button',
@@ -1100,6 +1112,9 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
           regenerateKey: `portrait_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         });
         if (res?.ok) {
+          if (res.data?.portrait?.gen?.prompt && uiState.promptScope === promptScope && uiState.selectedActorKey === active.actorKey) {
+            uiState.customPrompt = res.data.portrait.gen.prompt;
+          }
           toast(`已为「${active.name}」生成并收录新立绘`);
           onRefresh?.();
         } else {

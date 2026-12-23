@@ -201,7 +201,18 @@ export function createWorldLauncher({
   onAfterNavigate = null,
   importScriptImpl = null,
   documentImpl = null,
+  confirmDelete = (message) => globalThis.confirm?.(message) === true,
 } = {}) {
+  const deleting = new Set();
+  async function loadHostScript() {
+    if (typeof importScriptImpl === 'function') return importScriptImpl();
+    try {
+      return await import('../../../../../script.js');
+    } catch {
+      return import('../../../../script.js');
+    }
+  }
+
   function resolveSelectCharacterFn(ctx) {
     if (typeof ctx?.selectCharacterById === 'function') return (id) => ctx.selectCharacterById(id);
     if (typeof globalThis.selectCharacterById === 'function') return (id) => globalThis.selectCharacterById(id);
@@ -243,17 +254,7 @@ export function createWorldLauncher({
 
     // Tier 2: 动态 import SillyTavern 宿主 script.js（兼容 third-party 5 层与内置 4 层目录）
     try {
-      const loader =
-        typeof importScriptImpl === 'function'
-          ? importScriptImpl
-          : async () => {
-              try {
-                return await import('../../../../../script.js');
-              } catch {
-                return await import('../../../../script.js');
-              }
-            };
-      const mod = await loader();
+      const mod = await loadHostScript();
       if (typeof mod?.doNewChat === 'function') {
         await mod.doNewChat({ deleteCurrentChat: false });
         return { ok: true, method: 'script_import' };
@@ -415,6 +416,9 @@ export function createWorldLauncher({
         rawList = await resp.json();
       }
 
+      if (!rawList || typeof rawList !== 'object' || rawList.error === true) {
+        return { ok: false, code: 'FETCH_FAILED', message: '酒馆未返回有效的存档列表' };
+      }
       const arr = Array.isArray(rawList) ? rawList : rawList && typeof rawList === 'object' ? Object.values(rawList) : [];
       const chats = arr
         .map((item) =>
@@ -435,9 +439,68 @@ export function createWorldLauncher({
           cardId: entry.cardId,
           title: entry.title,
           characterIndex: entry.characterIndex,
+          avatar: entry.avatar,
           chats,
         },
       };
+    },
+
+    // 酒馆的删除接口无返回值，必须回读文件列表。绝不切卡或复用新开存档的逻辑。
+    async deleteChat({ cardId, chatId, avatar, alias = '', messageCount, sortTs } = {}) {
+      const stale = { ok: false, code: 'STALE_CHAT', message: '角色卡或存档已变化，请刷新列表后再试' };
+      const first = findInstalledEntry(cardId);
+      if (!first.ok) return first;
+      if (!avatar || first.entry.avatar !== avatar || typeof chatId !== 'string' ||
+          !chatId || chatId !== chatId.trim() || /[\\/\x00-\x1f]/.test(chatId) || /^\.{1,2}$/.test(chatId)) return stale;
+      const { snapshot, entry } = first;
+      const lock = JSON.stringify([avatar, chatId]);
+      if (deleting.has(lock)) return { ok: false, code: 'BUSY', message: '该存档正在删除中' };
+      const changed = () => {
+        const live = findInstalledEntry(cardId);
+        if (!live.ok || live.entry.avatar !== avatar || live.entry.characterIndex !== entry.characterIndex ||
+            live.snapshot.currentCharacterIndex !== snapshot.currentCharacterIndex ||
+            live.snapshot.currentChatId !== snapshot.currentChatId || live.snapshot.inGroupChat !== snapshot.inGroupChat) return stale;
+        if (live.entry.isActive && (!live.snapshot.currentChatId || live.snapshot.currentChatId === chatId ||
+            live.ctx.characters[entry.characterIndex]?.chat === chatId)) {
+          return { ok: false, code: 'CURRENT_CHAT', message: '请先切换到另一份存档，再删除当前档' };
+        }
+        return null;
+      };
+      const blocked = changed();
+      if (blocked) return blocked;
+      deleting.add(lock);
+      let attempted = false;
+      try {
+        const host = typeof first.ctx.deleteCharacterChatByName === 'function' ? first.ctx : await loadHostScript();
+        if (typeof host?.deleteCharacterChatByName !== 'function') {
+          return { ok: false, code: 'HOST_API_UNAVAILABLE', message: '此酒馆版本不支持安全删除，请使用酒馆的聊天管理' };
+        }
+        const before = await this.listPastChats(cardId);
+        if (!before.ok) return before;
+        const matches = before.data.chats.filter(c => c.chatId === chatId);
+        const row = matches[0];
+        if (before.data.avatar !== avatar || matches.length !== 1 || row.isCurrent ||
+            row.fileName !== chatId + '.jsonl' || row.messageCount !== messageCount || row.sortTs !== sortTs) return stale;
+        const invalid = changed();
+        if (invalid) return invalid;
+        const label = alias && alias !== chatId ? '别名「' + alias + '」\n' : '';
+        const message = '删除「' + entry.characterName + '」的酒馆存档？\n' + label +
+          '原存档名「' + chatId + '」\n\n整段聊天将永久删除，无法撤销。角色卡、其他存档和插件独立资料保留。';
+        if (await confirmDelete(message) !== true) return { ok: false, code: 'CANCELLED', message: '已取消删除' };
+        const conflict = changed();
+        if (conflict) return conflict;
+        attempted = true;
+        const result = await host.deleteCharacterChatByName(entry.characterIndex, chatId);
+        const after = await this.listPastChats(cardId);
+        if (result !== false && after.ok && after.data.avatar === avatar && !after.data.chats.some(c => c.chatId === chatId)) {
+          return { ok: true, data: { ...after.data, chatId } };
+        }
+      } catch {
+        if (!attempted) return { ok: false, code: 'DELETE_UNAVAILABLE', message: '无法核对存档或加载酒馆删除接口，未执行删除' };
+      } finally {
+        deleting.delete(lock);
+      }
+      return { ok: false, code: 'DELETE_UNVERIFIED', message: '未能确认删除结果，请刷新列表核对' };
     },
 
     async openChat(cardId, chatId) {

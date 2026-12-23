@@ -797,6 +797,7 @@
 
 .jh-launcher-chat-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -806,13 +807,22 @@
   border: 1px solid var(--jh-line);
 }
 
+.jh-launcher-chat-row > .jh-row-actions {
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.jh-launcher-chat-row .jh-chat-delete {
+  color: var(--jh-danger, #ce6058);
+}
+
 .jh-launcher-chat-row.is-current {
   border-color: var(--jh-gold);
 }
 
 .jh-launcher-chat-info {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 148px;
   display: flex;
   flex-direction: column;
   gap: 2px;

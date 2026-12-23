@@ -815,6 +815,7 @@ async function bootstrap() {
     };
     registerHostEvent(ev.CHAT_CHANGED, () => {
       bumpChatScopeEpoch();
+      closeImageLightbox();
       closeDossierModal();
       closePrivateVisitModal();
       closeRelationGraphModal();

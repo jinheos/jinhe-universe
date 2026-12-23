@@ -2099,7 +2099,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
     const [statusRes, stylesRes, galleryRes] = await Promise.all([
       api.media.getStatus(),
       api.media.listStyles({ cardId: sess.cardId }),
-      api.media.listGallery({ cardId: sess.cardId || null }),
+      mediaSubView === 'studio' ? api.media.listGallery({ cardId: sess.cardId || 'global' }) : null,
     ]);
     const { config, keyPresence, legacyAdoptedAt } = statusRes.data;
     const allStyles = stylesRes?.data || config.styles || [];
@@ -2137,6 +2137,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
         api,
         sess,
         styles: allStyles,
+        mediaConfig: config,
         onRefresh: () => render(),
         onToast: toast,
       });
@@ -2189,11 +2190,13 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
       }
     };
     if (!studioPromptDirty) syncAutoPrompt();
+    let studioReference = null;
     if (characterSubject && api.characterStudio?.applyFixedDna) {
       const original = studioPositive;
       const prepared = await api.characterStudio.applyFixedDna({ ...characterSubject, prompt: original });
       if (prepared.ok && studioScope.isCurrent(getSession()) && original === studioPositive && studioSelectedSubjectId === characterSubject.actorKey) {
         studioPositive = prepared.data.prompt;
+        studioReference = prepared.data.reference;
       }
     }
 
@@ -2379,6 +2382,10 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
     });
     negArea.value = studioNegative;
 
+    if (studioReference) {
+      studioCard.appendChild(el('div', { className: 'jh-muted',
+        text: '已锁定人物参考图 · ' + studioReference.label + '。生成时会发送给生图渠道，可在「角色名册与档案」解除。' }));
+    }
     studioCard.appendChild(posArea);
     studioCard.appendChild(negArea);
 
@@ -2400,7 +2407,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
               const res = await api.media.generateImage({
                 characterSubject,
                 track: studioTrack,
-                channel: studioChannel,
+                channel: studioTrack === 'channel' ? studioChannel : '',
                 prompt: posArea.value,
                 negativePrompt: negArea.value,
                 width: ratioObj.width,

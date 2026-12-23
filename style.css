@@ -6558,3 +6558,24 @@ body.jh-companion-open #jinhe-os-capsule {
   color: #fff;
   border-color: #fde68a;
 }
+
+.jh-reference-card {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.jh-reference-card > .jh-stack-sm {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.jh-reference-card .jh-row-actions {
+  flex-wrap: wrap;
+}
+.jh-reference-card .jh-reference-thumb {
+  width: 64px;
+  height: 82px;
+  flex: none;
+  object-fit: contain;
+  border-radius: 7px;
+  cursor: zoom-in;
+}

@@ -2944,6 +2944,7 @@ export function createJinheUniverseAPI({
       async generateImage(
         {
           characterSubject = null,
+          isPortrait = false,
           track = 'auto',
           channel = '',
           prompt = '',
@@ -2972,8 +2973,21 @@ export function createJinheUniverseAPI({
           const prepared = await api.characterStudio.applyFixedDna({ ...characterSubject, prompt });
           if (!prepared.ok) return prepared;
           prompt = prepared.data.prompt;
+          if (prepared.data.reference) {
+            referenceImageBase64 = prepared.data.reference.image;
+            referenceType = 'character';
+            referenceStrength = 1;
+            referenceFidelity = 1;
+          }
+        }
+        if (!channel && (isPortrait || characterSubject)) {
+          channel = cfg.tasks?.portrait?.channel || cfg.cardProfiles?.[getSessionContext().cardId]?.channel || '';
         }
         const effectiveReqId = paramRequestId ?? requestId ?? null;
+        if (referenceImageBase64) {
+          const refHash = await sha256Hex(new TextEncoder().encode(referenceImageBase64));
+          regenerateKey = (regenerateKey || effectiveReqId || '') + ':ref:' + refHash;
+        }
         const res = await generateScheduledImage({
           track,
           channel,
@@ -3057,10 +3071,11 @@ export function createJinheUniverseAPI({
         return okResp(requestId, item);
       },
 
-      async listGallery({ cardId = null } = {}, { requestId = null } = {}) {
+      async listGallery({ cardId = null, subjectName = '' } = {}, { requestId = null } = {}) {
         const settings = await store.getSettings();
         const list = Array.isArray(settings.portraitGallery) ? settings.portraitGallery : [];
-        const filtered = cardId ? list.filter((it) => it.cardId === cardId) : list;
+        const filtered = list.filter(it => (!cardId || it.cardId === cardId) &&
+          (!subjectName || (it.mode === 'character' && it.subjectName === subjectName)));
         const needsHydrate = filtered.some((it) => it?.originalAssetId && !it.imageUrl);
         if (!needsHydrate) return okResp(requestId, filtered);
         const originalsKey = `${store.userSpace}::backupOriginals`;
@@ -3332,7 +3347,7 @@ export function createJinheUniverseAPI({
 
       async saveProfile({ cardId = null, actorKey = '', patch = {} } = {}, { requestId = null } = {}) {
         const ctx = getSessionContext();
-        const avatarScope = Object.hasOwn(patch, 'packAvatarUrl') ? captureChatScope(ctx) : null;
+        const profileScope = captureChatScope(ctx);
         const cid = cardId || ctx.cardId || 'global';
         const key = normalizeActorKey(actorKey || patch.actorKey, patch.name);
         if (!key) return errResp(requestId, 'BAD_ACTOR_KEY', '缺少人物标识');
@@ -3347,13 +3362,15 @@ export function createJinheUniverseAPI({
           visualFields: patch.visualFields ? { ...existing.visualFields, ...patch.visualFields } : existing.visualFields,
           updatedAt: Date.now(),
         }, key);
-        if (avatarScope) {
-          if ((ctx.cardId && ctx.cardId !== cid) || !avatarScope.isCurrent(getSessionContext())) {
-            return errResp(requestId, 'STALE_SESSION', '会话已切换，请重新选择头像');
-          }
-          if (patch.packAvatarUrl && !merged.packAvatarUrl) {
-            return errResp(requestId, 'INVALID_AVATAR', '该图片没有可长期保存的图包地址');
-          }
+        if (['packAvatarUrl', 'dnaReference', 'charTags'].some(k => Object.hasOwn(patch, k)) &&
+            ((ctx.cardId && ctx.cardId !== cid) || !profileScope.isCurrent(getSessionContext()))) {
+          return errResp(requestId, 'STALE_SESSION', '会话已切换，请重新选择人物');
+        }
+        if (patch.packAvatarUrl && !merged.packAvatarUrl) {
+          return errResp(requestId, 'INVALID_AVATAR', '该图片没有可长期保存的图包地址');
+        }
+        if (patch.dnaReference && !merged.dnaReference) {
+          return errResp(requestId, 'INVALID_REFERENCE', '参考图无效或过大，请重新选择');
         }
         data.records[key] = merged;
         await api.characterStudio._saveStore(storageKey, data);
@@ -3386,7 +3403,7 @@ export function createJinheUniverseAPI({
         const key = api.characterStudio._resolveRecordKey(data.records, raw, name);
         const rec = data.records[key];
         const match = rec && (!name || rec.name === name) ? rec : null;
-        return okResp(requestId, { prompt: withFixedDna(prompt, match, ctx) });
+        return okResp(requestId, { prompt: withFixedDna(prompt, match, ctx), reference: match?.dnaReference || null });
       },
 
       async buildPortraitPrompt(
@@ -3497,9 +3514,15 @@ export function createJinheUniverseAPI({
               ? { width: 1216, height: 832 }
               : { width: 832, height: 1216 };
         if (!scope.isCurrent(getSessionContext())) return errResp(requestId, 'STALE_SESSION', '会话已切换，已取消生图');
+        const reference = preLoaded.data.records[key]?.dnaReference;
         const genRes = await api.media.generateImage(
           {
             prompt: finalPrompt,
+            isPortrait: true,
+            referenceImageBase64: reference?.image || '',
+            referenceType: 'character',
+            referenceStrength: 1,
+            referenceFidelity: 1,
             negativePrompt: finalNegative,
             width: aspectDims.width,
             height: aspectDims.height,
@@ -3538,9 +3561,10 @@ export function createJinheUniverseAPI({
             seed: genRes.data?.seed ?? -1,
           },
         });
+        if (!added) return errResp(requestId, 'IMAGE_NOT_SAVED', '图片过大或格式不支持，未写入图库，请调小出图尺寸');
         data.records[key] = updated;
         await api.characterStudio._saveStore(storageKey, data);
-        return okResp(requestId, { record: updated, portrait: added, track: genRes.data?.track || '' });
+        return okResp(requestId, { record: updated, portrait: added, track: genRes.data?.track || '', usedReference: Boolean(reference) });
       },
 
       async setCurrentPortrait({ cardId = null, actorKey = '', portraitId = '' } = {}, { requestId = null } = {}) {

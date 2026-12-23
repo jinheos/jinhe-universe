@@ -18,6 +18,7 @@ import {
   resolveDisplayedPortrait,
   WARDROBE_CATEGORIES,
 } from '../../core/character_studio.js';
+import { MEDIA_CHANNELS, validateMediaBinary } from '../../core/media_hub.js';
 import { openImageLightbox } from '../image_lightbox.js';
 import { enhanceImageEl } from '../modal_a11y.js';
 import { captureChatScope } from '../../core/chat_scope.js';
@@ -164,7 +165,47 @@ function rosterActions({ characters, hiddenActors, active, run }) {
   return { menu, trigger };
 }
 
-export async function renderCharacterHubPanel(container, { api, sess, styles = [], onRefresh, onToast } = {}) {
+// 只在主动选图时解码一次，去除原图元数据，后续出图复用压缩副本。
+async function makeReferencePhoto(source) {
+  let blob = source;
+  const maxSize = 10 * 1024 * 1024;
+  if (typeof source === 'string') {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 16000);
+    try {
+      const res = await fetch(source, { credentials: 'same-origin', referrerPolicy: 'no-referrer', signal: abort.signal });
+      if (!res.ok) throw new Error();
+      if (Number(res.headers.get('content-length')) > maxSize) throw new Error();
+      blob = await res.blob();
+    } catch {
+      throw new Error('无法读取原图，可能已过期或图床限制跨域。请保存图片后点「从设备选图」。');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (!blob || !blob.size || blob.size > maxSize) throw new Error('请选择 10 MiB 以内的 PNG、JPEG 或 WebP 图片');
+  const check = validateMediaBinary({ bytes: await blob.arrayBuffer() });
+  if (!check.ok) throw new Error(check.message || '图片损坏，请重新选图');
+  const img = new Image();
+  const url = URL.createObjectURL(blob);
+  try {
+    img.src = url;
+    try { await img.decode(); } catch { throw new Error('这张图片无法解码，请换一张完整原图'); }
+    const scale = Math.min(1, 896 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.91);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export async function renderCharacterHubPanel(container, { api, sess, styles = [], mediaConfig = null, onRefresh, onToast } = {}) {
   const toast = (msg, kind = 'info') => onToast?.(msg, kind);
   const cardId = sess?.cardId || 'global';
   const scope = captureChatScope(sess);
@@ -286,6 +327,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
           type: 'button',
           className: `jh-char-pill${isAct ? ' is-active' : ''}`,
           onClick: () => {
+            if (uiState.selectedActorKey !== ch.actorKey) uiState.packTagFilter = '';
             uiState.selectedActorKey = ch.actorKey;
             uiState.allowNsfwTheme = Boolean(ch.allowNsfwTheme);
             uiState.includeProtagonist = Boolean(ch.includeProtagonistDefault);
@@ -376,6 +418,47 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
       avatarBusy = false;
     }
   }
+  const reference = active.dnaReference;
+  const portraitChannel = mediaConfig?.tasks?.portrait?.channel || mediaConfig?.cardProfiles?.[cardId]?.channel ||
+    MEDIA_CHANNELS.find(id => mediaConfig?.channels?.[id]?.base);
+  const channelName = mediaConfig?.enabled && portraitChannel ? portraitChannel : '酒馆 /sd';
+  const refHint = channelName === 'novel'
+    ? 'NovelAI · ' + (mediaConfig.channels.novel.model || 'nai-diffusion-4-5-full') + ' · 人物精准参考。中转站可能额外计费。'
+    : '生成时将这张压缩图交给 ' + channelName + '。换头像或重绘不会换参考图。';
+  async function setReference(source, label, sourceId, button) {
+    if (avatarBusy || uiState.busy || wrap.isConnected === false) return;
+    avatarBusy = true;
+    const original = button?.textContent;
+    if (button) { button.disabled = true; button.textContent = '处理中…'; }
+    try {
+      const image = source ? await makeReferencePhoto(source) : '';
+      if (!scope.isCurrent(sess) || wrap.isConnected === false || uiState.selectedActorKey !== active.actorKey || uiState.promptScope !== promptScope) {
+        toast('人物已切换，未更改参考图', 'error');
+        return;
+      }
+      const res = await api.characterStudio.saveProfile({
+        cardId, actorKey: active.actorKey,
+        patch: { name: active.name, dnaReference: image ? { image, label, sourceId } : null },
+      });
+      if (!res?.ok) throw new Error(res?.error?.message || '参考图未保存');
+      toast(image ? '已锁定「' + active.name + '」的生图参考，换头像不会改变它' : '已解除参考图，文字 DNA 设置保留');
+      onRefresh?.();
+    } catch (err) {
+      toast(err?.message || '参考图读取失败', 'error');
+    } finally {
+      avatarBusy = false;
+      if (button) { button.disabled = false; button.textContent = original; }
+    }
+  }
+  const refButton = (src, label, id) => {
+    const selected = Boolean(id && reference?.sourceId === id);
+    return el('button', {
+      type: 'button', className: 'jh-btn jh-btn-xs', disabled: selected,
+      text: selected ? '✓ 已锁为参考图' : id === 'cover' ? '用当前头像' : '锁为参考图',
+      title: '仅用于该人物生图，生成时会把压缩图发给生图渠道',
+      onClick: e => setReference(src, label, id, e.currentTarget),
+    });
+  };
   const currentCover = resolveDisplayedPortrait(active, { rng: () => 0 });
   const hasDna = Boolean(active.charTags?.appearance || active.charTags?.body);
   const fanMode = active.fanwork && (active.fanTags?.character || active.fanTags?.copyright);
@@ -432,7 +515,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
         ]),
         active.summary
           ? el('div', { className: 'jh-muted', text: active.summary.slice(0, 140) })
-          : el('div', { className: 'jh-muted', text: '可在下方锁定外貌 DNA 后，按不同构图、主题与情绪生成整套不换脸立绘。' }),
+          : el('div', { className: 'jh-muted', text: '可同时使用文字 DNA 和参考图，帮助不同立绘保持人物特征。' }),
       ]),
     ]),
   ]);
@@ -463,6 +546,32 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
       ),
     ),
   );
+
+  const filePicker = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true });
+  const pickFile = el('button', { type: 'button', className: 'jh-btn jh-btn-xs', text: '从设备选图', onClick: () => filePicker.click() });
+  filePicker.addEventListener('change', () => {
+    const file = filePicker.files?.[0];
+    filePicker.value = '';
+    if (file) setReference(file, '本机照片', 'file', pickFile);
+  });
+  wrap.appendChild(el('div', { className: 'jh-card jh-reference-card' }, [
+    reference ? el('img', {
+      className: 'jh-reference-thumb', src: reference.image, alt: '已锁定的生图参考图',
+      onClick: () => openImageLightbox({ items: [{ imageUrl: reference.image, title: active.name + ' · 生图参考' }] }),
+    }) : null,
+    el('div', { className: 'jh-stack-sm' }, [
+      el('div', { className: 'jh-mini-title', text: reference ? '已锁定参考图 · ' + reference.label : '人物生图参考 · 未选图' }),
+      el('div', { className: 'jh-muted', text: reference
+        ? refHint
+        : '可在人物图库或外部图包中锁定一张正脸照。头像和文字 DNA 独立设置。' }),
+      el('div', { className: 'jh-row-actions' }, [
+        filePicker, pickFile,
+        !reference && currentCover?.imageUrl ? refButton(currentCover.imageUrl, '当前头像', 'cover') : null,
+        reference ? el('button', { type: 'button', className: 'jh-btn jh-btn-xs', text: '解除参考图',
+          onClick: e => setReference(null, '', '', e.currentTarget) }) : null,
+      ]),
+    ]),
+  ]));
 
   // ── 3. 角色一致性 DNA & 同人标签（归入「档案与 DNA」页默认展开） ──
   const dnaDetails = el('details', { className: 'jh-card jh-char-details', open: true });
@@ -509,7 +618,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
   dnaDetails.appendChild(
     el('div', { className: 'jh-stack-sm' }, [
       el('div', { className: 'jh-row-actions' }, [
-        el('label', { className: 'jh-check-inline' }, [useDnaCheck, el('span', { text: '生图自动拼入固定 DNA' })]),
+        el('label', { className: 'jh-check-inline' }, [useDnaCheck, el('span', { text: '生图自动拼入固定 DNA（文字）' })]),
         el('label', { className: 'jh-check-inline' }, [fanworkCheck, el('span', { text: '同人角色模式（默认关闭）' })]),
       ]),
       el('label', { className: 'jh-field' }, [el('span', { text: '永久外貌（脸型 / 发色 / 瞳色 / 固定印记）' }), appArea]),
@@ -550,7 +659,8 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
                 fanTags: { character: fanCharInput.value.trim(), copyright: fanCopyInput.value.trim() },
               },
             });
-            if (res?.ok) {
+            if (!res?.ok) return toast(res?.error?.message || 'DNA 保存失败', 'error');
+            if (res.ok) {
               uiState.promptDirty = false;
               toast(useDnaCheck.checked ? '人物 DNA 设置已保存' : '已保存，固定 DNA 自动拼入已关闭');
               onRefresh?.();
@@ -1091,6 +1201,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
     text: uiState.busy ? '绘卷生成中…' : `🎨 为「${active.name}」生成这张立绘`,
     onClick: async () => {
       if (uiState.busy) return;
+      if (avatarBusy) return toast('请等待参考图或头像保存完成', 'error');
       uiState.busy = true;
       genBtn.disabled = true;
       genBtn.textContent = '绘卷生成中…';
@@ -1115,7 +1226,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
           if (res.data?.portrait?.gen?.prompt && uiState.promptScope === promptScope && uiState.selectedActorKey === active.actorKey) {
             uiState.customPrompt = res.data.portrait.gen.prompt;
           }
-          toast(`已为「${active.name}」生成并收录新立绘`);
+          toast('已为「' + active.name + '」生成并收录新立绘' + (res.data?.usedReference ? ' · 已发送参考图' : ''));
           onRefresh?.();
         } else {
           toast(res?.error?.message || '生图未成功，请先检查生图渠道或酒馆 /sd 配置', 'error');
@@ -1281,6 +1392,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
                 onRefresh?.();
               },
             }),
+            refButton(p.imageUrl, '人物图库 · ' + pLabel, 'portrait:' + p.id),
             activeOutfitObj && !activeOutfitObj.builtIn && api.characterStudio.bindOutfitPreview
               ? el('button', {
                   type: 'button',
@@ -1349,6 +1461,21 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
   }
   if (uiState.activeSubTab === 'gallery') {
     wrap.appendChild(galleryCard);
+    if (api.media?.listGallery) {
+      const album = await api.media.listGallery({ cardId, subjectName: active.name });
+      const photos = (album?.data || []).filter(g => g.mode === 'character' && g.subjectName === active.name && g.imageUrl);
+      if (photos.length) {
+        wrap.appendChild(el('div', { className: 'jh-card' }, [
+          el('div', { className: 'jh-card-title', text: '本卡立绘库 · ' + active.name }),
+          el('div', { className: 'jh-grid' }, photos.slice(0, 24).map(g =>
+            el('div', { className: 'jh-mini-card' }, [
+              el('img', { className: 'jh-gallery-thumb', src: g.imageUrl, loading: 'lazy', alt: active.name,
+                onClick: () => openImageLightbox({ items: [g] }) }),
+              refButton(g.imageUrl, '本卡立绘库', 'album:' + g.id),
+            ]))),
+        ]));
+      }
+    }
 
     // ── 5.5 外部云端图包画廊（读取 api.media.listPacks / queryPack） ──
     if (api.media?.listPacks && api.media?.queryPack) {
@@ -1505,6 +1632,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
                   disabled: active.packAvatarUrl === item.url,
                   onClick: () => setPackAvatar(item.url),
                 }),
+                refButton(item.url, '图包 · ' + item.title, ('pack:' + item.url).slice(-256)),
               ]);
             }),
           );

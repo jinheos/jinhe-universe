@@ -182,6 +182,7 @@ export function createBlankCharacterRecord(actorKey, name = '', role = 'npc') {
     activeOutfitId: '',
     portraits: [],
     packAvatarUrl: '',
+    dnaReference: null,
     currentPortraitId: null,
     randomPoolIds: [],
     allowNsfwTheme: false,
@@ -192,7 +193,9 @@ export function createBlankCharacterRecord(actorKey, name = '', role = 'npc') {
 
 export function normalizePortraitEntry(raw = {}) {
   const id = cleanStr(raw.id, 80) || `cp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  const imageUrl = cleanStr(raw.imageUrl, 2_500_000);
+  // 截断 base64 会永久损坏图片。与画册保持相同的 10 MiB 内联上限。
+  const imageUrl = typeof raw.imageUrl === 'string' ? raw.imageUrl.trim() : '';
+  if (imageUrl.length > Math.ceil(10 * 1024 * 1024 * 4 / 3) + 128) return null;
   if (!imageUrl || !/^(?:https?:\/\/|\/(?!\/)|blob:|data:image\/(?:png|jpe?g|webp|gif|avif);base64,)/i.test(imageUrl)) return null;
   const presetIds = new Set(PORTRAIT_PRESETS.map((p) => p.id));
   const themeIds = new Set(PORTRAIT_THEMES.map((t) => t.id));
@@ -233,6 +236,12 @@ export function normalizeCharacterRecord(raw = {}, fallbackKey = '') {
       body: cleanStr(raw.charTags.body, 800),
       updatedAt: Number(raw.charTags.updatedAt) || 0,
     };
+  }
+  // 只存一份主动选定的压缩参考照。换头像、随机池轮换和新图入库均不改变选图。
+  const ref = raw.dnaReference;
+  if (typeof ref?.image === 'string' && ref.image.length <= 1200000 &&
+      /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(ref.image)) {
+    base.dnaReference = { image: ref.image, label: cleanStr(ref.label, 64), sourceId: cleanStr(ref.sourceId, 256) };
   }
   base.useCharTags = raw.useCharTags !== false;
   base.fanwork = Boolean(raw.fanwork);

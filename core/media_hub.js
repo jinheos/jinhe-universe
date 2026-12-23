@@ -769,6 +769,41 @@ function extractImageUrlFromText(text) {
   return '';
 }
 
+// 人物面板只持久化一份轻量副本，发送前才做 NAI 画布适配，不裁脸、不拉伸。
+async function prepareNaiReference(input) {
+  if (typeof document === 'undefined' || typeof Image === 'undefined' || !/^data:image\//i.test(input)) {
+    return input.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').trim();
+  }
+  const image = new Image();
+  image.src = input;
+  await image.decode();
+  const aspect = image.naturalWidth / image.naturalHeight;
+  const [width, height] = aspect < 0.82 ? [1024, 1536] : aspect > 1.22 ? [1536, 1024] : [1472, 1472];
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  try {
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+    const w = Math.round(image.naturalWidth * scale);
+    const h = Math.round(image.naturalHeight * scale);
+    ctx.drawImage(image, Math.floor((width - w) / 2), Math.floor((height - h) / 2), w, h);
+    const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!png || !png.size) throw new Error('PNG');
+    const encoded = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(png);
+    });
+    return encoded.split(',')[1];
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
 /**
  * 双轨真实生图执行器：
  * - 轨 1（零配置）：直连酒馆自带 /sd 斜杠命令（executeSlashCommandsWithOptions / executeSlashCommands）
@@ -837,9 +872,13 @@ export async function executeImageGeneration({
   };
 
   const chosenChannel = pickConfiguredChannel();
+  const hasReference = Boolean(referenceImageBase64);
+  const unsupportedRef = { ok: false, code: 'REFERENCE_UNSUPPORTED',
+    message: '该渠道不能传人物参考图，未发起生图。请切到支持参考图的直连渠道，或先解除参考图。' };
   const useStSd = track === 'st_sd' || (track === 'auto' && (!chosenChannel || !config?.enabled));
 
   // 轨 1：零配置直连酒馆自带 /sd
+  if (hasReference && (useStSd || (channel && chosenChannel !== channel))) return unsupportedRef;
   if (useStSd) {
     if (!hasSlashFn) {
       if (track === 'auto' && chosenChannel) {
@@ -932,9 +971,12 @@ export async function executeImageGeneration({
   let endpoint = base;
   let bodyPayload = {};
   let isWaveSpeed = false;
+  let editForm = null;
+  if (hasReference && !['novel', 'openai'].includes(targetChannel)) return unsupportedRef;
 
   if (targetChannel === 'openai') {
     if (/wavespeed/i.test(base) || /wavespeed[-_]?ai\//i.test(chCfg.model || '')) {
+      if (hasReference) return unsupportedRef;
       isWaveSpeed = true;
       const wsModel = String(chCfg.model || '').replace(/^\/+/, '');
       if (!/^[a-z0-9_-]+(?:\/[a-z0-9_.-]+)+$/i.test(wsModel)) {
@@ -951,8 +993,23 @@ export async function executeImageGeneration({
       endpoint = /\/chat\/completions$/i.test(base) ? base : `${base}/chat/completions`;
       bodyPayload = {
         model: chCfg.model || 'gpt-image-1',
-        messages: [{ role: 'user', content: finalPrompt }],
+        messages: [{ role: 'user', content: hasReference ? [
+          { type: 'text', text: 'Use the reference for character identity and facial features. ' + finalPrompt },
+          { type: 'image_url', image_url: { url: referenceImageBase64 } },
+        ] : finalPrompt }],
       };
+    } else if (hasReference) {
+      if (/^dall-e/i.test(chCfg.model || '')) return unsupportedRef;
+      const ref = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/i.exec(referenceImageBase64);
+      if (!ref) return { ok: false, code: 'BAD_REFERENCE', message: '参考图格式无效，请重新选择图片' };
+      endpoint = base.replace(/\/images\/(?:generations|edits)\/?$/i, '').replace(/\/$/, '') + '/images/edits';
+      delete headers['Content-Type'];
+      editForm = new FormData();
+      editForm.append('model', chCfg.model || 'gpt-image-1');
+      editForm.append('prompt', 'Keep the identity and facial features of the reference person. ' + finalPrompt);
+      editForm.append('size', width === height ? '1024x1024' : width > height ? '1536x1024' : '1024x1536');
+      const bytes = Uint8Array.from(atob(ref[2]), c => c.charCodeAt(0));
+      editForm.append('image', new Blob([bytes], { type: ref[1] }), 'reference.' + ref[1].split('/')[1]);
     } else {
       endpoint = /\/images\/generations$/i.test(base) ? base : `${base}/images/generations`;
       bodyPayload = {
@@ -1027,30 +1084,29 @@ export async function executeImageGeneration({
         }));
       }
     }
-    const cleanRefB64 = String(referenceImageBase64 || '').replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').trim();
-    let naiAction = 'generate';
-    if (cleanRefB64) {
-      const refStr = Math.min(1, Math.max(0.1, Number(referenceStrength) || 0.6));
-      const refFid = Math.min(1, Math.max(0.1, Number(referenceFidelity) || 0.6));
-      if (/^nai-diffusion-(?:4-5|5)-(?:full|curated)$/i.test(naiModel)) {
-        naiParams.director_reference_images = [cleanRefB64];
-        naiParams.director_reference_descriptions = [
-          { caption: { base_caption: String(referenceType || 'character&style'), char_captions: [] }, legacy_uc: false },
-        ];
-        naiParams.director_reference_strength_values = [1];
-        naiParams.director_reference_secondary_strength_values = [Math.round((1 - refFid) * 100) / 100];
-        naiParams.director_reference_information_extracted = [refStr];
-      } else {
-        naiAction = 'img2img';
-        naiParams.image = cleanRefB64;
-        naiParams.strength = refStr;
-        naiParams.noise = 0;
+    if (hasReference) {
+      const v5 = /^nai-diffusion-5(?:-|$)/i.test(naiModel);
+      if (!v5 && !/^nai-diffusion-4-5(?:-|$)/i.test(naiModel)) {
+        return { ok: false, code: 'NAI_REFERENCE_MODEL',
+          message: '此模型不支持精准参考。请选择 NAI V4.5 或 V5，或解除参考图。未发起生图。' };
       }
+      let image;
+      try { image = await prepareNaiReference(String(referenceImageBase64)); } catch { /* 下方统一提示 */ }
+      if (!image) return { ok: false, code: 'BAD_REFERENCE', message: '无法转换参考图，请重新选图。未发起生图。' };
+      const strength = Math.min(v5 ? 5 : 1, Math.max(0, Number(referenceStrength) || 0));
+      const fidelity = Math.min(1, Math.max(0, Number(referenceFidelity) || 0));
+      naiParams.director_reference_images = [image];
+      naiParams.director_reference_descriptions = [
+        { caption: { base_caption: String(referenceType || 'character'), char_captions: [] }, legacy_uc: false },
+      ];
+      naiParams.director_reference_information_extracted = [1];
+      naiParams.director_reference_strength_values = [strength];
+      naiParams.director_reference_secondary_strength_values = [v5 ? 0 : Math.round((1 - fidelity) * 100) / 100];
     }
     bodyPayload = {
       input: sceneCaption,
       model: naiModel,
-      action: naiAction,
+      action: 'generate',
       parameters: naiParams,
     };
   } else if (targetChannel === 'comfy' && chCfg.useStProxy) {
@@ -1259,7 +1315,7 @@ export async function executeImageGeneration({
     const resp = await doFetch(trimmedEndpoint, {
       method: 'POST',
       headers,
-      body: JSON.stringify(bodyPayload),
+      body: editForm || JSON.stringify(bodyPayload),
       signal: reqController ? reqController.signal : undefined,
     });
     if (!resp || !resp.ok) {
@@ -1358,8 +1414,12 @@ export async function executeImageGeneration({
       imageUrl = first.startsWith('data:') || first.startsWith('http') || first.startsWith('/')
         ? first
         : `data:image/png;base64,${first}`;
-    } else if (!imageUrl && json?.choices?.[0]?.message?.content) {
-      imageUrl = extractImageUrlFromText(json.choices[0].message.content);
+    } else if (!imageUrl && json?.choices?.[0]?.message) {
+      const msg = json.choices[0].message;
+      const image = msg.images?.[0] || (Array.isArray(msg.content) && msg.content.find(x => x?.image_url));
+      imageUrl = image?.image_url?.url || image?.image_url || extractImageUrlFromText(msg.content);
+      if (typeof imageUrl !== 'string') imageUrl = '';
+
     }
 
     if (!imageUrl || !SAFE_IMAGE_RESPONSE_URL_RE.test(imageUrl.trim())) {

@@ -3298,6 +3298,7 @@ export function createJinheUniverseAPI({
 
       async saveProfile({ cardId = null, actorKey = '', patch = {} } = {}, { requestId = null } = {}) {
         const ctx = getSessionContext();
+        const avatarScope = Object.hasOwn(patch, 'packAvatarUrl') ? captureChatScope(ctx) : null;
         const cid = cardId || ctx.cardId || 'global';
         const key = normalizeActorKey(actorKey || patch.actorKey, patch.name);
         if (!key) return errResp(requestId, 'BAD_ACTOR_KEY', '缺少人物标识');
@@ -3312,6 +3313,14 @@ export function createJinheUniverseAPI({
           visualFields: patch.visualFields ? { ...existing.visualFields, ...patch.visualFields } : existing.visualFields,
           updatedAt: Date.now(),
         }, key);
+        if (avatarScope) {
+          if ((ctx.cardId && ctx.cardId !== cid) || !avatarScope.isCurrent(getSessionContext())) {
+            return errResp(requestId, 'STALE_SESSION', '会话已切换，请重新选择头像');
+          }
+          if (patch.packAvatarUrl && !merged.packAvatarUrl) {
+            return errResp(requestId, 'INVALID_AVATAR', '该图片没有可长期保存的图包地址');
+          }
+        }
         data.records[key] = merged;
         await api.characterStudio._saveStore(storageKey, data);
         return okResp(requestId, merged);
@@ -3846,7 +3855,7 @@ export function createJinheUniverseAPI({
         const byKey = {};
         const byName = {};
         for (const rec of Object.values(data.records || {})) {
-          if (!rec || !rec.portraits?.length) continue;
+          if (!rec || (!rec.packAvatarUrl && !rec.portraits?.length)) continue;
           const displayed = resolveDisplayedPortrait(rec, { rng });
           if (!displayed?.imageUrl) continue;
           const entry = {

@@ -20,6 +20,7 @@ import {
 } from '../../core/character_studio.js';
 import { openImageLightbox } from '../image_lightbox.js';
 import { enhanceImageEl } from '../modal_a11y.js';
+import { captureChatScope } from '../../core/chat_scope.js';
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -80,15 +81,100 @@ export function selectCharacterInHub(actorKey) {
   }
 }
 
+// 展开时才创建选择列表。勾选与确认都限于当前这次面板渲染。
+function rosterActions({ characters, hiddenActors, active, run }) {
+  const menu = el('div', { className: 'jh-roster-tools' });
+  const panel = el('div', { className: 'jh-roster-panel', hidden: true });
+  const button = (text, onClick, attrs = {}) => el('button', {
+    type: 'button', className: 'jh-btn jh-btn-xs', text, onClick, ...attrs,
+  });
+  const note = text => el('div', { className: 'jh-muted', text });
+  const actions = (...children) => el('div', { className: 'jh-roster-actions' }, children);
+  let mode = '';
+  function show(next, ...children) {
+    mode = next;
+    panel.textContent = '';
+    panel.hidden = !mode;
+    for (const child of children) if (child) panel.appendChild(child);
+  }
+  const close = () => show('');
+  function confirmChange(action, rows, back) {
+    const label = action === 'delete' ? '删除' : '重置';
+    const count = rows.reduce((sum, row) => sum + row.portraits.length, 0);
+    show('confirm',
+      el('strong', { text: `确认${label}「${rows.map(row => row.name).join('、')}」？` }),
+      note(`将清除本卡这 ${rows.length} 人的图包头像设置、外貌档案、自定义穿搭和 ${count} 张人物立绘。` +
+        (action === 'delete' ? '人物也将从名册删除。' : '保留人物，恢复默认资料。') +
+        '本卡各聊天共用，操作无法撤销。不会删除图包或修改剧情存档。'),
+      actions(button('取消', back), button(`确认${label}`, () => run(action, rows), { className: 'jh-btn jh-btn-xs jh-btn-warn' })));
+  }
+  function single() {
+    show('single', note(`${active.name} · ${active.manual ? '手动新增' : active.role === 'protagonist' ? '主角' : '自动识别'}`),
+      actions(button('隐藏人物', () => run('hide', [active])),
+        button('重置人物', () => confirmChange('reset', [active], single)),
+        active.manual ? button('删除人物', () => confirmChange('delete', [active], single),
+          { className: 'jh-btn jh-btn-xs jh-btn-warn' }) : null,
+        button('收起', close)));
+  }
+  function batch(restoring, selected = new Set()) {
+    const rows = restoring ? hiddenActors : characters;
+    const list = el('div', { className: 'jh-roster-choices' });
+    const chosen = () => rows.filter(row => selected.has(row.actorKey));
+    const submit = button(restoring ? '恢复所选' : '隐藏所选', () => run(restoring ? 'restore' : 'hide', chosen()));
+    const remove = button('删除所选', () => confirmChange('delete', chosen(), () => batch(false, selected)),
+      { className: 'jh-btn jh-btn-xs jh-btn-warn' });
+    const count = note('');
+    const choices = rows.map(row => {
+      const choice = button(row.name + (!restoring && row.manual ? ' · 手动' : ''), () => {
+        if (selected.has(row.actorKey)) selected.delete(row.actorKey);
+        else selected.add(row.actorKey);
+        sync();
+      });
+      list.appendChild(choice);
+      return choice;
+    });
+    function sync() {
+      choices.forEach((btn, i) => btn.setAttribute('aria-pressed', String(selected.has(rows[i].actorKey))));
+      submit.disabled = !selected.size;
+      remove.disabled = !selected.size || chosen().some(row => !row.manual);
+      count.textContent = `已选 ${selected.size} / ${rows.length}` + (restoring ? '' : ' · 仅手动人物可删除');
+    }
+    const select = predicate => {
+      selected = new Set(rows.filter(predicate).map(row => row.actorKey));
+      sync();
+    };
+    show(restoring ? 'hidden' : 'batch',
+      actions(button('全选', () => select(() => true)),
+        restoring ? null : button('全选手动', () => select(row => row.manual)),
+        button('清空选择', () => select(() => false)), button('收起', close)),
+      list, count, actions(submit, restoring ? null : remove));
+    sync();
+  }
+  const bar = actions(
+    characters.length ? button('批量管理', () => mode === 'batch' ? close() : batch(false)) : null,
+    hiddenActors.length ? button(`已隐藏（${hiddenActors.length}）`, () => mode === 'hidden' ? close() : batch(true)) : null,
+  );
+  menu.appendChild(bar);
+  menu.appendChild(panel);
+  const trigger = button('⋯ 管理', () => {
+    if (mode === 'single') return close();
+    single();
+    panel.scrollIntoView?.({ block: 'nearest' });
+  }, { 'aria-label': '管理当前人物' });
+  return { menu, trigger };
+}
+
 export async function renderCharacterHubPanel(container, { api, sess, styles = [], onRefresh, onToast } = {}) {
   const toast = (msg, kind = 'info') => onToast?.(msg, kind);
   const cardId = sess?.cardId || 'global';
+  const scope = captureChatScope(sess);
   const [listRes, presetRes] = await Promise.all([
     api.characterStudio.list({ cardId }),
     api.characterStudio.listPromptPresets ? api.characterStudio.listPromptPresets() : Promise.resolve({ ok: true, data: { all: [], custom: [], activePresetId: '' } }),
     api.media?.ensureCardPacks ? api.media.ensureCardPacks({ cardId }).catch(() => null) : Promise.resolve(null),
   ]);
   const characters = listRes?.ok ? listRes.data?.characters || [] : [];
+  const hiddenActors = listRes?.ok ? listRes.data?.hiddenActors || [] : [];
   const promptPresets = presetRes?.ok ? presetRes.data?.all || [] : [];
   if (!uiState.promptPresetId && presetRes?.data?.activePresetId) {
     uiState.promptPresetId = presetRes.data.activePresetId;
@@ -99,6 +185,9 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
 
   if (!characters.some((c) => c.actorKey === uiState.selectedActorKey)) {
     uiState.selectedActorKey = characters[0]?.actorKey || '';
+    uiState.allowNsfwTheme = Boolean(characters[0]?.allowNsfwTheme);
+    uiState.includeProtagonist = Boolean(characters[0]?.includeProtagonistDefault);
+    if (!uiState.allowNsfwTheme && uiState.theme === 'nsfw') uiState.theme = 'default';
     uiState.promptDirty = false;
     uiState.selectedPortraitIds.clear();
   }
@@ -160,6 +249,8 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
               toast('请先填写人物姓名', 'error');
               return;
             }
+            if (hiddenActors.some(row => row.name === name)) return toast('此人已隐藏，请在「已隐藏」中恢复', 'error');
+            if (characters.some(row => row.name === name)) return toast('名册中已有同名人物', 'error');
             const res = await api.characterStudio.saveProfile({
               cardId,
               actorKey: `actor:${name}`,
@@ -210,16 +301,53 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
     }),
   );
   rosterCard.appendChild(chipList);
+  let managing = false;
+  async function runRosterAction(action, rows) {
+    if (managing || !rows.length || wrap.isConnected === false) return;
+    if (!scope.isCurrent(sess)) return toast('会话已变化，请重新打开名册', 'error');
+    if (uiState.busy || uiState.diffBusy || uiState.zipBusy || avatarBusy) {
+      return toast('人物操作进行中，请完成后再管理名册', 'error');
+    }
+    managing = true;
+    try {
+      const result = await api.characterStudio.manageRoster({
+        cardId, action, actorKeys: rows.map(row => row.actorKey),
+        expected: rows.map(({ actorKey, name, updatedAt }) => ({ actorKey, name, updatedAt })),
+      });
+      if (wrap.isConnected === false || !scope.isCurrent(sess)) return;
+      if (!result?.ok) return toast(result?.error?.message || '名册更新失败', 'error');
+      if (action === 'restore') uiState.selectedActorKey = rows[0].actorKey;
+      if (rows.some(row => row.actorKey === uiState.selectedActorKey)) {
+        uiState.promptDirty = false;
+        uiState.selectedPortraitIds.clear();
+        uiState.diffActorKey = '';
+        uiState.extraPrompt = uiState.customPrompt = uiState.customNegative = uiState.packTagFilter = '';
+        uiState.allowNsfwTheme = uiState.includeProtagonist = false;
+        if (uiState.theme === 'nsfw') uiState.theme = 'default';
+      }
+      const verb = { hide: '隐藏', restore: '恢复', reset: '重置', delete: '删除' }[action];
+      toast(`已${verb} ${rows.length} 位人物`);
+      await onRefresh?.();
+    } catch {
+      toast('更新名册时出错，请重新打开核对', 'error');
+    } finally {
+      managing = false;
+    }
+  }
+  let avatarBusy = false;
+  const controls = api.characterStudio.manageRoster &&
+    rosterActions({ characters, hiddenActors, active, run: runRosterAction });
+  if (controls) rosterCard.appendChild(controls.menu);
   wrap.appendChild(rosterCard);
 
   if (!active) {
-    wrap.appendChild(el('div', { className: 'jh-card jh-muted', text: '暂无人物，点击上方「＋ 新增人物」即可开始建档。' }));
+    wrap.appendChild(el('div', { className: 'jh-card jh-muted',
+      text: hiddenActors.length ? '人物已全部隐藏，可从「已隐藏」恢复。' : '暂无人物，点击上方「＋ 新增人物」即可开始建档。' }));
     container.appendChild(wrap);
     return;
   }
 
   // ── 2. 人物概览卡头 ──
-  let avatarBusy = false;
   async function setPackAvatar(url, deferRefresh = false) {
     if (avatarBusy || wrap.isConnected === false || uiState.selectedActorKey !== active.actorKey) return false;
     avatarBusy = true;
@@ -275,7 +403,10 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
           )
         : el('div', { className: 'jh-char-cover-empty', text: active.name.slice(0, 2) }),
       el('div', { className: 'jh-char-head-meta' }, [
-        el('div', { className: 'jh-card-title', text: `${active.name}${active.role === 'protagonist' ? '（主角）' : ''}` }),
+        el('div', { className: 'jh-roster-actions jh-roster-heading' }, [
+          el('div', { className: 'jh-card-title', text: `${active.name}${active.role === 'protagonist' ? '（主角）' : ''}` }),
+          controls?.trigger,
+        ]),
         el('div', { className: 'jh-char-badges' }, [
           el('span', {
             className: `jh-status-pill${hasDna ? ' is-ok' : ''}`,

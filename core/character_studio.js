@@ -302,14 +302,58 @@ export function normalizeCharacterRecord(raw = {}, fallbackKey = '') {
 }
 
 export function normalizeCharacterStudioStore(raw = {}) {
-  const out = { schema: 1, records: {} };
+  const out = { schema: 1, records: {}, hiddenActors: [] };
   if (!raw || typeof raw !== 'object' || !raw.records || typeof raw.records !== 'object') return out;
   for (const [k, val] of Object.entries(raw.records)) {
     if (FORBIDDEN_KEYS.has(k) || !val || typeof val !== 'object') continue;
     const rec = normalizeCharacterRecord(val, k);
     if (rec.actorKey) out.records[rec.actorKey] = rec;
   }
+  const seen = new Set();
+  for (const row of Array.isArray(raw.hiddenActors) ? raw.hiddenActors : []) {
+    const actorKey = normalizeActorKey(row?.actorKey);
+    const name = cleanStr(row?.name, 80);
+    if (!actorKey || !name || seen.has(actorKey)) continue;
+    seen.add(actorKey);
+    out.hiddenActors.push({ actorKey, name });
+  }
   return out;
+}
+
+// 在场人物的 present_N 是本轮位置。沿用同名旧档，未建档时用姓名生成稳定标识。
+export function buildStudioRoster(data, subjects = []) {
+  const merged = new Map(Object.entries(data.records));
+  const automatic = new Set([PROTAGONIST_ACTOR_KEY]);
+  if (!merged.has(PROTAGONIST_ACTOR_KEY)) {
+    merged.set(PROTAGONIST_ACTOR_KEY, createBlankCharacterRecord(PROTAGONIST_ACTOR_KEY, '主角（我）', 'protagonist'));
+  }
+  const previous = new Map();
+  for (const row of [...data.hiddenActors, ...merged.values()]) {
+    if (/^present_\d+$/.test(row.actorKey)) previous.set(row.name, row.actorKey);
+  }
+  for (const sub of subjects) {
+    const name = cleanStr(sub?.name, 80);
+    const key = sub?.source === 'stat_data' && name
+      ? previous.get(name) || `present:${name}`
+      : normalizeActorKey(sub?.id, name);
+    if (!key) continue;
+    automatic.add(key);
+    const rec = merged.get(key) || createBlankCharacterRecord(key, name);
+    const summary = rec.summary || cleanStr(sub?.summary, 600);
+    merged.set(key, { ...rec, summary });
+  }
+  const hiddenKeys = new Set(data.hiddenActors.map(row => row.actorKey));
+  const characters = [];
+  for (const [key, rec] of merged) {
+    if (hiddenKeys.has(key)) continue;
+    // 旧版「新增人物」同样以 actor: 开头。其他来源未知的记录保守处理。
+    const manual = key.startsWith('actor:') && rec.role !== 'protagonist' && !automatic.has(key);
+    characters.push({ ...rec, manual, automatic: automatic.has(key) });
+  }
+  characters.sort((a, b) =>
+    Number(b.role === 'protagonist') - Number(a.role === 'protagonist') ||
+    b.portraits.length - a.portraits.length || a.name.localeCompare(b.name, 'zh-CN'));
+  return { characters, hiddenActors: data.hiddenActors };
 }
 
 /**

@@ -258,6 +258,7 @@ import {
   normalizeActorKey,
   normalizeCharacterRecord,
   normalizeCharacterStudioStore,
+  buildStudioRoster,
   normalizePromptPreset,
   parseVisualDiffCandidates,
   PORTRAIT_EMOTIONS,
@@ -3261,29 +3262,55 @@ export function createJinheUniverseAPI({
         const ctx = getSessionContext();
         const cid = cardId || ctx.cardId || 'global';
         const { data } = await api.characterStudio._loadStore(cid);
-        const merged = { ...data.records };
-        if (!merged[PROTAGONIST_ACTOR_KEY]) {
-          merged[PROTAGONIST_ACTOR_KEY] = createBlankCharacterRecord(PROTAGONIST_ACTOR_KEY, '主角（我）', 'protagonist');
-        }
-        const inspected = await api.media.inspectCardSubjects();
+        const inspected = await api.media.inspectCardSubjects({ cardId: cid });
         const subjects = inspected?.ok ? inspected.data?.characters || [] : [];
-        for (const sub of subjects) {
-          const key = normalizeActorKey(sub.id, sub.name);
-          if (!key) continue;
-          if (!merged[key]) {
-            const rec = createBlankCharacterRecord(key, sub.name, 'npc');
-            rec.summary = String(sub.summary || '').trim().slice(0, 600);
-            merged[key] = rec;
-          } else if (!merged[key].summary && sub.summary) {
-            merged[key] = { ...merged[key], summary: String(sub.summary || '').trim().slice(0, 600) };
+        return okResp(requestId, { cardId: cid, ...buildStudioRoster(data, subjects) });
+      },
+
+      async manageRoster({ cardId = null, action, actorKeys, expected = [] } = {}, { requestId = null } = {}) {
+        const ctx = getSessionContext();
+        const cid = ctx.cardId || 'global';
+        const scope = captureChatScope(ctx);
+        const stale = () => errResp(requestId, 'STALE_SESSION', '会话已切换，请重新打开人物名册');
+        if ((cardId && cardId !== cid) || ctx.source === 'group_disabled' || !scope.isCurrent(ctx)) return stale();
+        const keys = [...new Set(Array.isArray(actorKeys) ? actorKeys : [])];
+        if (!['hide', 'restore', 'reset', 'delete'].includes(action) || !keys.length || !Array.isArray(expected) ||
+            keys.some(key => !key || key !== normalizeActorKey(key))) {
+          return errResp(requestId, 'BAD_ROSTER_ACTION', '请选择人物和有效操作');
+        }
+        const inspected = await api.media.inspectCardSubjects({ cardId: cid });
+        if (!inspected?.ok) return errResp(requestId, 'ROSTER_UNAVAILABLE', '暂时无法核对人物来源，请稍后重试');
+        const { key: storageKey, data } = await api.characterStudio._loadStore(cid);
+        const live = getSessionContext();
+        if (!scope.isCurrent(live) || (live.cardId || 'global') !== cid || live.source === 'group_disabled') return stale();
+        const roster = buildStudioRoster(data, inspected.data?.characters || []);
+        const rows = action === 'restore' ? roster.hiddenActors : roster.characters;
+        const byKey = new Map(rows.map(row => [row.actorKey, row]));
+        const selected = keys.map(key => byKey.get(key));
+        // 整批校验通过后才写入一次，防止部分成功或确认期间误删新生成的立绘。
+        if (selected.some(row => !row) || expected.some(({ actorKey, name, updatedAt }) => {
+          const row = byKey.get(actorKey);
+          return !row || row.name !== name || row.updatedAt !== updatedAt;
+        })) return errResp(requestId, 'ROSTER_CHANGED', '人物资料已变动，请刷新后重新选择');
+        if (action === 'delete' && selected.some(row => !row.manual)) {
+          return errResp(requestId, 'PROTECTED_ACTOR', '只能删除手动新增的人物。主角和自动识别的人物可以隐藏或重置。');
+        }
+        if (action === 'restore') {
+          const chosen = new Set(keys);
+          data.hiddenActors = data.hiddenActors.filter(row => !chosen.has(row.actorKey));
+        } else if (action === 'hide') {
+          data.hiddenActors.push(...selected.map(({ actorKey, name }) => ({ actorKey, name })));
+        } else {
+          for (const row of selected) {
+            if (action === 'reset' && !row.automatic) {
+              data.records[row.actorKey] = createBlankCharacterRecord(row.actorKey, row.name, row.role);
+            } else {
+              delete data.records[row.actorKey];
+            }
           }
         }
-        const list = Object.values(merged).sort((a, b) => {
-          if (a.role === 'protagonist' && b.role !== 'protagonist') return -1;
-          if (b.role === 'protagonist' && a.role !== 'protagonist') return 1;
-          return (b.portraits?.length || 0) - (a.portraits?.length || 0) || a.name.localeCompare(b.name, 'zh-CN');
-        });
-        return okResp(requestId, { cardId: cid, characters: list });
+        await api.characterStudio._saveStore(storageKey, data);
+        return okResp(requestId, { action, count: keys.length });
       },
 
       async get({ cardId = null, actorKey = '', name = '' } = {}, { requestId = null } = {}) {

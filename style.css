@@ -3507,9 +3507,14 @@ body.jh-companion-open #jinhe-os-capsule {
   display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 3px;
+  scrollbar-width: none;
 }
 
 .jh-hero-avatar-orb {
+  flex: none;
   width: 26px;
   height: 26px;
   padding: 0;
@@ -4477,70 +4482,118 @@ body.jh-companion-open #jinhe-os-capsule {
 }
 
 /* 流光画廊灯箱 */
-.jh-lb-overlay {
+#jinhe-lightbox-overlay {
+  --jh-line: #ffffff38;
+  --jh-ink: #fff4f8;
+  --jh-surface: #282532;
+  --jh-accent: #a33961;
   position: fixed;
   inset: 0;
-  z-index: 10030;
-  background: rgba(10, 6, 12, 0.88);
+  z-index: 2147483647;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  box-sizing: border-box;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: #0e0d12;
+  color: var(--jh-ink);
+  text-shadow: none;
   display: flex;
   flex-direction: column;
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
 }
 
-@supports not ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
-  .jh-lb-overlay {
-    background: rgba(10, 6, 12, 0.96);
-  }
+#jinhe-lightbox-overlay::backdrop {
+  background: #0e0d12;
 }
 
 .jh-lb-bar {
+  flex: none;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px 8px;
-  padding: 10px 16px;
-  background: rgba(24, 12, 26, 0.92);
-  border-bottom: 1px solid rgba(255, 140, 188, 0.25);
+  padding: 8px 12px;
+  background: #191720;
+  border-top: 1px solid rgba(255, 140, 188, 0.25);
   color: #fff0f6;
 }
 
 .jh-lb-bar-left,
 .jh-lb-bar-right {
   display: flex;
-  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: 8px;
 }
 
+.jh-lb-bar-left { flex: 1 1 auto; }
+.jh-lb-bar-right { flex: none; }
+.jh-lb-avatar-preview {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #ffffff55;
+}
+.jh-lb-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.jh-lb-bar .jh-btn { white-space: nowrap; min-height: 36px; }
+.jh-lb-bar .jh-btn[hidden] { display: none; }
+
 .jh-lb-count {
+  white-space: nowrap;
   font-size: 11.5px;
   color: #d6b2c6;
 }
 
 .jh-lb-stage {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
 }
 
-.jh-lb-img {
-  max-width: 92vw;
-  max-height: 76dvh;
-  border-radius: 10px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.72);
-  transition: transform 0.16s ease;
+#jinhe-lightbox-overlay .jh-lb-img {
+  flex: none;
+  display: block;
+  margin: auto;
+  object-fit: contain;
+  max-width: none;
+  max-height: none;
 }
 
+.jh-lb-prompt:empty { display: none; }
 .jh-lb-prompt {
-  padding: 8px 16px 12px;
+  flex: none;
+  max-height: 12vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 4px 12px;
   text-align: center;
   font-size: 11.5px;
   color: #d8b5c9;
+}
+
+@media (max-width: 640px) {
+  .jh-lb-bar { flex-direction: column; align-items: stretch; padding: 5px 6px; gap: 4px; }
+  .jh-lb-bar-right { gap: 4px; justify-content: center; flex-wrap: wrap; }
+  .jh-lb-bar .jh-btn { min-height: 40px; padding: 3px 6px; font-size: 12px; }
+  .jh-lb-bar-right .jh-btn { flex: 1 1 auto; }
 }
 
 /* 楼层一键绘卷按钮（默认关闭）与画册缩略条 */
@@ -5203,10 +5256,21 @@ body.jh-companion-open #jinhe-os-capsule {
 }
 
 .jh-visit-avatar-img {
-  width: 40px;
-  height: 40px;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
   display: block;
+}
+
+/* 与灯箱的小圆预览保持相同的取景。横图左右裁，竖图优先保留上方。 */
+.jh-lb-avatar-preview,
+.jh-hero-avatar-orb img,
+.jh-char-pill-thumb,
+.jh-visit-avatar-img,
+.jh-char-cover-img,
+.jh-iv-portrait-img {
+  object-fit: cover;
+  object-position: 50% 20%;
 }
 
 /* ═══ 基础表单/布局与高对比组件补齐（修复缺失类名与层次杂乱） ═══ */

@@ -1295,18 +1295,23 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
           packCard.appendChild(el('div', { className: 'jh-muted', text: `当前图包中未找到「${active.name}」的匹配图片。` }));
         } else {
           packCard.appendChild(el('div', { className: 'jh-muted', style: 'margin-bottom:8px;', text: `共匹配到「${active.name}」${matched.length} 张云端图（点击看高清大图）` }));
+          // 缩略图与灯箱共用本次筛选顺序，翻页时只加载正在查看的大图。
+          const slides = matched.map(item => ({
+            imageUrl: item.url,
+            title: `${active.name} · ${item.title}`,
+          }));
           const pGrid = el(
             'div',
             {
               style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px;align-items:start;',
             },
-            matched.map((item) => {
+            matched.map((item, idx) => {
               const imgEl = el('img', {
                 src: item.url,
                 alt: item.title,
                 loading: 'lazy',
                 style: 'width:100%;aspect-ratio:2/3;object-fit:contain;background:rgba(0,0,0,0.06);border-radius:8px;cursor:pointer;display:block;',
-                onClick: () => openImageLightbox(item.url, `${active.name} · ${item.title}`),
+                onClick: () => openImageLightbox({ items: slides, startIndex: idx }),
               });
               enhanceImageEl(imgEl, { fallbackText: item.title });
               return el('div', { style: 'display:flex;flex-direction:column;gap:4px;' }, [

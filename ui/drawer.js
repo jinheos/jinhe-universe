@@ -135,6 +135,8 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
   let studioChannel = 'openai';
   let studioPositive = '';
   let studioNegative = '';
+  let studioExtraPrompt = '';
+  let studioFromMoment = false;
   let studioPromptDirty = false;
   let studioPreviewUrl = '';
   let studioLastResult = null;
@@ -2174,7 +2176,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
 
     const studioScope = captureChatScope(sess);
     const characterSubject = studioMode === 'character' && activeSubject
-      ? { cardId: sess.cardId || 'global', actorKey: activeSubject.id, name: activeSubject.name }
+      ? { cardId: sess.cardId || '', actorKey: activeSubject.id, name: activeSubject.name }
       : null;
     const syncAutoPrompt = () => {
       const built = api.media.buildPrompt({
@@ -2182,6 +2184,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
         subject: activeSubject,
         style: activeStyle,
         aspect: studioAspect,
+        extraPrompt: studioExtraPrompt,
       });
       if (built?.ok && built.data) {
         studioPositive = built.data.prompt;
@@ -2240,6 +2243,8 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
               studioMode = m.id;
               studioAspect = m.id === 'character' ? 'portrait' : 'landscape';
               studioSelectedSubjectId = '';
+              studioExtraPrompt = '';
+              studioFromMoment = false;
               studioPromptDirty = false;
               studioPositive = '';
               render();
@@ -2262,6 +2267,8 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
               text: `${sub.isPresent ? '● ' : ''}${sub.name}${sub.isPresent ? '（在场）' : ''}`,
               onClick: () => {
                 studioSelectedSubjectId = sub.id;
+                studioExtraPrompt = '';
+                studioFromMoment = false;
                 studioPromptDirty = false;
                 studioPositive = '';
                 render();
@@ -2346,7 +2353,10 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
       el(
         'div',
         { className: 'jh-launcher-filters' },
-        Object.values(ASPECT_RATIOS).map((r) =>
+        [
+          ...Object.values(ASPECT_RATIOS),
+          { id: 'channel_default', label: '跟随渠道默认尺寸' },
+        ].map((r) =>
           el('button', {
             type: 'button',
             className: `jh-chip-btn${studioAspect === r.id ? ' is-active' : ''}`,
@@ -2391,6 +2401,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
 
     // 第 3 步：一键生图 + 预览 + 下载 + 收入立绘库
     studioCard.appendChild(el('div', { className: 'jh-studio-step-label', text: '第 3 步：一键生图、预览与收藏' }));
+    const useChannelDefaultSize = studioAspect === 'channel_default';
     const ratioObj = ASPECT_RATIOS[studioAspect] || ASPECT_RATIOS.portrait;
     studioCard.appendChild(
       el('div', { className: 'jh-row-actions' }, [
@@ -2404,14 +2415,24 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
             studioGenerating = true;
             render();
             try {
+              const studioTask =
+                studioMode === 'character'
+                  ? 'portrait'
+                  : studioMode === 'relic'
+                    ? 'relic'
+                    : studioFromMoment
+                      ? 'album'
+                      : 'scene';
               const res = await api.media.generateImage({
                 characterSubject,
+                task: studioTask,
                 track: studioTrack,
                 channel: studioTrack === 'channel' ? studioChannel : '',
                 prompt: posArea.value,
                 negativePrompt: negArea.value,
-                width: ratioObj.width,
-                height: ratioObj.height,
+                width: useChannelDefaultSize ? null : ratioObj.width,
+                height: useChannelDefaultSize ? null : ratioObj.height,
+                regenerateKey: `studio_${studioMode}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
               });
               if (!res?.ok) {
                 toast(res?.error?.message || '生图失败', 'error');
@@ -2838,7 +2859,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
                 scaleIn.value = '5.5';
                 rescaleIn.value = '0';
                 qualityChk.checked = true;
-                toast('已填入酒馆常用 NAI 质量词、负向防崩词与推荐采样参数（点下方保存生效）');
+                toast('已填入酒馆常用 NAI 质量词、负向防崩词与推荐采样参数（点下方保存生效；注意浏览器直连官方域名可能受 CORS 限制，建议填支持跨域的反代/中转并核对所选模型名）');
               },
             }),
             el('button', {
@@ -3628,7 +3649,12 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
         onOpenMediaForMoment: (moment) => {
           mediaSubView = 'studio';
           studioMode = 'scene';
-          studioSelectedSubjectId = moment?.placeName || '';
+          studioAspect = 'landscape';
+          studioSelectedSubjectId = 'scene_current';
+          studioFromMoment = true;
+          studioExtraPrompt = [moment?.placeName, moment?.quote || moment?.summary || moment?.title].filter(Boolean).join('，');
+          studioPromptDirty = false;
+          studioPositive = '';
           activeTab = 'media';
           render();
         },
@@ -3737,7 +3763,12 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
   function openMediaForMoment(moment) {
     mediaSubView = 'studio';
     studioMode = 'scene';
-    studioSelectedSubjectId = moment?.placeName || '';
+    studioAspect = 'landscape';
+    studioSelectedSubjectId = 'scene_current';
+    studioFromMoment = true;
+    studioExtraPrompt = [moment?.placeName, moment?.quote || moment?.summary || moment?.title].filter(Boolean).join('，');
+    studioPromptDirty = false;
+    studioPositive = '';
     open('media');
   }
 

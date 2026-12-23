@@ -159,6 +159,23 @@ export function normalizeActorKey(rawKey, fallbackName = '') {
   return name ? `actor:${name}` : '';
 }
 
+/**
+ * 为角色立绘与 DNA 存储解析独立的卡级命名空间：
+ * 五张金河卡保持各自 cardId；非金河第三方卡按卡名稳定哈希隔离，避免共用 global 串档。
+ */
+export function resolveStudioCardScope(cardId, cardName = '') {
+  const cid = cleanStr(cardId, 80);
+  if (cid && cid !== 'global') return cid;
+  const name = cleanStr(cardName, 120);
+  if (!name) return 'global';
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < name.length; i += 1) {
+    hash ^= name.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `thirdparty_${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
 export function createBlankCharacterRecord(actorKey, name = '', role = 'npc') {
   const key = normalizeActorKey(actorKey, name) || `actor_${Date.now()}`;
   return {
@@ -241,7 +258,17 @@ export function normalizeCharacterRecord(raw = {}, fallbackKey = '') {
   const ref = raw.dnaReference;
   if (typeof ref?.image === 'string' && ref.image.length <= 1200000 &&
       /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(ref.image)) {
-    base.dnaReference = { image: ref.image, label: cleanStr(ref.label, 64), sourceId: cleanStr(ref.sourceId, 256) };
+    const validRefTypes = new Set(['character', 'character&style', 'style']);
+    const rawStrength = ref.strength === undefined || ref.strength === null || ref.strength === '' ? NaN : Number(ref.strength);
+    const rawFidelity = ref.fidelity === undefined || ref.fidelity === null || ref.fidelity === '' ? NaN : Number(ref.fidelity);
+    base.dnaReference = {
+      image: ref.image,
+      label: cleanStr(ref.label, 64),
+      sourceId: cleanStr(ref.sourceId, 256),
+      strength: Number.isFinite(rawStrength) ? Math.min(1, Math.max(0.1, Math.round(rawStrength * 100) / 100)) : 1,
+      fidelity: Number.isFinite(rawFidelity) ? Math.min(1, Math.max(0.1, Math.round(rawFidelity * 100) / 100)) : 1,
+      type: validRefTypes.has(ref.type) ? ref.type : 'character',
+    };
   }
   base.useCharTags = raw.useCharTags !== false;
   base.fanwork = Boolean(raw.fanwork);
@@ -398,6 +425,60 @@ export function extractLocalDnaSuggestion({ name = '', summary = '', visualField
   };
 }
 
+// 括号与 NAI 权重块感知的顶层标签拆分器，避免拆分 {a, b} / (a:1.2) / 1.2::a, b:: 内部
+function splitPromptTags(str) {
+  const s = String(str || '');
+  const out = [];
+  let buf = '';
+  let depthParen = 0;
+  let depthBrace = 0;
+  let depthBracket = 0;
+  let inDoubleColon = false;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (ch === ':' && s[i + 1] === ':') {
+      inDoubleColon = !inDoubleColon;
+      buf += '::';
+      i += 1;
+      continue;
+    }
+    if (ch === '(') depthParen += 1;
+    else if (ch === ')' && depthParen > 0) depthParen -= 1;
+    else if (ch === '{') depthBrace += 1;
+    else if (ch === '}' && depthBrace > 0) depthBrace -= 1;
+    else if (ch === '[') depthBracket += 1;
+    else if (ch === ']' && depthBracket > 0) depthBracket -= 1;
+    if ((ch === ',' || ch === '，' || ch === '\n') && !depthParen && !depthBrace && !depthBracket && !inDoubleColon) {
+      const trimmed = buf.trim();
+      if (trimmed) out.push(trimmed);
+      buf = '';
+      continue;
+    }
+    buf += ch;
+  }
+  const tail = buf.trim();
+  if (tail) out.push(tail);
+  return out;
+}
+
+function normalizePromptToken(part) {
+  return String(part || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function stripWeightWrapper(part) {
+  let s = normalizePromptToken(part);
+  s = s.replace(/^-?\d+(?:\.\d+)?::([\s\S]*?)::$/, '$1').trim();
+  while (
+    (s.startsWith('{') && s.endsWith('}')) ||
+    (s.startsWith('[') && s.endsWith(']')) ||
+    (s.startsWith('(') && s.endsWith(')'))
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+  s = s.replace(/:\s*-?\d+(?:\.\d+)?$/, '').trim();
+  return s;
+}
+
 // 只补当前人物缺少的固定标签。保留用户原文、权重组及多角色分行。
 export function withFixedDna(prompt, record, context = {}) {
   const text = String(prompt || '').trim();
@@ -406,19 +487,32 @@ export function withFixedDna(prompt, record, context = {}) {
     cardId: context.cardId, campusStage: context.campusStage ?? 0,
     explicitlyUnlocked: Boolean(context.luanhongUnlocked),
   });
-  const normalize = part => part.trim().replace(/\s+/g, ' ').toLowerCase();
-  const seen = new Set(text.split(/[,\n，]/).map(normalize));
+  const seen = new Set();
+  const seenCore = new Set();
+  for (const seg of splitPromptTags(text)) {
+    const strippedSeg = seg
+      .replace(/^\s*(?:Character\s+\d+\s+Prompt|Scene\s+Composition)\s*[:：]\s*/i, '')
+      .trim();
+    for (const candidate of strippedSeg && strippedSeg !== seg ? [seg, strippedSeg] : [seg]) {
+      const tok = normalizePromptToken(candidate);
+      if (tok) seen.add(tok);
+      const core = stripWeightWrapper(candidate);
+      if (core) seenCore.add(core);
+    }
+  }
   const missing = [];
   for (const part of [record.charTags?.appearance, record.charTags?.body]) {
     if (!part) continue;
     const clean = scrubLuanhongLeak(part, visibility).trim();
-    const grouped = /[{}()\[\]\n]|::/.test(clean);
-    if (grouped && normalize(text).includes(normalize(clean))) continue;
-    const tags = grouped ? [clean] : clean.split(/[,，]/);
+    if (!clean) continue;
+    if (normalizePromptToken(text).includes(normalizePromptToken(clean))) continue;
+    const tags = splitPromptTags(clean);
     for (const tag of tags) {
-      const token = normalize(tag);
-      if (!token || seen.has(token)) continue;
+      const token = normalizePromptToken(tag);
+      const core = stripWeightWrapper(tag);
+      if (!token || seen.has(token) || (core && seenCore.has(core))) continue;
       seen.add(token);
+      if (core) seenCore.add(core);
       missing.push(tag.trim());
     }
   }
@@ -501,9 +595,18 @@ export function buildCharacterPortraitPrompt({
     if (outfitParts.length > 0) posParts.push(outfitParts.join(', '));
   }
 
-  // 当前穿搭、配饰与场景状态（仅当存在时拼入；若已套用穿搭套组则跳过重复服装组，保留场景组）
-  const dynamicGroups = activeOutfit ? ['scene'] : ['clothing', 'accessories', 'scene'];
+  // 当前妆容、气质、穿搭、配饰与场景状态（仅当存在时拼入；若已套用穿搭套组则跳过重复服装组，保留妆容/气质/场景）
   const dynamicTexts = [];
+  const extraCurrentSpecs = [
+    ['beauty', '妆容花钿'],
+    ['overview', '身份气质'],
+    ['overview', '整体印象'],
+  ];
+  for (const [g, k] of extraCurrentSpecs) {
+    const val = rec.visualFields?.[g]?.[k]?.value;
+    if (val) dynamicTexts.push(`${k}: ${val}`);
+  }
+  const dynamicGroups = activeOutfit ? ['scene'] : ['clothing', 'accessories', 'scene'];
   for (const g of dynamicGroups) {
     const cells = rec.visualFields?.[g];
     if (!cells) continue;
@@ -512,7 +615,7 @@ export function buildCharacterPortraitPrompt({
     }
   }
   if (dynamicTexts.length > 0) {
-    posParts.push(dynamicTexts.slice(0, 8).join(', '));
+    posParts.push(dynamicTexts.slice(0, 12).join(', '));
   }
 
   if (effectiveTheme.id === 'cinematic' && recentContext) {

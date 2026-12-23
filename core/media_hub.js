@@ -133,7 +133,7 @@ export function defaultMediaHubConfig() {
           dynamicThresholding: false,
           ucPreset: 0,
           qualityToggle: true,
-          useStProxy: id === 'comfy',
+          useStProxy: false,
           comfyWorkflow: '',
         },
       ]),
@@ -186,7 +186,7 @@ export function normalizeMediaHubConfig(raw) {
       dynamicThresholding: Boolean(ch.dynamicThresholding),
       ucPreset: Number.isInteger(rawUc) ? Math.min(3, Math.max(0, rawUc)) : 0,
       qualityToggle: ch.qualityToggle !== false,
-      useStProxy: ch.useStProxy !== undefined ? Boolean(ch.useStProxy) : id === 'comfy',
+      useStProxy: Boolean(ch.useStProxy),
       comfyWorkflow: typeof ch.comfyWorkflow === 'string' ? ch.comfyWorkflow.trim().slice(0, 200000) : '',
     };
   }
@@ -707,6 +707,8 @@ export function buildStudioPrompt({
   style = null,
   aspect = 'portrait',
   extraPrompt = '',
+  sceneNote = '',
+  characterDna = '',
   cardId = null,
   campusStage = 0,
   luanhongUnlocked = false,
@@ -717,7 +719,12 @@ export function buildStudioPrompt({
     explicitlyUnlocked: luanhongUnlocked,
   });
   const ratio = ASPECT_RATIOS[aspect] || ASPECT_RATIOS.portrait;
-  const st = style || DEFAULT_CARD_STYLES.modern_film;
+  const cardDefaultStyleMap = {
+    'jinhe.ancient.family': DEFAULT_CARD_STYLES.ancient_ink,
+    'jinhe.modern.campus': DEFAULT_CARD_STYLES.modern_campus,
+    'jinhe.wasteland.torch': DEFAULT_CARD_STYLES.wasteland_oil,
+  };
+  const st = style || cardDefaultStyleMap[cardId] || DEFAULT_CARD_STYLES.modern_film;
 
   const subjectParts = [];
   if (mode === 'character') {
@@ -729,11 +736,13 @@ export function buildStudioPrompt({
   }
   if (subject?.name) subjectParts.push(subject.name);
   if (subject?.traits) subjectParts.push(subject.traits);
+  if (sceneNote) subjectParts.push(sceneNote);
+  if (characterDna) subjectParts.push(characterDna);
   if (extraPrompt) subjectParts.push(extraPrompt);
 
-  // 画角色立绘时自动剔除画风前缀中的「no characters / no humans」，避免与单人立绘指令冲突
+  // 画角色立绘或带在场人物 DNA 时自动剔除画风前缀中的「no characters / no humans」，避免与人物指令冲突
   const stylePrefix =
-    mode === 'character'
+    mode === 'character' || characterDna
       ? String(st.prefix || '')
           .replace(/(?:^|,\s*)(?:no characters|no humans|no people)(?=,|$)/gi, '')
           .replace(/^,\s*|,\s*$/g, '')
@@ -742,13 +751,14 @@ export function buildStudioPrompt({
       : String(st.prefix || '').trim();
 
   const rawPositive = [stylePrefix, ...subjectParts].filter(Boolean).join(', ');
-  const rawNegative = [st.negative || 'lowres, blurry, watermark', mode !== 'character' ? 'character portrait, crowded people' : '']
+  const sceneNegExtra = mode !== 'character' ? (characterDna ? 'crowded people' : 'character portrait, crowded people') : '';
+  const rawNegative = [st.negative || 'lowres, blurry, watermark', sceneNegExtra]
     .filter(Boolean)
     .join(', ');
 
   return {
-    prompt: scrubLuanhongLeak(sanitizeLoreText(rawPositive, 900), visibility),
-    negativePrompt: scrubLuanhongLeak(sanitizeLoreText(rawNegative, 450), visibility),
+    prompt: scrubLuanhongLeak(sanitizeImagePrompt(rawPositive, 3600), visibility),
+    negativePrompt: scrubLuanhongLeak(sanitizeImagePrompt(rawNegative, 1200), visibility),
     width: ratio.width,
     height: ratio.height,
     aspect: ratio.id,
@@ -826,10 +836,11 @@ export async function executeImageGeneration({
   channel = '',
   prompt = '',
   negativePrompt = '',
-  width = 832,
-  height = 1216,
+  width = null,
+  height = null,
   steps = 28,
   scale = 6,
+  seed = null,
   referenceImageBase64 = '',
   referenceStrength = 0.6,
   referenceFidelity = 0.6,
@@ -857,7 +868,7 @@ export async function executeImageGeneration({
   const isChannelReady = (cid) => {
     const c = config?.channels?.[cid];
     if (!c) return false;
-    if (cid === 'comfy' && c.useStProxy) return true;
+    if (cid === 'comfy' && c.useStProxy) return Boolean(c.base || c.comfyWorkflow);
     return Boolean(c.base);
   };
   // 自动选择可用自定义渠道
@@ -922,8 +933,8 @@ export async function executeImageGeneration({
           pipeText: pipeVal.slice(0, 240),
           prompt: cleanPrompt,
           negativePrompt: cleanNeg,
-          width,
-          height,
+          width: Number(width) > 0 ? Number(width) : 832,
+          height: Number(height) > 0 ? Number(height) : 1216,
         };
       } catch (err) {
         return {
@@ -967,6 +978,21 @@ export async function executeImageGeneration({
   };
   const finalPrompt = mergePromptParts(chCfg.artistPrompt, chCfg.positivePrompt, cleanPrompt);
   const finalNeg = mergePromptParts(chCfg.negativePrompt, cleanNeg);
+  const effWidth = Number(width) > 0 ? Number(width) : (chCfg.width || 832);
+  const effHeight = Number(height) > 0 ? Number(height) : (chCfg.height || 1216);
+  const effSteps = Number(chCfg.steps) || Number(steps) || 28;
+  const effScale = Number(chCfg.scale) || Number(scale) || (targetChannel === 'novel' ? 5.5 : 6);
+  const parsedSeed = seed === null || seed === undefined || seed === '' ? -1 : Number(seed);
+  const effSeed = Number.isInteger(parsedSeed) && parsedSeed >= 0
+    ? parsedSeed
+    : Math.floor(Math.random() * 2147483647);
+  let effModel = chCfg.model || '';
+  const mapOpenAiImageSize = (modelName, w, h) => {
+    const m = String(modelName || '').toLowerCase();
+    if (/^dall-e-2$/.test(m)) return '1024x1024';
+    if (/^dall-e-3$/.test(m)) return w === h ? '1024x1024' : w > h ? '1792x1024' : '1024x1792';
+    return w === h ? '1024x1024' : w > h ? '1536x1024' : '1024x1536';
+  };
 
   let endpoint = base;
   let bodyPayload = {};
@@ -982,17 +1008,20 @@ export async function executeImageGeneration({
       if (!/^[a-z0-9_-]+(?:\/[a-z0-9_.-]+)+$/i.test(wsModel)) {
         return { ok: false, code: 'BAD_WAVESPEED_MODEL', message: '请填写合法的 WaveSpeed 模型路径（如 wavespeed-ai/flux-dev）' };
       }
+      effModel = wsModel;
       endpoint = `${base.replace(/\/api\/v3\/?.*$/i, '').replace(/\/+$/, '')}/api/v3/${wsModel}`;
       bodyPayload = {
         prompt: finalPrompt,
         negative_prompt: finalNeg,
-        size: `${width}*${height}`,
+        size: `${effWidth}*${effHeight}`,
+        seed: effSeed,
         enable_base64_output: true,
       };
     } else if (chCfg.method === 'chat') {
+      effModel = chCfg.model || 'gpt-image-1';
       endpoint = /\/chat\/completions$/i.test(base) ? base : `${base}/chat/completions`;
       bodyPayload = {
-        model: chCfg.model || 'gpt-image-1',
+        model: effModel,
         messages: [{ role: 'user', content: hasReference ? [
           { type: 'text', text: 'Use the reference for character identity and facial features. ' + finalPrompt },
           { type: 'image_url', image_url: { url: referenceImageBase64 } },
@@ -1002,26 +1031,29 @@ export async function executeImageGeneration({
       if (/^dall-e/i.test(chCfg.model || '')) return unsupportedRef;
       const ref = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/i.exec(referenceImageBase64);
       if (!ref) return { ok: false, code: 'BAD_REFERENCE', message: '参考图格式无效，请重新选择图片' };
+      effModel = chCfg.model || 'gpt-image-1';
       endpoint = base.replace(/\/images\/(?:generations|edits)\/?$/i, '').replace(/\/$/, '') + '/images/edits';
       delete headers['Content-Type'];
       editForm = new FormData();
-      editForm.append('model', chCfg.model || 'gpt-image-1');
+      editForm.append('model', effModel);
       editForm.append('prompt', 'Keep the identity and facial features of the reference person. ' + finalPrompt);
-      editForm.append('size', width === height ? '1024x1024' : width > height ? '1536x1024' : '1024x1536');
+      editForm.append('size', mapOpenAiImageSize(effModel, effWidth, effHeight));
       const bytes = Uint8Array.from(atob(ref[2]), c => c.charCodeAt(0));
       editForm.append('image', new Blob([bytes], { type: ref[1] }), 'reference.' + ref[1].split('/')[1]);
     } else {
+      effModel = chCfg.model || 'dall-e-3';
       endpoint = /\/images\/generations$/i.test(base) ? base : `${base}/images/generations`;
       bodyPayload = {
-        model: chCfg.model || 'dall-e-3',
+        model: effModel,
         prompt: finalPrompt,
         n: 1,
-        size: `${width}x${height}`,
+        size: mapOpenAiImageSize(effModel, effWidth, effHeight),
       };
     }
   } else if (targetChannel === 'novel') {
     endpoint = /\/generate-image$/i.test(base) ? base : `${base}/ai/generate-image`;
     const naiModel = chCfg.model || 'nai-diffusion-4-5-full';
+    effModel = naiModel;
     const isV4 = /^nai-diffusion-[45]/i.test(naiModel);
     const parseNaiCenter = (val) => {
       const m = /^([A-E])([1-5])$/i.exec(String(val || '').trim());
@@ -1047,10 +1079,11 @@ export async function executeImageGeneration({
       : finalPrompt;
     const naiParams = {
       params_version: 3,
-      width,
-      height,
-      steps: chCfg.steps || steps,
-      scale: chCfg.scale || scale,
+      width: effWidth,
+      height: effHeight,
+      steps: effSteps,
+      scale: effScale,
+      seed: effSeed,
       sampler: chCfg.sampler || 'k_euler_ancestral',
       noise_schedule: chCfg.noiseSchedule || 'karras',
       sm: isV4 ? false : Boolean(chCfg.sm),
@@ -1111,6 +1144,13 @@ export async function executeImageGeneration({
     };
   } else if (targetChannel === 'comfy' && chCfg.useStProxy) {
     // 借鉴九号随身机：通过酒馆服务端 /api/sd/comfy/generate 代理调用本地 ComfyUI，彻底绕开浏览器 CORS
+    if (!chCfg.comfyWorkflow) {
+      return {
+        ok: false,
+        code: 'MISSING_COMFY_WORKFLOW',
+        message: 'ComfyUI 代理模式需要先在高级渠道中填写 API 格式工作流 JSON',
+      };
+    }
     endpoint = '/api/sd/comfy/generate';
     delete headers.Authorization;
     const stHeaders = typeof stContext?.getRequestHeaders === 'function' ? stContext.getRequestHeaders() : {};
@@ -1118,13 +1158,13 @@ export async function executeImageGeneration({
     const slots = {
       prompt: finalPrompt,
       negative_prompt: finalNeg,
-      width,
-      height,
-      steps: chCfg.steps || steps,
-      cfg: chCfg.scale || scale,
-      scale: chCfg.scale || scale,
+      width: effWidth,
+      height: effHeight,
+      steps: effSteps,
+      cfg: effScale,
+      scale: effScale,
       model_name: chCfg.model || '',
-      seed: Math.floor(Math.random() * 2147483647),
+      seed: effSeed,
     };
     const fillWorkflow = (val) => {
       if (Array.isArray(val)) return val.map(fillWorkflow);
@@ -1137,21 +1177,20 @@ export async function executeImageGeneration({
       return val.replace(/%([a-z_]+)%/gi, (full, name) => (Object.hasOwn(slots, name.toLowerCase()) ? String(slots[name.toLowerCase()]) : full));
     };
     let parsedWorkflow = null;
-    if (chCfg.comfyWorkflow) {
-      try {
-        parsedWorkflow = fillWorkflow(JSON.parse(chCfg.comfyWorkflow));
-      } catch {
-        return { ok: false, code: 'BAD_COMFY_WORKFLOW', message: 'ComfyUI 工作流 JSON 格式无效，请检查后重试' };
-      }
+    try {
+      parsedWorkflow = fillWorkflow(JSON.parse(chCfg.comfyWorkflow));
+    } catch {
+      return { ok: false, code: 'BAD_COMFY_WORKFLOW', message: 'ComfyUI 工作流 JSON 格式无效，请检查后重试' };
     }
     bodyPayload = {
       url: base,
-      prompt: parsedWorkflow ? JSON.stringify(parsedWorkflow) : finalPrompt,
+      prompt: JSON.stringify(parsedWorkflow),
       negative_prompt: finalNeg,
-      width,
-      height,
-      steps: chCfg.steps || steps,
-      cfg_scale: chCfg.scale || scale,
+      width: effWidth,
+      height: effHeight,
+      steps: effSteps,
+      cfg_scale: effScale,
+      seed: effSeed,
       model: chCfg.model || undefined,
     };
   } else {
@@ -1160,10 +1199,11 @@ export async function executeImageGeneration({
       model: chCfg.model || undefined,
       prompt: finalPrompt,
       negative_prompt: finalNeg,
-      width,
-      height,
-      steps: chCfg.steps || steps,
-      cfg_scale: chCfg.scale || scale,
+      width: effWidth,
+      height: effHeight,
+      steps: effSteps,
+      cfg_scale: effScale,
+      seed: effSeed,
     };
   }
 
@@ -1272,11 +1312,15 @@ export async function executeImageGeneration({
       ok: true,
       track: 'channel',
       channel: targetChannel,
+      model: effModel,
       imageUrl: `data:${check.mime};base64,${b64}`,
       prompt: finalPrompt,
       negativePrompt: finalNeg,
-      width: check.width || width,
-      height: check.height || height,
+      width: check.width || effWidth,
+      height: check.height || effHeight,
+      steps: effSteps,
+      cfgScale: effScale,
+      seed: effSeed,
     };
   };
 
@@ -1319,10 +1363,34 @@ export async function executeImageGeneration({
       signal: reqController ? reqController.signal : undefined,
     });
     if (!resp || !resp.ok) {
+      let detail = '';
+      try {
+        if (resp && typeof resp.text === 'function') {
+          const errRaw = (await resp.text()).trim();
+          if (errRaw && !/^\s*(?:<!doctype\s+html|<html\b)/i.test(errRaw)) {
+            try {
+              const errJson = JSON.parse(errRaw);
+              detail = String(
+                errJson?.error?.message ||
+                  errJson?.message ||
+                  errJson?.detail ||
+                  (typeof errJson?.error === 'string' ? errJson.error : '') ||
+                  '',
+              ).trim();
+            } catch {
+              detail = errRaw;
+            }
+          }
+        }
+      } catch {}
+      const safeDetail = detail
+        .replace(MEDIA_ERR_SECRET_RE, '***')
+        .replace(/\s+/g, ' ')
+        .slice(0, 240);
       return {
         ok: false,
         code: 'UPSTREAM_ERROR',
-        message: `生图渠道 ${targetChannel} 返回异常（HTTP ${resp?.status ?? 'unknown'}）`,
+        message: `生图渠道 ${targetChannel} 返回异常（HTTP ${resp?.status ?? 'unknown'}）${safeDetail ? `：${safeDetail}` : ''}`,
       };
     }
     const contentType = String(resp.headers?.get?.('content-type') || '').toLowerCase();
@@ -1436,11 +1504,15 @@ export async function executeImageGeneration({
       ok: true,
       track: 'channel',
       channel: targetChannel,
+      model: effModel,
       imageUrl,
       prompt: cleanPrompt,
       negativePrompt: cleanNeg,
-      width,
-      height,
+      width: effWidth,
+      height: effHeight,
+      steps: effSteps,
+      cfgScale: effScale,
+      seed: effSeed,
     };
   } catch (err) {
     if (abortedByUser) {

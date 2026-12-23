@@ -144,6 +144,7 @@ function resolveCurrentSession(ctx, overrideMessages = null) {
 
   return {
     cardId: detected.cardId,
+    cardName: String(charObj?.name || charObj?.data?.name || '').trim(),
     meta: detected.meta,
     source: detected.source,
     declaration: detected.source === 'declared' ? charObj.data.extensions.jinhe : null,

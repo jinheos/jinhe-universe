@@ -182,9 +182,11 @@ import {
   buildStudioPrompt,
   canDeleteMediaAsset,
   createDerivedThumbnailSpec,
+  DEFAULT_CARD_STYLES,
   executeImageGeneration,
   extractCardSubjects,
   importMediaAsset,
+  MEDIA_CHANNELS,
   MediaSecretVault,
   normalizeMediaHubConfig,
   MAX_GALLERY_DATA_URL_CHARS,
@@ -251,6 +253,7 @@ import {
   createBlankCharacterRecord,
   bindOutfitPreviewImage,
   deleteCharacterOutfit,
+  resolveStudioCardScope,
   toggleCharacterOutfitFavorite,
   extractLocalDnaSuggestion,
   extractLocalVisualDiffCandidates,
@@ -2945,21 +2948,22 @@ export function createJinheUniverseAPI({
         {
           characterSubject = null,
           isPortrait = false,
+          task = '',
           track = 'auto',
           channel = '',
           prompt = '',
           negativePrompt = '',
-          width = 832,
-          height = 1216,
+          width = null,
+          height = null,
           steps = 28,
           scale = 6,
           seed = null,
           regenerateKey = null,
           requestId: paramRequestId = null,
           referenceImageBase64 = '',
-          referenceStrength = 0.6,
-          referenceFidelity = 0.6,
-          referenceType = 'character&style',
+          referenceStrength = null,
+          referenceFidelity = null,
+          referenceType = '',
           stContext = null,
           fetchImpl = null,
         } = {},
@@ -2975,13 +2979,20 @@ export function createJinheUniverseAPI({
           prompt = prepared.data.prompt;
           if (prepared.data.reference) {
             referenceImageBase64 = prepared.data.reference.image;
-            referenceType = 'character';
-            referenceStrength = 1;
-            referenceFidelity = 1;
+            referenceType = referenceType || prepared.data.reference.type || 'character';
+            referenceStrength = referenceStrength ?? prepared.data.reference.strength ?? 1;
+            referenceFidelity = referenceFidelity ?? prepared.data.reference.fidelity ?? 1;
           }
         }
-        if (!channel && (isPortrait || characterSubject)) {
-          channel = cfg.tasks?.portrait?.channel || cfg.cardProfiles?.[getSessionContext().cardId]?.channel || '';
+        const resolvedRefType = referenceType || 'character&style';
+        const resolvedRefStrength = referenceStrength ?? 0.6;
+        const resolvedRefFidelity = referenceFidelity ?? 0.6;
+        const resolvedTask = task || (isPortrait || characterSubject ? 'portrait' : '');
+        if (!channel) {
+          channel =
+            (resolvedTask && cfg.tasks?.[resolvedTask]?.channel) ||
+            cfg.cardProfiles?.[getSessionContext().cardId]?.channel ||
+            '';
         }
         const effectiveReqId = paramRequestId ?? requestId ?? null;
         if (referenceImageBase64) {
@@ -3001,9 +3012,9 @@ export function createJinheUniverseAPI({
           regenerateKey,
           requestId: effectiveReqId,
           referenceImageBase64,
-          referenceStrength,
-          referenceFidelity,
-          referenceType,
+          referenceStrength: resolvedRefStrength,
+          referenceFidelity: resolvedRefFidelity,
+          referenceType: resolvedRefType,
           config: cfg,
           vault: mediaSecretVault,
           stContext: liveST,
@@ -3181,7 +3192,7 @@ export function createJinheUniverseAPI({
       },
 
       async generateFloorIllustration(
-        { floorId = 0, mesText = '', track = 'auto', channel = '', fetchImpl = null } = {},
+        { floorId = 0, mesText = '', track = 'auto', channel = '', regenerateKey = null, seed = null, fetchImpl = null } = {},
         { requestId = null } = {},
       ) {
         const ctx = getSessionContext();
@@ -3204,35 +3215,119 @@ export function createJinheUniverseAPI({
             .slice(0, 220),
           vis,
         );
-        const built = buildStudioPrompt({
-          cardId: ctx.cardId || null,
-          campusStage: ctx.campusStage ?? 0,
-          luanhongUnlocked: Boolean(ctx.luanhongUnlocked),
-          mode: 'scene',
-          sceneNote: cleanScene || ctx.placeName || '金河剧情一幕',
-        });
 
         const settings = await store.getSettings();
         syncDailyBudgetFromSettings(settings);
         const cfg = normalizeMediaHubConfig(settings.mediaHub);
         const liveST = getSTContext();
+
+        const sceneStyleId = cfg.tasks?.scene?.style || cfg.cardProfiles?.[ctx.cardId]?.style || '';
+        const activeStyle =
+          (cfg.styles || []).find((s) => s.id === sceneStyleId) || DEFAULT_CARD_STYLES[sceneStyleId] || null;
+        const resolvedChannel = channel || cfg.tasks?.scene?.channel || cfg.cardProfiles?.[ctx.cardId]?.channel || '';
+
+        // 融入在场人物固定文字 DNA（最多取 2 位避免提示词过长）；仅单人在场且目标渠道支持时附带参考图
+        const presentNames = [
+          ...new Set(
+            [...(ctx.presentActorNames || []), ...(ctx.presentActorIds || [])]
+              .map((x) => String(x || '').trim())
+              .filter((x) => x && x !== 'player'),
+          ),
+        ];
+        let characterDna = '';
+        let floorRef = null;
+        if (presentNames.length > 0 && api.characterStudio?._loadStore) {
+          const studioCid = api.characterStudio._resolveScopeId(ctx.cardId, ctx);
+          const { data: studioData } = await api.characterStudio._loadStore(studioCid);
+          const matchedRecords = [];
+          for (const pName of presentNames) {
+            const recKey = api.characterStudio._resolveRecordKey(studioData.records, `actor:${pName}`, pName);
+            const rec = recKey ? studioData.records[recKey] : null;
+            if (rec && !matchedRecords.includes(rec)) matchedRecords.push(rec);
+          }
+          const dnaParts = [];
+          for (const rec of matchedRecords.slice(0, 2)) {
+            if (rec.useCharTags === false || (rec.fanwork && (rec.fanTags?.character || rec.fanTags?.copyright))) continue;
+            const tags = [rec.charTags?.appearance, rec.charTags?.body].filter(Boolean).join(', ');
+            if (tags) dnaParts.push(tags);
+          }
+          characterDna = dnaParts.join(', ');
+          const singlePresent = presentNames.length === 1 && matchedRecords.length === 1;
+          const singleRec = singlePresent ? matchedRecords[0] : null;
+          const refBlockedByLuanhong =
+            singleRec &&
+            !vis.canMentionName &&
+            /(?:乱红|绯鸢|luanhong)/i.test(`${singleRec.name || ''} ${singleRec.actorKey || ''}`);
+          if (singleRec?.dnaReference?.image && !refBlockedByLuanhong) {
+            floorRef = singleRec.dnaReference;
+          }
+        }
+
+        const isChannelReady = (cid) => {
+          const c = cfg.channels?.[cid];
+          if (!c) return false;
+          if (cid === 'comfy' && c.useStProxy) return Boolean(c.base || c.comfyWorkflow);
+          return Boolean(c.base);
+        };
+        const effectiveChannel =
+          resolvedChannel && isChannelReady(resolvedChannel)
+            ? resolvedChannel
+            : MEDIA_CHANNELS.find((cid) => isChannelReady(cid)) || '';
+        const canUseFloorRef = (() => {
+          if (!floorRef || track === 'st_sd' || !cfg.enabled || !effectiveChannel) return false;
+          const chCfg = cfg.channels?.[effectiveChannel];
+          if (!chCfg?.base) return false;
+          if (effectiveChannel === 'novel') {
+            return /^nai-diffusion-(?:4-5|5)(?:-|$)/i.test(chCfg.model || 'nai-diffusion-4-5-full');
+          }
+          if (effectiveChannel === 'openai') {
+            if (/wavespeed/i.test(chCfg.base) || /wavespeed[-_]?ai\//i.test(chCfg.model || '')) return false;
+            if (chCfg.method === 'chat') return true;
+            return !/^dall-e/i.test(chCfg.model || '');
+          }
+          return false;
+        })();
+
+        const built = buildStudioPrompt({
+          cardId: ctx.cardId || null,
+          campusStage: ctx.campusStage ?? 0,
+          luanhongUnlocked: Boolean(ctx.luanhongUnlocked),
+          mode: 'scene',
+          style: activeStyle,
+          aspect: 'landscape',
+          sceneNote: cleanScene || ctx.placeName || '金河剧情一幕',
+          characterDna,
+        });
+
         const act = beginAiActivity({
           label: `第 ${floorId} 楼绘卷`,
           phase: 'requesting',
           chatKey,
           cancelable: false,
         });
+        const effRegenKey =
+          regenerateKey || `floor_${floorId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const effSeed =
+          seed !== null && seed !== undefined && Number.isInteger(Number(seed)) && Number(seed) >= 0
+            ? Number(seed)
+            : Math.floor(Math.random() * 2147483647);
         let res = null;
         try {
           res = await generateScheduledImage({
             track,
-            channel,
+            channel: resolvedChannel,
             prompt: built?.prompt || cleanScene || 'cinematic eastern illustration',
             negativePrompt: built?.negativePrompt || '',
             width: 1024,
             height: 768,
             steps: 24,
             scale: 6,
+            seed: effSeed,
+            regenerateKey: effRegenKey,
+            referenceImageBase64: canUseFloorRef ? floorRef.image : '',
+            referenceType: canUseFloorRef ? floorRef.type || 'character' : 'character',
+            referenceStrength: canUseFloorRef ? floorRef.strength ?? 1 : 0.6,
+            referenceFidelity: canUseFloorRef ? floorRef.fidelity ?? 1 : 0.6,
             config: cfg,
             vault: mediaSecretVault,
             stContext: liveST,
@@ -3270,8 +3365,16 @@ export function createJinheUniverseAPI({
       emotions: PORTRAIT_EMOTIONS,
       visualGroups: CHARACTER_VISUAL_GROUPS,
 
+      _resolveScopeId(cardId, ctx = getSessionContext()) {
+        const st = getSTContext();
+        const stChar = Array.isArray(st?.characters) ? st.characters[st.characterId] : null;
+        const fallbackName = ctx?.cardName || stChar?.name || stChar?.data?.name || '';
+        return resolveStudioCardScope(cardId || ctx?.cardId, fallbackName);
+      },
+
       async _loadStore(cardId) {
-        const key = `${store.userSpace}::${CHARACTER_STUDIO_KEY_PREFIX}${cardId || 'global'}`;
+        const cid = api.characterStudio._resolveScopeId(cardId);
+        const key = `${store.userSpace}::${CHARACTER_STUDIO_KEY_PREFIX}${cid}`;
         const raw = await store.driver.get('settings', key);
         return { key, data: normalizeCharacterStudioStore(raw) };
       },
@@ -3282,7 +3385,7 @@ export function createJinheUniverseAPI({
 
       async list({ cardId = null } = {}, { requestId = null } = {}) {
         const ctx = getSessionContext();
-        const cid = cardId || ctx.cardId || 'global';
+        const cid = api.characterStudio._resolveScopeId(cardId, ctx);
         const { data } = await api.characterStudio._loadStore(cid);
         const inspected = await api.media.inspectCardSubjects({ cardId: cid });
         const subjects = inspected?.ok ? inspected.data?.characters || [] : [];
@@ -3291,10 +3394,15 @@ export function createJinheUniverseAPI({
 
       async manageRoster({ cardId = null, action, actorKeys, expected = [] } = {}, { requestId = null } = {}) {
         const ctx = getSessionContext();
-        const cid = ctx.cardId || 'global';
+        const cid = api.characterStudio._resolveScopeId(null, ctx);
         const scope = captureChatScope(ctx);
         const stale = () => errResp(requestId, 'STALE_SESSION', '会话已切换，请重新打开人物名册');
-        if ((cardId && cardId !== cid) || ctx.source === 'group_disabled' || !scope.isCurrent(ctx)) return stale();
+        const scopeMatches = (passedId, resolvedCid, liveCtx) => {
+          if (!passedId || passedId === resolvedCid) return true;
+          if (passedId === 'global' && !liveCtx?.cardId) return true;
+          return false;
+        };
+        if (!scopeMatches(cardId, cid, ctx) || ctx.source === 'group_disabled' || !scope.isCurrent(ctx)) return stale();
         const keys = [...new Set(Array.isArray(actorKeys) ? actorKeys : [])];
         if (!['hide', 'restore', 'reset', 'delete'].includes(action) || !keys.length || !Array.isArray(expected) ||
             keys.some(key => !key || key !== normalizeActorKey(key))) {
@@ -3304,7 +3412,7 @@ export function createJinheUniverseAPI({
         if (!inspected?.ok) return errResp(requestId, 'ROSTER_UNAVAILABLE', '暂时无法核对人物来源，请稍后重试');
         const { key: storageKey, data } = await api.characterStudio._loadStore(cid);
         const live = getSessionContext();
-        if (!scope.isCurrent(live) || (live.cardId || 'global') !== cid || live.source === 'group_disabled') return stale();
+        if (!scope.isCurrent(live) || api.characterStudio._resolveScopeId(null, live) !== cid || live.source === 'group_disabled') return stale();
         const roster = buildStudioRoster(data, inspected.data?.characters || []);
         const rows = action === 'restore' ? roster.hiddenActors : roster.characters;
         const byKey = new Map(rows.map(row => [row.actorKey, row]));
@@ -3393,9 +3501,14 @@ export function createJinheUniverseAPI({
 
       async applyFixedDna({ cardId, actorKey, name, prompt } = {}, { requestId = null } = {}) {
         const ctx = getSessionContext();
-        const cid = ctx.cardId || 'global';
+        const cid = api.characterStudio._resolveScopeId(null, ctx);
         const scope = captureChatScope(ctx);
-        if (cardId && cardId !== cid) return errResp(requestId, 'STALE_SESSION', '请重新选择当前卡的人物');
+        const scopeMatches = (passedId, resolvedCid, liveCtx) => {
+          if (!passedId || passedId === resolvedCid) return true;
+          if (passedId === 'global' && !liveCtx?.cardId) return true;
+          return false;
+        };
+        if (!scopeMatches(cardId, cid, ctx)) return errResp(requestId, 'STALE_SESSION', '请重新选择当前卡的人物');
         const { data } = await api.characterStudio._loadStore(cid);
         if (!scope.isCurrent(getSessionContext())) return errResp(requestId, 'STALE_SESSION', '聊天已切换，请重新选择人物');
         // 在场人物的序号会变动，按姓名匹配新档和旧档，避免沿用上一个人的特征。
@@ -3519,10 +3632,11 @@ export function createJinheUniverseAPI({
           {
             prompt: finalPrompt,
             isPortrait: true,
+            task: 'portrait',
             referenceImageBase64: reference?.image || '',
-            referenceType: 'character',
-            referenceStrength: 1,
-            referenceFidelity: 1,
+            referenceType: reference?.type || 'character',
+            referenceStrength: reference?.strength ?? 1,
+            referenceFidelity: reference?.fidelity ?? 1,
             negativePrompt: finalNegative,
             width: aspectDims.width,
             height: aspectDims.height,

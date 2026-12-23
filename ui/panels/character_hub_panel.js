@@ -207,19 +207,20 @@ async function makeReferencePhoto(source) {
 
 export async function renderCharacterHubPanel(container, { api, sess, styles = [], mediaConfig = null, onRefresh, onToast } = {}) {
   const toast = (msg, kind = 'info') => onToast?.(msg, kind);
-  const cardId = sess?.cardId || 'global';
+  const rawCardId = sess?.cardId || 'global';
   const scope = captureChatScope(sess);
-  const promptScope = JSON.stringify([cardId, sess?.chatKey, sess?.branchKey]);
+  const promptScope = JSON.stringify([rawCardId, sess?.cardName || '', sess?.chatKey, sess?.branchKey]);
   if (uiState.promptScope !== promptScope) {
     uiState.promptScope = promptScope;
     uiState.promptDirty = false;
     uiState.customPrompt = uiState.customNegative = uiState.extraPrompt = '';
   }
   const [listRes, presetRes] = await Promise.all([
-    api.characterStudio.list({ cardId }),
+    api.characterStudio.list({ cardId: rawCardId }),
     api.characterStudio.listPromptPresets ? api.characterStudio.listPromptPresets() : Promise.resolve({ ok: true, data: { all: [], custom: [], activePresetId: '' } }),
-    api.media?.ensureCardPacks ? api.media.ensureCardPacks({ cardId }).catch(() => null) : Promise.resolve(null),
+    api.media?.ensureCardPacks ? api.media.ensureCardPacks({ cardId: rawCardId }).catch(() => null) : Promise.resolve(null),
   ]);
+  const cardId = listRes?.ok && listRes.data?.cardId ? listRes.data.cardId : rawCardId;
   const characters = listRes?.ok ? listRes.data?.characters || [] : [];
   const hiddenActors = listRes?.ok ? listRes.data?.hiddenActors || [] : [];
   const promptPresets = presetRes?.ok ? presetRes.data?.all || [] : [];
@@ -420,7 +421,10 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
   }
   const reference = active.dnaReference;
   const portraitChannel = mediaConfig?.tasks?.portrait?.channel || mediaConfig?.cardProfiles?.[cardId]?.channel ||
-    MEDIA_CHANNELS.find(id => mediaConfig?.channels?.[id]?.base);
+    MEDIA_CHANNELS.find(id => {
+      const c = mediaConfig?.channels?.[id];
+      return Boolean(c?.base || (id === 'comfy' && c?.useStProxy && c?.comfyWorkflow));
+    });
   const channelName = mediaConfig?.enabled && portraitChannel ? portraitChannel : '酒馆 /sd';
   const refHint = channelName === 'novel'
     ? 'NovelAI · ' + (mediaConfig.channels.novel.model || 'nai-diffusion-4-5-full') + ' · 人物精准参考。中转站可能额外计费。'
@@ -438,7 +442,19 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
       }
       const res = await api.characterStudio.saveProfile({
         cardId, actorKey: active.actorKey,
-        patch: { name: active.name, dnaReference: image ? { image, label, sourceId } : null },
+        patch: {
+          name: active.name,
+          dnaReference: image
+            ? {
+                image,
+                label,
+                sourceId,
+                strength: reference?.strength ?? 1,
+                fidelity: reference?.fidelity ?? 1,
+                type: reference?.type || 'character',
+              }
+            : null,
+        },
       });
       if (!res?.ok) throw new Error(res?.error?.message || '参考图未保存');
       toast(image ? '已锁定「' + active.name + '」的生图参考，换头像不会改变它' : '已解除参考图，文字 DNA 设置保留');
@@ -554,6 +570,71 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
     filePicker.value = '';
     if (file) setReference(file, '本机照片', 'file', pickFile);
   });
+  let refTuneRow = null;
+  if (reference) {
+    const saveRefTune = async (patch) => {
+      if (avatarBusy || uiState.busy || wrap.isConnected === false) return;
+      if (!scope.isCurrent(sess)) return toast('会话已切换，未保存参考参数', 'error');
+      avatarBusy = true;
+      try {
+        const res = await api.characterStudio.saveProfile({
+          cardId,
+          actorKey: active.actorKey,
+          patch: { name: active.name, dnaReference: { ...reference, ...patch } },
+        });
+        if (!res?.ok) {
+          toast(res?.error?.message || '参考参数保存失败', 'error');
+        } else {
+          onRefresh?.();
+        }
+      } finally {
+        avatarBusy = false;
+      }
+    };
+    const curStrength = reference.strength ?? 1;
+    const curFidelity = reference.fidelity ?? 1;
+    const curType = reference.type || 'character';
+    const typeSel = el(
+      'select',
+      {
+        className: 'jh-select',
+        'aria-label': '参考图作用类型',
+        onChange: () => saveRefTune({ type: typeSel.value }),
+      },
+      [
+        el('option', { value: 'character', selected: curType === 'character', text: '仅锁人物五官 (character)' }),
+        el('option', { value: 'character&style', selected: curType === 'character&style', text: '人物 + 画风 (character&style)' }),
+      ],
+    );
+    const strLabel = el('span', { className: 'jh-muted', text: `参考强度 ${curStrength.toFixed(2)}` });
+    const strRange = el('input', {
+      type: 'range',
+      min: '0.1',
+      max: '1',
+      step: '0.05',
+      value: String(curStrength),
+      onInput: () => { strLabel.textContent = `参考强度 ${Number(strRange.value).toFixed(2)}`; },
+      onChange: () => saveRefTune({ strength: Number(strRange.value) }),
+    });
+    const fidLabel = el('span', { className: 'jh-muted', text: `保真度 ${curFidelity.toFixed(2)}` });
+    const fidRange = el('input', {
+      type: 'range',
+      min: '0.1',
+      max: '1',
+      step: '0.05',
+      value: String(curFidelity),
+      onInput: () => { fidLabel.textContent = `保真度 ${Number(fidRange.value).toFixed(2)}`; },
+      onChange: () => saveRefTune({ fidelity: Number(fidRange.value) }),
+    });
+    refTuneRow = el('div', { className: 'jh-stack-sm' }, [
+      el('div', { className: 'jh-inline-form' }, [typeSel]),
+      el('div', { className: 'jh-inline-form' }, [
+        el('label', { className: 'jh-field' }, [strLabel, strRange]),
+        el('label', { className: 'jh-field' }, [fidLabel, fidRange]),
+      ]),
+      el('div', { className: 'jh-muted', text: 'NAI 精准参考默认满档（1.00）；如感觉姿势/构图粘死，可调低至 0.60~0.80。' }),
+    ]);
+  }
   wrap.appendChild(el('div', { className: 'jh-card jh-reference-card' }, [
     reference ? el('img', {
       className: 'jh-reference-thumb', src: reference.image, alt: '已锁定的生图参考图',
@@ -564,6 +645,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
       el('div', { className: 'jh-muted', text: reference
         ? refHint
         : '可在人物图库或外部图包中锁定一张正脸照。头像和文字 DNA 独立设置。' }),
+      refTuneRow,
       el('div', { className: 'jh-row-actions' }, [
         filePicker, pickFile,
         !reference && currentCover?.imageUrl ? refButton(currentCover.imageUrl, '当前头像', 'cover') : null,
@@ -677,7 +759,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
     if (sess.chatKey && api.memoryVault?.get) {
       const vaultRes = await api.memoryVault
         .get({
-          cardId,
+          cardId: rawCardId,
           chatKey: sess.chatKey,
           branchKey: sess.branchKey || 'b.main',
           liveMessages: sess.messages || null,
@@ -1462,7 +1544,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
   if (uiState.activeSubTab === 'gallery') {
     wrap.appendChild(galleryCard);
     if (api.media?.listGallery) {
-      const album = await api.media.listGallery({ cardId, subjectName: active.name });
+      const album = await api.media.listGallery({ cardId: rawCardId, subjectName: active.name });
       const photos = (album?.data || []).filter(g => g.mode === 'character' && g.subjectName === active.name && g.imageUrl);
       if (photos.length) {
         wrap.appendChild(el('div', { className: 'jh-card' }, [

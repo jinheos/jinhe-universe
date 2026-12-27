@@ -1,0 +1,66 @@
+{
+  "shardId": "mw_transoxiana_1425_1427",
+  "entries": [
+    {
+      "entryId": "mh_tx_1426_observatory",
+      "shardId": "mw_transoxiana_1425_1427",
+      "region": "帖木儿河中",
+      "eraYear": 1426,
+      "gregorianYear": 1426,
+      "crossYearBoundary": false,
+      "crossYearNote": "",
+      "originalCalendar": "伊斯兰希吉拉历（AH 829）",
+      "originalDateText": "AH 829 赖哲卜月（约公历 1426 年 5 月）",
+      "gregorianRange": {
+        "start": "1426-05-09",
+        "end": "1426-06-07"
+      },
+      "precision": "month",
+      "disputed": false,
+      "disputedOpinions": [],
+      "title": "撒马尔罕天文台观测与星表校订",
+      "summary": "兀鲁伯主持的河中天文台持续观测恒星黄经与历算参数，吸引中亚与波斯学者讲学。",
+      "source": {
+        "title": "撒马尔罕天文与商旅纪事（小样本摘录）",
+        "edition": "波斯文译注样例",
+        "citation": "第四节·AH 829"
+      }
+    },
+    {
+      "entryId": "mh_tx_1426_caravan_disputed",
+      "shardId": "mw_transoxiana_1425_1427",
+      "region": "帖木儿河中",
+      "eraYear": 1426,
+      "gregorianYear": 1426,
+      "crossYearBoundary": false,
+      "crossYearNote": "",
+      "originalCalendar": "伊斯兰希吉拉历 / 明代大统历对勘",
+      "originalDateText": "AH 829 年秋末或宣德元年冬初（两说并存）",
+      "gregorianRange": {
+        "start": "1426-09-01",
+        "end": "1426-12-31"
+      },
+      "precision": "disputed_range",
+      "disputed": true,
+      "disputedOpinions": [
+        {
+          "source": "河中行记抄本（样例）",
+          "originalDateText": "AH 829 祖勒盖尔德月（1426-09）",
+          "note": "记商队于秋末自撒马尔罕东发。"
+        },
+        {
+          "source": "西域贡使录（样例）",
+          "originalDateText": "宣德元年十一月（1426-12）",
+          "note": "记该批使商于冬初方抵河西关口。"
+        }
+      ],
+      "title": "撒马尔罕东行商队启程与抵关日期之争",
+      "summary": "两部史料对携带星盘图样与青金石的东行商队起讫日期记载相差约三月，保留两说以供对勘。",
+      "source": {
+        "title": "河中与明初使商对勘札记（小样本摘录）",
+        "edition": "校勘样例",
+        "citation": "附考一·争议日期"
+      }
+    }
+  ]
+}

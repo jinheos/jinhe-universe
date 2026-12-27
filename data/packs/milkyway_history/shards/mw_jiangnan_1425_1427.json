@@ -1,0 +1,55 @@
+{
+  "shardId": "mw_jiangnan_1425_1427",
+  "entries": [
+    {
+      "entryId": "mh_jn_1425_cross_year",
+      "shardId": "mw_jiangnan_1425_1427",
+      "region": "明代江南",
+      "eraYear": 1425,
+      "gregorianYear": 1426,
+      "crossYearBoundary": true,
+      "crossYearNote": "明代农历仍属洪熙元年（1425 岁末腊月），公历已跨入 1426 年 2 月初。",
+      "originalCalendar": "明代大统历（洪熙元年腊月）",
+      "originalDateText": "洪熙元年腊月廿八",
+      "gregorianRange": {
+        "start": "1426-02-05",
+        "end": "1426-02-06"
+      },
+      "precision": "day",
+      "disputed": false,
+      "disputedOpinions": [],
+      "title": "岁末河道封冻与岁贡待发",
+      "summary": "江南运河岁末短时凌汛，官民商船候冰解待春启航，账簿仍记洪熙元年。",
+      "source": {
+        "title": "明实录·宣宗实录（小样本摘录）",
+        "edition": "校点本样例",
+        "citation": "卷十二·洪熙元年腊月条"
+      }
+    },
+    {
+      "entryId": "mh_jn_1426_xuande_summer",
+      "shardId": "mw_jiangnan_1425_1427",
+      "region": "明代江南",
+      "eraYear": 1426,
+      "gregorianYear": 1426,
+      "crossYearBoundary": false,
+      "crossYearNote": "",
+      "originalCalendar": "明代大统历（宣德元年）",
+      "originalDateText": "宣德元年五月",
+      "gregorianRange": {
+        "start": "1426-06-06",
+        "end": "1426-07-04"
+      },
+      "precision": "month",
+      "disputed": false,
+      "disputedOpinions": [],
+      "title": "宣德初年江南丝绸与市舶采办",
+      "summary": "宣德改元首夏，苏州织造与港埠商行恢复例行采办，偶有西域玻璃器与香料经陆海转口入市。",
+      "source": {
+        "title": "江南漕运与市舶见闻（小样本摘录）",
+        "edition": "地方志样例",
+        "citation": "卷三·宣德元年夏"
+      }
+    }
+  ]
+}

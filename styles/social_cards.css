@@ -1,0 +1,212 @@
+/*
+ * 金河宇宙 OS 7.0 · 现代社交与媒介卡片按需样式表（S2.5）
+ * 授权复用自 changkaishe-hue/sillytavern-social-renderer（v3.1.2）视觉卡片概念。
+ * 绑定金河六大主题 CSS 变量，仅在命中现代社交标签或随身机打开时按需加载。
+ */
+
+.ms-card {
+  --ms-bg: var(--jh-shell-card, #ffffff);
+  --ms-surface: var(--jh-shell-surface, #f6f4ef);
+  --ms-ink: var(--jh-shell-ink, #1f2328);
+  --ms-muted: var(--jh-shell-muted, #636c76);
+  --ms-line: var(--jh-shell-line, rgba(31, 35, 40, 0.14));
+  --ms-accent: var(--jh-shell-accent, #9a6b2f);
+
+  margin: 10px 0;
+  border-radius: 14px;
+  border: 1px solid var(--ms-line);
+  background: var(--ms-bg);
+  color: var(--ms-ink);
+  overflow: hidden;
+  font-size: var(--jh-read-font-size, 15px);
+  line-height: var(--jh-read-line-height, 1.65);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+
+.ms-card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--ms-surface);
+  border-bottom: 1px solid var(--ms-line);
+}
+
+.ms-card-platform {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ms-accent);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.ms-card-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.ms-card-title {
+  font-weight: 600;
+  color: var(--ms-ink);
+  word-break: break-word;
+}
+
+.ms-card-subtitle {
+  font-size: 12px;
+  color: var(--ms-muted);
+}
+
+.ms-card-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-card-divider {
+  height: 1px;
+  background: var(--ms-line);
+  margin: 4px 0;
+}
+
+.ms-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--ms-surface);
+}
+
+.ms-entry--self {
+  align-self: flex-end;
+  max-width: 86%;
+  border: 1px solid var(--ms-accent);
+}
+
+.ms-entry--reply-1 {
+  margin-left: 14px;
+  border-left: 2px solid var(--ms-accent);
+}
+
+.ms-entry--reply-2 {
+  margin-left: 28px;
+  border-left: 2px dashed var(--ms-line);
+}
+
+.ms-entry-sender {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ms-muted);
+}
+
+.ms-entry-text {
+  margin: 0;
+  color: var(--ms-ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ms-entry-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.ms-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ms-line);
+  background: var(--ms-bg);
+  color: var(--ms-ink);
+  font-size: 13px;
+}
+
+.ms-token--decorative {
+  cursor: pointer;
+  flex-direction: column;
+  align-items: flex-start;
+  border-color: #d97706;
+  background: rgba(217, 119, 6, 0.1);
+  min-height: 44px;
+}
+
+.ms-token-title {
+  font-weight: 600;
+}
+
+.ms-token-badge {
+  font-size: 11px;
+  color: var(--ms-muted);
+}
+
+.ms-fold-toggle {
+  border: 1px solid var(--ms-line);
+  background: var(--ms-surface);
+  color: var(--ms-ink);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.ms-fold-body {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--ms-muted);
+}
+
+.ms-entry-likes {
+  font-size: 12px;
+  color: var(--ms-muted);
+  margin-top: 2px;
+}
+
+.ms-card-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--ms-line);
+  background: var(--ms-surface);
+  font-size: 12px;
+  color: var(--ms-muted);
+}
+
+.ms-cat--im .ms-card-platform {
+  background: #2f7d4a;
+}
+
+.ms-cat--community .ms-card-platform {
+  background: #2b6cb0;
+}
+
+.ms-cat--feed .ms-card-platform {
+  background: #c53030;
+}
+
+.ms-cat--media .ms-card-platform {
+  background: #b83280;
+}
+
+.ms-cat--creator .ms-card-platform {
+  background: #6b46c1;
+}
+
+.ms-cat--commerce .ms-card-platform {
+  background: #b7791f;
+}
+
+body[data-jh-reduced-motion="1"] .ms-card,
+body[data-jh-reduced-motion="1"] .ms-token {
+  transition: none !important;
+  animation: none !important;
+}

@@ -1,0 +1,99 @@
+{
+  "dlcId": "milkyway_history",
+  "route": "/扩展/milkyway_history",
+  "title": "银河史料对照（小样本）",
+  "kind": "history_pack",
+  "scope": "cross_card",
+  "version": "1.0.0",
+  "source": {
+    "origin": "author_pack",
+    "author": "jinhe_os_sample",
+    "repository": "local://data/packs/milkyway_history",
+    "channel": "offline"
+  },
+  "license": {
+    "spdx": "CC-BY-4.0",
+    "notice": "银河史料小样本仅作同时期跨地域只读对照与交汇机制验证，保留原历、精度与出处。",
+    "attributionRequired": true,
+    "redistribution": "allowed_with_notice"
+  },
+  "eraPlace": {
+    "eraStartYear": 1425,
+    "eraEndYear": 1610,
+    "calendarSystem": "multi_calendar_crosswalk",
+    "regions": [
+      "明代江南",
+      "帖木儿河中"
+    ],
+    "forbiddenPlaces": [
+      "现代金河县",
+      "未来星港"
+    ]
+  },
+  "capabilities": [
+    "history_shards",
+    "calendar_crosswalk",
+    "convergence_proposal"
+  ],
+  "requires": [],
+  "conflictsWith": [],
+  "mutexGroup": "",
+  "indexMeta": {
+    "lazy": true,
+    "entryCount": 5,
+    "indexPath": "data/packs/milkyway_history/index.json",
+    "fingerprint": "a472d2261d11da62efadc60c767b4d5eb5a6d0b03246524167a73495f33e8a99",
+    "pageSize": 2
+  },
+  "maxShardsPerQuery": 2,
+  "shards": [
+    {
+      "shardId": "mw_jiangnan_1425_1427",
+      "path": "data/packs/milkyway_history/shards/mw_jiangnan_1425_1427.json",
+      "eraStartYear": 1425,
+      "eraEndYear": 1427,
+      "regions": [
+        "明代江南"
+      ],
+      "sha256": "3b50aa1c89d7cc0a4e3d012490785f3b26d125fc0862371fce09a600170313ad",
+      "bytes": 1958,
+      "optional": false
+    },
+    {
+      "shardId": "mw_transoxiana_1425_1427",
+      "path": "data/packs/milkyway_history/shards/mw_transoxiana_1425_1427.json",
+      "eraStartYear": 1425,
+      "eraEndYear": 1427,
+      "regions": [
+        "帖木儿河中"
+      ],
+      "sha256": "d9d206ded1ed505eeeedaa51a9a7c1655136fc6db1ddd52cec3f19810f4b659b",
+      "bytes": 2426,
+      "optional": false
+    },
+    {
+      "shardId": "mw_future_1600",
+      "path": "data/packs/milkyway_history/shards/mw_future_1600.json",
+      "eraStartYear": 1600,
+      "eraEndYear": 1610,
+      "regions": [
+        "明代江南"
+      ],
+      "sha256": "9c32001718d4fbd01ecaf9505785e8bf8ae4865d5e21c61cbbca66ffc1c0cd97",
+      "bytes": 890,
+      "optional": true
+    }
+  ],
+  "tags": [
+    "历史对照",
+    "跨地域",
+    "跨年边界",
+    "争议日期"
+  ],
+  "summary": "1425–1427 年明代江南与帖木儿河中同时期小样本，支持只读对照与玩家确认后的交汇提案。",
+  "worldbookKeys": [
+    "dlc_milkyway_history_sample"
+  ],
+  "promptSlice": "【银河史料对照】当前仅在玩家开启本局史料包时提供同时期只读对照，禁止剧透未来年代与禁见地名。",
+  "defaultEnabled": false
+}

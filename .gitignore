@@ -1,0 +1,24 @@
+# Local OS & PowerShell cache
+Microsoft/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Compiled binaries, scripts & archives
+*.exe
+*.zip
+*.bat
+
+# Internal tests, dev tools, design docs & private notes
+tests/
+tools/
+金河一键测试工具/
+AGENTS.md
+docs/
+*设计*
+*草稿*
+*私密*
+*验收*
+*核对表*
+*.log
+node_modules/

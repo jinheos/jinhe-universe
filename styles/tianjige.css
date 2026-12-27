@@ -1,0 +1,186 @@
+/* 金河宇宙 OS 7.0 (U2) · 天机阁独立按需域样式表（仅在打开天机阁时懒加载） */
+
+#jinhe-tianjige-overlay {
+  position: fixed;
+  /* 酒馆移动端的 html 存在 transform，不能用上下 inset 推算高度。 */
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  z-index: 2147483201;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(14, 17, 24, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.jh-tjg-dialog {
+  width: min(1120px, 100%);
+  min-width: 0;
+  max-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--jh-surface, #161b24);
+  color: var(--jh-text, #ece7da);
+  border: 1px solid rgba(212, 180, 114, 0.35);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.48);
+  overflow: hidden;
+}
+
+.jh-tjg-dialog-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(212, 180, 114, 0.2);
+}
+
+.jh-tjg-dialog-head > button {
+  flex: none;
+  min-width: 56px;
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+.jh-tjg-dialog-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.jh-tjg-dialog-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.jh-tjg-dialog-controls input,
+.jh-tjg-action-btn,
+.jh-tjg-tab-btn,
+.jh-tjg-narrow-toggle {
+  background: #293344;
+  color: #fff5dc;
+  border: 1px solid #66768d;
+  border-radius: 6px;
+  min-height: 36px;
+  box-sizing: border-box;
+}
+.jh-tjg-dialog-controls input { font-size: 16px; padding: 2px 4px; }
+.jh-tjg-actions, .jh-tjg-tabs { display:flex; flex-wrap:wrap; gap:6px; }
+.jh-tjg-tab-btn, .jh-tjg-action-btn { padding: 4px 10px; }
+
+.jh-tjg-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px;
+}
+
+.jh-tianjige-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.jh-tjg-banners {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.jh-tjg-banner {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  border: 1px solid rgba(212, 180, 114, 0.35);
+  background: rgba(212, 180, 114, 0.12);
+}
+
+.jh-tjg-square-ring {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.jh-tjg-palace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.jh-tjg-palace-cell {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.jh-tjg-palace-cell:focus-visible {
+  outline: 2px solid #e2c178;
+  outline-offset: 2px;
+}
+
+.jh-tjg-palace-cell[data-highlight-role="self"] {
+  border: 2px solid #e2c178;
+  background: rgba(226, 193, 120, 0.16);
+}
+
+.jh-tjg-palace-cell[data-highlight-role="sanhe"] {
+  border: 2px dashed #6cc4a1;
+  background: rgba(108, 196, 161, 0.12);
+}
+
+.jh-tjg-palace-cell[data-highlight-role="opposite"] {
+  border: 2px dotted #8ab4f8;
+  background: rgba(138, 180, 248, 0.12);
+}
+
+.jh-tjg-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+@media (max-width: 768px), (max-height: 520px) {
+  #jinhe-tianjige-overlay {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  .jh-tjg-dialog-head { padding: 4px 10px; }
+  .jh-tjg-dialog-controls {
+    flex: none;
+    padding: 6px;
+    gap: 4px;
+    max-height: 30vh;
+    max-height: 30dvh;
+    overflow-y: auto;
+  }
+  .jh-tjg-dialog-body { padding: 8px; }
+  .jh-tjg-dialog {
+    border-radius: 10px;
+  }
+  .jh-tjg-square-ring {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

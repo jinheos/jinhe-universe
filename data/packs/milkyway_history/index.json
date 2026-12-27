@@ -1,0 +1,44 @@
+{
+  "dlcId": "milkyway_history",
+  "lazy": true,
+  "pageSize": 2,
+  "entryCount": 5,
+  "shards": [
+    {
+      "shardId": "mw_jiangnan_1425_1427",
+      "path": "data/packs/milkyway_history/shards/mw_jiangnan_1425_1427.json",
+      "eraStartYear": 1425,
+      "eraEndYear": 1427,
+      "regions": [
+        "明代江南"
+      ],
+      "sha256": "3b50aa1c89d7cc0a4e3d012490785f3b26d125fc0862371fce09a600170313ad",
+      "bytes": 1958,
+      "optional": false
+    },
+    {
+      "shardId": "mw_transoxiana_1425_1427",
+      "path": "data/packs/milkyway_history/shards/mw_transoxiana_1425_1427.json",
+      "eraStartYear": 1425,
+      "eraEndYear": 1427,
+      "regions": [
+        "帖木儿河中"
+      ],
+      "sha256": "d9d206ded1ed505eeeedaa51a9a7c1655136fc6db1ddd52cec3f19810f4b659b",
+      "bytes": 2426,
+      "optional": false
+    },
+    {
+      "shardId": "mw_future_1600",
+      "path": "data/packs/milkyway_history/shards/mw_future_1600.json",
+      "eraStartYear": 1600,
+      "eraEndYear": 1610,
+      "regions": [
+        "明代江南"
+      ],
+      "sha256": "9c32001718d4fbd01ecaf9505785e8bf8ae4865d5e21c61cbbca66ffc1c0cd97",
+      "bytes": 890,
+      "optional": true
+    }
+  ]
+}

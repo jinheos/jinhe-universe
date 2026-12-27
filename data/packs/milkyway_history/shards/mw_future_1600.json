@@ -1,0 +1,30 @@
+{
+  "shardId": "mw_future_1600",
+  "entries": [
+    {
+      "entryId": "mh_jn_1605_future",
+      "shardId": "mw_future_1600",
+      "region": "明代江南",
+      "eraYear": 1605,
+      "gregorianYear": 1605,
+      "crossYearBoundary": false,
+      "crossYearNote": "",
+      "originalCalendar": "明代大统历（万历三十三年）",
+      "originalDateText": "万历三十三年",
+      "gregorianRange": {
+        "start": "1605-01-01",
+        "end": "1605-12-31"
+      },
+      "precision": "year",
+      "disputed": false,
+      "disputedOpinions": [],
+      "title": "万历后期江南市镇见闻（未来防穿帮测试条目）",
+      "summary": "用于验证 1426 年会话严禁读取未来年代史料。",
+      "source": {
+        "title": "未来年代隔离测试样本",
+        "edition": "测试样例",
+        "citation": "防剧透条目"
+      }
+    }
+  ]
+}

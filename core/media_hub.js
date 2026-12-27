@@ -186,8 +186,8 @@ export function normalizeMediaHubConfig(raw) {
       dynamicThresholding: Boolean(ch.dynamicThresholding),
       ucPreset: Number.isInteger(rawUc) ? Math.min(3, Math.max(0, rawUc)) : 0,
       qualityToggle: ch.qualityToggle !== false,
-      useStProxy: Boolean(ch.useStProxy),
-      comfyWorkflow: typeof ch.comfyWorkflow === 'string' ? ch.comfyWorkflow.trim().slice(0, 200000) : '',
+      useStProxy: ch.useStProxy == null ? id === 'comfy' && Boolean(ch.comfyWorkflow) : Boolean(ch.useStProxy),
+      comfyWorkflow: typeof ch.comfyWorkflow === 'string' ? ch.comfyWorkflow.trim().slice(0, 200001) : '',
     };
   }
 
@@ -851,6 +851,7 @@ export async function executeImageGeneration({
   fetchImpl = null,
   signal = null,
   timeoutMs = 120000,
+  onProgress = null,
 } = {}) {
   // 专用于生图提示词的轻量清洗：保留 \n、{} 与 {{}} 权重语法及 NAI V4+ 多角色分行格式
   const cleanPrompt = sanitizeImagePrompt(prompt, 7500);
@@ -868,12 +869,12 @@ export async function executeImageGeneration({
   const isChannelReady = (cid) => {
     const c = config?.channels?.[cid];
     if (!c) return false;
-    if (cid === 'comfy' && c.useStProxy) return Boolean(c.base || c.comfyWorkflow);
+    if (cid === 'comfy') return Boolean(c.comfyWorkflow || (c.base && c.useStProxy === false));
     return Boolean(c.base);
   };
   // 自动选择可用自定义渠道
   const pickConfiguredChannel = () => {
-    if (channel && MEDIA_CHANNELS.includes(channel) && isChannelReady(channel)) {
+    if (channel && MEDIA_CHANNELS.includes(channel)) {
       return channel;
     }
     for (const cid of MEDIA_CHANNELS) {
@@ -948,6 +949,9 @@ export async function executeImageGeneration({
 
   // 轨 2：独立密钥仓直连多渠道真实请求
   const targetChannel = chosenChannel || (MEDIA_CHANNELS.includes(channel) ? channel : '');
+  if (targetChannel === 'comfy' && !config?.channels?.comfy?.comfyWorkflow && (!config?.channels?.comfy?.base || config.channels.comfy.useStProxy !== false)) {
+    return {ok:false,code:'MISSING_COMFY_WORKFLOW',message:'请点击「读取酒馆配置」或导入 ComfyUI API 工作流。'};
+  }
   if (!targetChannel || !isChannelReady(targetChannel)) {
     return {
       ok: false,
@@ -994,6 +998,7 @@ export async function executeImageGeneration({
     return w === h ? '1024x1024' : w > h ? '1536x1024' : '1024x1536';
   };
 
+  let directJob = null;
   let endpoint = base;
   let bodyPayload = {};
   let isWaveSpeed = false;
@@ -1142,57 +1147,15 @@ export async function executeImageGeneration({
       action: 'generate',
       parameters: naiParams,
     };
-  } else if (targetChannel === 'comfy' && chCfg.useStProxy) {
-    // 借鉴九号随身机：通过酒馆服务端 /api/sd/comfy/generate 代理调用本地 ComfyUI，彻底绕开浏览器 CORS
-    if (!chCfg.comfyWorkflow) {
-      return {
-        ok: false,
-        code: 'MISSING_COMFY_WORKFLOW',
-        message: 'ComfyUI 代理模式需要先在高级渠道中填写 API 格式工作流 JSON',
-      };
-    }
-    endpoint = '/api/sd/comfy/generate';
-    delete headers.Authorization;
-    const stHeaders = typeof stContext?.getRequestHeaders === 'function' ? stContext.getRequestHeaders() : {};
-    Object.assign(headers, stHeaders);
-    const slots = {
-      prompt: finalPrompt,
-      negative_prompt: finalNeg,
-      width: effWidth,
-      height: effHeight,
-      steps: effSteps,
-      cfg: effScale,
-      scale: effScale,
-      model_name: chCfg.model || '',
-      seed: effSeed,
-    };
-    const fillWorkflow = (val) => {
-      if (Array.isArray(val)) return val.map(fillWorkflow);
-      if (val && typeof val === 'object') {
-        return Object.fromEntries(Object.entries(val).map(([k, v]) => [k, fillWorkflow(v)]));
-      }
-      if (typeof val !== 'string') return val;
-      const exact = /^%([a-z_]+)%$/i.exec(val);
-      if (exact && Object.hasOwn(slots, exact[1].toLowerCase())) return slots[exact[1].toLowerCase()];
-      return val.replace(/%([a-z_]+)%/gi, (full, name) => (Object.hasOwn(slots, name.toLowerCase()) ? String(slots[name.toLowerCase()]) : full));
-    };
-    let parsedWorkflow = null;
+  } else if (targetChannel === 'comfy' && chCfg.comfyWorkflow) {
     try {
-      parsedWorkflow = fillWorkflow(JSON.parse(chCfg.comfyWorkflow));
-    } catch {
-      return { ok: false, code: 'BAD_COMFY_WORKFLOW', message: 'ComfyUI 工作流 JSON 格式无效，请检查后重试' };
+      const adapter = await import('./comfy_workflow.js');
+      ({endpoint,bodyPayload,directJob,effModel} = adapter.prepareComfy({
+        base,chCfg,stContext,headers,finalPrompt,finalNeg,effWidth,effHeight,effSteps,effScale,effSeed
+      }));
+    } catch (err) {
+      return {ok:false,code:err.code || 'BAD_COMFY_WORKFLOW',message:err.message};
     }
-    bodyPayload = {
-      url: base,
-      prompt: JSON.stringify(parsedWorkflow),
-      negative_prompt: finalNeg,
-      width: effWidth,
-      height: effHeight,
-      steps: effSteps,
-      cfg_scale: effScale,
-      seed: effSeed,
-      model: chCfg.model || undefined,
-    };
   } else {
     // comfy(直连) / chatu8 / baibai 通用 JSON 生图接口
     bodyPayload = {
@@ -1356,7 +1319,8 @@ export async function executeImageGeneration({
     if (abortedByUser) {
       return { ok: false, code: 'ABORTED', message: `生图渠道 ${targetChannel} 请求已取消` };
     }
-    const resp = await doFetch(trimmedEndpoint, {
+    onProgress?.(directJob ? '正在提交至 ComfyUI' : '已提交请求，等待生图服务返回');
+    const resp = directJob ? await directJob({headers,fetchImpl:doFetch,signal:reqController?.signal,progress:onProgress}) : await doFetch(trimmedEndpoint, {
       method: 'POST',
       headers,
       body: editForm || JSON.stringify(bodyPayload),
@@ -1390,9 +1354,12 @@ export async function executeImageGeneration({
       return {
         ok: false,
         code: 'UPSTREAM_ERROR',
-        message: `生图渠道 ${targetChannel} 返回异常（HTTP ${resp?.status ?? 'unknown'}）${safeDetail ? `：${safeDetail}` : ''}`,
+        message: targetChannel==='comfy'
+          ? `ComfyUI 生成失败（HTTP ${resp?.status ?? '未知'}）。请先检查连接和模型，再核对工作流节点与输出。${safeDetail}`
+          : `生图渠道 ${targetChannel} 返回异常（HTTP ${resp?.status ?? 'unknown'}）${safeDetail ? `：${safeDetail}` : ''}`,
       };
     }
+    onProgress?.('正在校验图片');
     const contentType = String(resp.headers?.get?.('content-type') || '').toLowerCase();
     if (contentType.includes('text/html') || contentType.includes('application/xhtml')) {
       return {
@@ -1433,6 +1400,10 @@ export async function executeImageGeneration({
       }
     } else {
       json = await resp.json();
+    }
+    if (targetChannel === 'comfy' && typeof json?.data === 'string') {
+      const {decodeComfy} = await import('./comfy_workflow.js');
+      return decodeComfy(json,encodeBinaryImage,MAX_GALLERY_DATA_URL_CHARS);
     }
     let imageUrl = '';
     if (isWaveSpeed) {
@@ -1521,6 +1492,8 @@ export async function executeImageGeneration({
     if (timedOut) {
       return { ok: false, code: 'TIMEOUT', message: `生图渠道 ${targetChannel} 请求超时` };
     }
+    if (directJob && err?.code?.startsWith?.('COMFY_')) return {ok:false,code:err.code,message:err.message};
+    if (directJob) return {ok:false,code:'NETWORK_ERROR',message:'直连 ComfyUI 失败，请核对地址和浏览器跨域限制，或勾选酒馆代理。'};
     const safeMsg = String(err?.message || '网络异常').replace(MEDIA_ERR_SECRET_RE, '[REDACTED]');
     return {
       ok: false,

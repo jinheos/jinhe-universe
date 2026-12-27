@@ -446,7 +446,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
   const portraitChannel = mediaConfig?.tasks?.portrait?.channel || mediaConfig?.cardProfiles?.[cardId]?.channel ||
     MEDIA_CHANNELS.find(id => {
       const c = mediaConfig?.channels?.[id];
-      return Boolean(c?.base || (id === 'comfy' && c?.useStProxy && c?.comfyWorkflow));
+      return id === 'comfy' ? Boolean(c?.comfyWorkflow || (c?.base && c.useStProxy === false)) : Boolean(c?.base);
     });
   const channelName = mediaConfig?.enabled && portraitChannel ? portraitChannel : '酒馆 /sd';
   const refHint = channelName === 'novel'

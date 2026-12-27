@@ -4180,6 +4180,7 @@ export function createJinheUniverseAPI({
           referenceType = '',
           stContext = null,
           fetchImpl = null,
+          onProgress = null,
         } = {},
         { requestId = null } = {},
       ) {
@@ -4233,6 +4234,7 @@ export function createJinheUniverseAPI({
           vault: mediaSecretVault,
           stContext: liveST,
           fetchImpl,
+          onProgress,
         });
         if (!res.ok) {
           return errResp(requestId, res.code || 'MEDIA_ERROR', res.message || '生图失败');
@@ -4480,7 +4482,7 @@ export function createJinheUniverseAPI({
         const isChannelReady = (cid) => {
           const c = cfg.channels?.[cid];
           if (!c) return false;
-          if (cid === 'comfy' && c.useStProxy) return Boolean(c.base || c.comfyWorkflow);
+          if (cid === 'comfy') return Boolean(c.comfyWorkflow || (c.base && c.useStProxy === false));
           return Boolean(c.base);
         };
         const effectiveChannel =

@@ -1,3 +1,4 @@
+import { createComfyControls } from './comfy_controls.js';
 /**
  * 金河宇宙 OS · 无人物双皮肤中枢抽屉 & 灵动行动胶囊
  *
@@ -141,6 +142,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
   let studioPreviewUrl = '';
   let studioLastResult = null;
   let studioGenerating = false;
+  let studioProgress = '';
   let studioGalleryFilter = '';
   let studioSubjectCacheKey = '';
   let studioSubjectData = null;
@@ -2353,7 +2355,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
             el('option', {
               value: cid,
               selected: studioChannel === cid,
-              text: `${cid}（${config.channels[cid]?.base ? '已配地址' : '未配地址'}）`,
+              text: cid==='comfy' ? (config.channels.comfy?.comfyWorkflow ? 'ComfyUI（已配工作流）':'ComfyUI（检查工作流）') : `${cid}（${config.channels[cid]?.base ? '已配地址' : '未配地址'}）`,
             }),
           ),
         ),
@@ -2421,10 +2423,12 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
           type: 'button',
           className: 'jh-btn jh-btn-primary',
           disabled: studioGenerating,
-          text: studioGenerating ? '正在生图中…' : '一键生图',
+          text: studioGenerating ? (studioProgress || '正在生图中…') : '一键生图',
+          'data-jh-generate':'studio',
           onClick: async () => {
             if (studioGenerating) return;
             studioGenerating = true;
+            studioProgress = '任务排队中…';
             render();
             try {
               const studioTask =
@@ -2439,6 +2443,12 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
                 characterSubject,
                 task: studioTask,
                 track: studioTrack,
+                onProgress: message => {
+                  if (!studioScope.isCurrent(getSession())) return;
+                  studioProgress = message;
+                  const button = document.querySelector('[data-jh-generate="studio"]');
+                  if (button?.disabled) button.textContent = message;
+                },
                 channel: studioTrack === 'channel' ? studioChannel : '',
                 prompt: posArea.value,
                 negativePrompt: negArea.value,
@@ -2462,6 +2472,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
               toast(`生图异常：${err?.message || '未知错误'}`, 'error');
             } finally {
               studioGenerating = false;
+              studioProgress = '';
               render();
             }
           },
@@ -2634,7 +2645,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
       novel: 'NovelAI (novel)',
       openai: 'OpenAI 兼容生图 (openai)',
       comfy: 'ComfyUI 本地/远程 (comfy)',
-      chatu8: 'Chatu8 渠道 (chatu8)',
+      chatu8: 'Chatu8 兼容 API（独立接口）',
       baibai: 'Baibai 渠道 (baibai)',
     };
     const taskLabels = {
@@ -2921,21 +2932,8 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
       let comfyControls = null;
       let comfyBlock = null;
       if (isComfy) {
-        const stProxyChk = el('input', { type: 'checkbox', checked: ch.useStProxy !== false });
-        const wfArea = el('textarea', {
-          className: 'jh-textarea',
-          rows: 3,
-          placeholder: '可选：粘贴 ComfyUI API Workflow JSON（支持 %prompt% / %negative_prompt% / %width% / %height% / %steps% / %cfg% / %model_name% 占位槽）',
-        });
-        wfArea.value = ch.comfyWorkflow || '';
-        comfyControls = { stProxyChk, wfArea };
-        comfyBlock = el('div', { className: 'jh-nai-block' }, [
-          el('label', { className: 'jh-check-inline' }, [
-            stProxyChk,
-            el('span', { text: '走酒馆 /api/sd/comfy 服务端代理（绕开浏览器 CORS，手机/局域网可用）' }),
-          ]),
-          el('label', { className: 'jh-param-field' }, [el('span', { text: 'ComfyUI 工作流 JSON（可选）' }), wfArea]),
-        ]);
+        comfyControls = createComfyControls({el,ch,baseIn,modelIn,modelList,keyIn});
+        comfyBlock = comfyControls.block;
       }
       inputs[cid] = { baseIn, modelIn, keyIn, methodSel, widthIn, heightIn, stepsIn, scaleIn, artistIn, posIn, negIn, naiControls, comfyControls };
       advancedBody.appendChild(
@@ -2943,7 +2941,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
           el('div', { className: 'jh-setting-row' }, [
             el('span', { className: 'jh-stone-head', text: channelLabels[cid] }),
             el('div', { className: 'jh-row-actions' }, [
-              el('span', { className: `jh-status-pill${keyPresence.channels[cid] ? ' is-ok' : ''}`, text: keyPresence.channels[cid] ? 'Key 已配' : '未配 Key' }),
+              el('span', { className: `jh-status-pill${keyPresence.channels[cid] ? ' is-ok' : ''}`, text: keyPresence.channels[cid] ? 'Key 已配' : isComfy ? '本地免 Key' : '未配 Key' }),
               cid === 'openai'
                 ? el('button', {
                     type: 'button',
@@ -2984,7 +2982,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
           el('div', { className: 'jh-inline-form' }, isNai ? [baseIn, naiModelSel, modelIn] : [baseIn, modelIn, modelList]),
           el('div', { className: 'jh-secret-row' }, [keyIn, eyeBtn]),
           el('div', { className: 'jh-param-grid' }, [
-            !isNai ? el('label', { className: 'jh-param-field' }, [el('span', { text: '请求协议' }), methodSel]) : null,
+            !isNai && !isComfy ? el('label', { className: 'jh-param-field' }, [el('span', { text: '请求协议' }), methodSel]) : null,
             el('label', { className: 'jh-param-field' }, [el('span', { text: '默认宽 (px)' }), widthIn]),
             el('label', { className: 'jh-param-field' }, [el('span', { text: '默认高 (px)' }), heightIn]),
             el('label', { className: 'jh-param-field' }, [el('span', { text: '步数 Steps' }), stepsIn]),
@@ -2992,6 +2990,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
           ]),
           naiBlock,
           comfyBlock,
+          cid === 'chatu8' ? el('div',{className:'jh-muted',text:'这里需要能直接返回图片的完整接口地址。要使用智绘姬的 ComfyUI，请在上方 ComfyUI 栏点击「读取智绘姬配置」。'}) : null,
           el('label', { className: 'jh-param-field' }, [el('span', { text: isNai ? '画师串（Artist Tags）' : '画师串 / 风格前缀（可选）' }), artistIn]),
           el('label', { className: 'jh-param-field' }, [el('span', { text: isNai ? '固定正向提示词 / 质量词' : '固定正向提示词（可选）' }), posIn]),
           el('label', { className: 'jh-param-field' }, [el('span', { text: isNai ? '固定负向提示词 / UC 词' : '固定负向提示词（可选）' }), negIn]),
@@ -3027,6 +3026,8 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
           className: 'jh-btn jh-btn-primary',
           text: '保存五渠道生图设置',
           onClick: async () => {
+            try { inputs.comfy?.comfyControls?.validate(); }
+            catch(err) { toast(err.message,'error'); return; }
             const channelsPatch = {};
             const channelKeysPatch = {};
             const tasksPatch = {};
@@ -3064,7 +3065,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
                     }
                   : {}),
               };
-              if (item.keyIn.value.trim()) {
+              if (!item.keyIn.disabled && item.keyIn.value.trim()) {
                 channelKeysPatch[cid] = item.keyIn.value.trim();
               }
             }
@@ -3072,7 +3073,8 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
               tasksPatch[job] = { ...(config.tasks?.[job] || {}), channel: taskInputs[job].value };
             }
             openMediaAdvanced = true;
-            await api.media.configure({ enabled: true, channels: channelsPatch, tasks: tasksPatch }, { channels: channelKeysPatch });
+            const saved=await api.media.configure({ enabled: true, channels: channelsPatch, tasks: tasksPatch }, { channels: channelKeysPatch });
+            if (!saved?.ok) {toast(saved?.error?.message||'生图设置未保存','error');return;}
             toast('五渠道生图设置已保存（含画师串、正负向与 NAI 参数，Key 已入独立密钥仓）');
             render();
           },

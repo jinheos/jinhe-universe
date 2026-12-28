@@ -338,7 +338,9 @@ function buildController({
     return list.filter((g) => !filter?.blocked(g) && !removed.some((p) => p.name === g.name));
   }
 
-  function pickGirlR2Photos(girlName, { preferTier = 'ecchi', count = 3 } = {}) {
+  const girlPhotoCursor = new Map();
+
+  function pickGirlR2Photos(girlName, { preferTier = 'ecchi', count = 3, excludeUrls = null } = {}) {
     const clean = String(girlName || '').replace(/^\d+_/, '').trim();
     if (!clean) return [];
     const order = preferTier === 'nsfw'
@@ -348,7 +350,7 @@ function buildController({
         : preferTier === 'cosplay'
           ? ['cosplay', 'ecchi', 'sfw']
           : ['ecchi', 'cosplay', 'sfw'];
-    const urls = [];
+    const pool = [];
     const seen = new Set();
     for (const tier of order) {
       const res = api?.media?.queryPack?.({
@@ -356,21 +358,43 @@ function buildController({
         character: clean,
         tier,
         allowNsfw: true,
-        limit: 40,
+        limit: 80,
       });
       if (res?.ok && Array.isArray(res.data)) {
         for (const it of res.data) {
           if (!it?.url || seen.has(it.url)) continue;
           seen.add(it.url);
-          urls.push(it.url);
-          if (urls.length >= count) return urls;
+          pool.push(it.url);
         }
       }
     }
-    if (urls.length === 0) {
+    if (pool.length === 0) {
       const fb = resolveCountyBuiltinPortrait(clean);
-      if (fb) urls.push(fb);
+      if (fb) pool.push(fb);
     }
+    if (pool.length === 0) return [];
+    const cursorKey = `${clean}::${preferTier}`;
+    const start = girlPhotoCursor.get(cursorKey) || 0;
+    const rotated = [];
+    for (let i = 0; i < pool.length; i += 1) {
+      rotated.push(pool[(start + i) % pool.length]);
+    }
+    const urls = [];
+    const excluded = excludeUrls instanceof Set ? excludeUrls : null;
+    for (const u of rotated) {
+      if (excluded && excluded.has(u)) continue;
+      urls.push(u);
+      if (excluded) excluded.add(u);
+      if (urls.length >= count) break;
+    }
+    if (urls.length < count) {
+      for (const u of rotated) {
+        if (urls.includes(u)) continue;
+        urls.push(u);
+        if (urls.length >= count) break;
+      }
+    }
+    girlPhotoCursor.set(cursorKey, (start + Math.max(1, urls.length)) % Math.max(1, pool.length));
     return urls.slice(0, count);
   }
 

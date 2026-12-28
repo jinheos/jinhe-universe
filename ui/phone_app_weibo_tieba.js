@@ -131,13 +131,17 @@ export function createWeiboTiebaController({
           cfg.customTextPrompts?.global || DEFAULT_APP_TEXT_PROMPTS.global,
           cfg.customTextPrompts?.weibo || DEFAULT_APP_TEXT_PROMPTS.weibo,
         ].filter(Boolean).join('\n');
+        const recentAuthors = (st.weibo.posts || []).slice(0, 14).map((x) => x.author).filter((x) => x && x !== '我');
+        const recentTopics = (st.weibo.hotList || []).slice(0, 10).map((x) => x.title).filter(Boolean);
         const res = await api.phone.generateSocialAppFeed({
           appId: topicName ? 'weibo_topic' : 'weibo',
           topic: topicName,
           count: cfg.batchCount,
           stylePreset: styleObj.label,
           customPrompt,
-          userAction: ecchiOn ? '偏真实县城夜生活与陌生擦边颜值穿搭风格' : '偏日常县城烟火气风格',
+          recentAuthors,
+          recentTopics,
+          userAction: ecchiOn ? '公域热搜多元吃瓜与陌生擦边颜值穿搭混合' : '公域县城民生烟火气与本地八卦风格',
         });
         if (!alive()) return;
         if (!res?.ok) {
@@ -158,13 +162,14 @@ export function createWeiboTiebaController({
               .filter((x) => x.title && !removed.has(x.title));
           }
           if (Array.isArray(payload.posts) && payload.posts.length > 0) {
+            const usedR2Urls = new Set();
             const mapped = payload.posts.map((p, idx) => {
               const author = String(p.author || '金河网友').trim();
               const isPreset = isPresetCastAuthor(author);
               const tierHint = String(p.tierHint || (ecchiOn ? 'ecchi' : 'sfw'));
               const imagePrompt = String(p.imagePrompt || '').trim();
               if (!isPreset) ensureStrangerProfile(scopeKey, { author, archetype: String(p.verified || '微博博主'), imagePrompt });
-              const r2Pics = isPreset ? pickGirlR2Photos(author, { preferTier: ecchiOn ? tierHint : 'sfw', count: 2 }) : [];
+              const r2Pics = isPreset ? pickGirlR2Photos(author, { preferTier: ecchiOn ? tierHint : 'sfw', count: 2, excludeUrls: usedR2Urls }) : [];
               const av = resolveSocialAuthorAvatar(scopeKey, { author });
               return {
                 id: `wb_ai_${Date.now()}_${idx}`,
@@ -1128,11 +1133,15 @@ export function createWeiboTiebaController({
                 cfg.customTextPrompts?.global || DEFAULT_APP_TEXT_PROMPTS.global,
                 cfg.customTextPrompts?.tieba || DEFAULT_APP_TEXT_PROMPTS.tieba,
               ].filter(Boolean).join('\n');
+              const recentAuthors = (st.tieba.threads || []).slice(0, 12).map((x) => x.author).filter((x) => x && x !== '我');
+              const recentTopics = (st.tieba.threads || []).slice(0, 8).map((x) => x.title).filter(Boolean);
               const res = await api?.phone?.generateSocialAppFeed?.({
                 appId: 'tieba',
                 topic: tiebaCategory === '全部' ? '' : tiebaCategory,
                 count: cfg.batchCount,
                 customPrompt,
+                recentAuthors,
+                recentTopics,
               });
               if (!alive()) return;
               if (!res?.ok) {

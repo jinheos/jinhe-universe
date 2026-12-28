@@ -529,12 +529,16 @@ export function createXhsDouyinController({
                   cfg.customTextPrompts?.global || DEFAULT_APP_TEXT_PROMPTS.global,
                   cfg.customTextPrompts?.xhs || DEFAULT_APP_TEXT_PROMPTS.xhs,
                 ].filter(Boolean).join('\n');
+                const recentAuthors = (st.xhs.notes || []).slice(0, 14).map((x) => x.author).filter((x) => x && x !== '我');
+                const recentTopics = (st.xhs.notes || []).slice(0, 8).map((x) => x.title).filter(Boolean);
                 const res = await api?.phone?.generateSocialAppFeed?.({
                   appId: 'xhs',
                   topic: xhsCategory === '发现' ? '' : xhsCategory,
                   count: cfg.batchCount,
                   stylePreset: styleObj.label,
                   customPrompt,
+                  recentAuthors,
+                  recentTopics,
                 });
                 if (!alive()) return;
                 if (!res?.ok) {
@@ -543,6 +547,7 @@ export function createXhsDouyinController({
                 }
                 const list = res.data?.payload?.notes || [];
                 if (list.length > 0) {
+                  const usedR2Urls = new Set();
                   updatePhoneSocialState(scopeKey, (s) => {
                     const mapped = list.map((n, i) => {
                       const author = String(n.author || '金河薯友').trim();
@@ -558,7 +563,7 @@ export function createXhsDouyinController({
                         content: String(n.content || ''),
                         imagePrompt,
                         tags: Array.isArray(n.tags) ? n.tags : ['金河同城'],
-                        photos: isPreset ? pickGirlR2Photos(author, { preferTier: ecchiOn ? tierHint : 'sfw', count: 3 }) : [],
+                        photos: isPreset ? pickGirlR2Photos(author, { preferTier: ecchiOn ? tierHint : 'sfw', count: 3, excludeUrls: usedR2Urls }) : [],
                         likes: Number(n.likes) || 320,
                         collects: Number(n.collects) || 88,
                         location: String(n.location || '金河县'),

@@ -11,7 +11,7 @@
 import { resolveCountyBuiltinPortrait } from '../core/county_portrait_pool.js';
 import { filterBlockedPortraits } from '../core/portrait_blacklist.js';
 import { STRANGER_PERSONAS } from '../core/phone_persona_pool.js';
-import { updatePhoneSocialState } from '../core/phone_social_store.js';
+import { loadPhoneSocialState, updatePhoneSocialState } from '../core/phone_social_store.js';
 import { describeAiRouteSource, savePhoneAiConfig } from '../core/phone_ai_hub.js';
 import {
   ensureStrangerProfile,
@@ -19,15 +19,27 @@ import {
   resolveSocialAuthorAvatar,
 } from './phone_media_slot.js';
 
-function pickGirlR2(api, name, preferTier = 'ecchi', count = 2) {
+const batchR2Cursor = new Map();
+
+function pickGirlR2(api, name, preferTier = 'ecchi', count = 2, usedUrls = null) {
   if (!isPresetCastAuthor(name)) return [];
   try {
     const res = api?.media?.queryPack?.({ cardId: 'jinhe.modern.county', character: name, allowNsfw: true, limit: 120 });
     const raw = res?.ok && Array.isArray(res.data) ? filterBlockedPortraits(res.data) : [];
     if (raw.length > 0) {
       const prio = raw.filter((it) => (it.tier || it.kind) === preferTier);
-      const pool = prio.length > 0 ? prio : raw;
-      return pool.slice(0, count).map((x) => x.url).filter(Boolean);
+      const pool = (prio.length > 0 ? prio : raw).map((x) => x.url).filter(Boolean);
+      const cKey = `${name}::${preferTier}`;
+      const start = batchR2Cursor.get(cKey) || 0;
+      const out = [];
+      for (let i = 0; i < pool.length && out.length < count; i += 1) {
+        const u = pool[(start + i) % pool.length];
+        if (usedUrls instanceof Set && usedUrls.has(u)) continue;
+        out.push(u);
+        if (usedUrls instanceof Set) usedUrls.add(u);
+      }
+      batchR2Cursor.set(cKey, (start + Math.max(1, out.length)) % Math.max(1, pool.length));
+      if (out.length > 0) return out;
     }
   } catch {}
   const fallback = resolveCountyBuiltinPortrait(name);
@@ -46,7 +58,20 @@ export async function runTownBatchRefresh({
   if (!api?.phone?.generateSocialAppFeed) {
     return { ok: false, error: '当前环境不支持社交 AI 生成' };
   }
-  const res = await api.phone.generateSocialAppFeed({ appId: 'town_batch', count: 2 });
+  const prevState = loadPhoneSocialState(scopeKey);
+  const recentAuthors = [
+    ...(prevState.weibo?.posts || []).slice(0, 5).map((x) => x.author),
+    ...(prevState.twitter?.tweets || []).slice(0, 5).map((x) => x.author),
+    ...(prevState.ins?.posts || []).slice(0, 5).map((x) => x.author),
+    ...(prevState.xhs?.notes || []).slice(0, 5).map((x) => x.author),
+  ].filter((x) => x && x !== '我');
+  const recentTopics = (prevState.weibo?.hotList || []).slice(0, 8).map((x) => x.title).filter(Boolean);
+  const res = await api.phone.generateSocialAppFeed({
+    appId: 'town_batch',
+    count: 2,
+    recentAuthors,
+    recentTopics,
+  });
   if (!res?.ok) {
     const msg = res?.error?.message || '全城动态批量生成失败';
     onToast(msg, 'warning');
@@ -54,6 +79,7 @@ export async function runTownBatchRefresh({
   }
   const data = res.data?.['pay' + 'load'] || {};
   const now = Date.now();
+  const usedR2Urls = new Set();
 
   const stats = { moments: 0, weibo: 0, tieba: 0, xhs: 0, twitter: 0, ins: 0, porn: 0 };
 
@@ -192,17 +218,20 @@ export async function runTownBatchRefresh({
         const handle = String(t.handle || `@${author.slice(0, 8)}_night`);
         const isPreset = isPresetCastAuthor(author);
         const imagePrompt = String(t.imagePrompt || '').trim();
-        if (!isPreset) ensureStrangerProfile(scopeKey, { author, handle, archetype: String(t.archetype || '深夜博主'), imagePrompt });
-        const photos = isPreset ? pickGirlR2(api, author, String(t.tierHint || 'ecchi'), 2) : [];
+        if (!isPreset) ensureStrangerProfile(scopeKey, { author, handle, archetype: String(t.archetype || 'X 综合网友'), imagePrompt });
+        const photos = isPreset ? pickGirlR2(api, author, String(t.tierHint || 'sfw'), 2, usedR2Urls) : [];
+        const isEcchi = t.feedTab === 'ecchi' || t.category === 'sensual' || t.tierHint === 'nsfw';
         return {
           id: `tw_b_${now}_${i}`,
           author,
           handle,
-          archetype: String(t.archetype || '深夜博主'),
+          archetype: String(t.archetype || 'X 综合网友'),
+          category: String(t.category || (isEcchi ? 'sensual' : 'life')),
+          feedTab: isEcchi ? 'ecchi' : 'foryou',
           imagePrompt,
           avatar: resolveSocialAuthorAvatar(scopeKey, { author, handle }),
-          verified: true,
-          isSensitive: true,
+          verified: Boolean(t.verified || isEcchi),
+          isSensitive: isEcchi,
           timeLabel: String(t.timeLabel || '刚刚'),
           content: String(t.content || ''),
           photos,

@@ -169,12 +169,18 @@ export function createOverseasAppsController({
       twBusy = true;
       rerender();
       try {
+        const isEcchiTab = twTab === 'ecchi';
+        const targetAppId = isEcchiTab ? 'twitter_ecchi' : 'twitter';
         const styleObj = PHONE_STYLE_PRESETS.find((x) => x.id === cfg.stylePreset) || PHONE_STYLE_PRESETS[0];
+        const recentAuthors = (st.twitter.tweets || []).slice(0, 14).map((x) => x.author).filter((x) => x && x !== '我');
+        const recentTopics = (st.twitter.tweets || []).slice(0, 8).map((x) => String(x.content || '').slice(0, 28)).filter(Boolean);
         const res = await api?.phone?.generateSocialAppFeed?.({
-          appId: 'twitter',
+          appId: targetAppId,
           count: cfg.batchCount,
           stylePreset: styleObj.label,
-          customPrompt: buildCustomPromptFor(scopeKey, 'twitter'),
+          customPrompt: buildCustomPromptFor(scopeKey, targetAppId),
+          recentAuthors,
+          recentTopics,
         });
         if (!alive()) return;
         if (!res?.ok) {
@@ -183,41 +189,47 @@ export function createOverseasAppsController({
         }
         const list = res.data?.payload?.tweets || res.data?.payload?.posts || [];
         if (list.length > 0) {
+          const usedR2Urls = new Set();
           const mapped = list.map((t, i) => {
             const author = String(t.author || STRANGER_PERSONAS[i % STRANGER_PERSONAS.length].name).trim();
             const handle = String(t.handle || `@${author.slice(0, 8)}_${10 + i}`);
             const isPreset = isPresetCastAuthor(author);
-            const tierHint = String(t.tierHint || 'ecchi');
+            const tierHint = String(t.tierHint || (isEcchiTab ? 'nsfw' : 'sfw'));
             const imagePrompt = String(t.imagePrompt || '').trim();
-            if (!isPreset) ensureStrangerProfile(scopeKey, { author, handle, archetype: String(t.archetype || '外网黄推福利博主'), imagePrompt });
+            const feedTab = isEcchiTab ? 'ecchi' : (t.feedTab === 'ecchi' ? 'ecchi' : 'foryou');
+            const category = String(t.category || (isEcchiTab ? 'sensual' : 'life'));
+            const isSensitive = isEcchiTab ? true : Boolean(t.isSensitive || category === 'sensual');
+            if (!isPreset) ensureStrangerProfile(scopeKey, { author, handle, archetype: String(t.archetype || (isEcchiTab ? '外网黄推福利博主' : 'X 综合网友')), imagePrompt });
             const photos = isPreset
-              ? pickGirlR2Photos(author, { preferTier: tierHint, count: 2 })
+              ? pickGirlR2Photos(author, { preferTier: tierHint, count: 2, excludeUrls: usedR2Urls })
               : [];
             return {
               id: `tw_ai_${Date.now()}_${i}`,
               author,
               handle,
-              archetype: String(t.archetype || '外网黄推福利博主'),
+              archetype: String(t.archetype || (isEcchiTab ? '外网黄推福利博主' : 'X 综合网友')),
+              category,
+              feedTab,
               imagePrompt,
               avatar: resolveSocialAuthorAvatar(scopeKey, { author, handle }),
-              verified: true,
-              isSensitive: true,
+              verified: isEcchiTab || Boolean(t.verified),
+              isSensitive,
               timeLabel: String(t.timeLabel || '刚刚'),
               content: String(t.content || ''),
               photos,
-              repliesCount: Number(t.repliesCount) || 42,
-              retweets: Number(t.retweets) || 78,
-              likes: Number(t.likes) || 980,
-              views: String(t.views || '3.8万'),
+              repliesCount: Number(t.repliesCount) || (isEcchiTab ? 42 : 14),
+              retweets: Number(t.retweets) || (isEcchiTab ? 78 : 19),
+              likes: Number(t.likes) || (isEcchiTab ? 980 : 210),
+              views: String(t.views || (isEcchiTab ? '3.8万' : '9,420')),
               replies: Array.isArray(t.replies) ? t.replies : [],
             };
           });
           if (cfg.mode === 'auto_ai') {
-            for (const item of mapped.slice(0, Math.min(2, mapped.length))) {
+            for (const item of mapped.filter((x) => x.imagePrompt || x.isSensitive).slice(0, 2)) {
               const g = await generatePhoneAppImage({
                 api,
                 scopeKey,
-                appLabel: 'X 黄推福利自拍',
+                appLabel: isEcchiTab ? 'X 黄推福利自拍' : 'X 综合配图',
                 actorName: item.author,
                 caption: item.content,
                 imagePrompt: item.imagePrompt,
@@ -231,10 +243,11 @@ export function createOverseasAppsController({
             }
           }
           updatePhoneSocialState(scopeKey, (s) => {
-            s.twitter.tweets = [...mapped, ...(s.twitter.tweets || [])].slice(0, 32);
+            s.twitter.tweets = [...mapped, ...(s.twitter.tweets || [])].slice(0, 48);
             return s;
           });
-          onToast(`已按自定义设定刷出 ${mapped.length} 条全新 X 推文`, 'info');
+          if (twTab === 'bookmarked') twTab = 'foryou';
+          onToast(`已刷出 ${mapped.length} 条${isEcchiTab ? '「福利黄推」高辣推文' : '「For you」综合信息流'}`, 'info');
         }
       } finally {
         twBusy = false;
@@ -299,6 +312,15 @@ export function createOverseasAppsController({
         rerender,
       });
 
+      const catLabelMap = {
+        mood: '碎碎念',
+        meme: '热梗吃瓜',
+        debate: '热点热议',
+        life: '生活探店',
+        sensual: '高辣福利',
+      };
+      const catBadge = catLabelMap[String(tw.category || '').toLowerCase()] || (tw.feedTab === 'ecchi' ? '高辣福利' : '');
+
       return h(doc, 'article', { className: 'jh-tw-card' }, [
         h(doc, 'div', { className: 'jh-tw-row' }, [
           av ? h(doc, 'img', { src: av, alt: tw.author, className: 'jh-tw-av' }) : h(doc, 'span', { className: 'jh-tw-av is-fallback', text: tw.author.slice(0, 1) }),
@@ -307,6 +329,7 @@ export function createOverseasAppsController({
               h(doc, 'strong', { text: tw.author }),
               tw.verified ? h(doc, 'span', { className: 'jh-tw-bluev', text: '✓' }) : null,
               h(doc, 'span', { className: 'jh-tw-handle', text: `${tw.handle || ''} · ${tw.timeLabel || ''}` }),
+              catBadge ? h(doc, 'span', { className: 'jh-archetype-chip', text: catBadge }) : null,
               tw.archetype ? h(doc, 'span', { className: 'jh-archetype-chip', text: tw.archetype }) : null,
             ]),
             h(doc, 'p', {
@@ -499,14 +522,20 @@ export function createOverseasAppsController({
         h(doc, 'strong', { className: 'jh-tw-logo', text: '𝕏' }),
         h(doc, 'div', { className: 'jh-row-actions' }, [
           makeBatchPill(doc, scopeKey, rerender),
-          h(doc, 'button', { type: 'button', className: 'jh-tw-refresh-btn', disabled: twBusy, text: twBusy ? '刷推中…' : 'AI刷推', onClick: refreshTwitterAi }),
+          h(doc, 'button', {
+            type: 'button',
+            className: 'jh-tw-refresh-btn',
+            disabled: twBusy,
+            text: twBusy ? '刷推中…' : (twTab === 'ecchi' ? 'AI刷黄推' : 'AI刷综合'),
+            onClick: refreshTwitterAi,
+          }),
         ]),
       ]),
     );
     wrap.appendChild(
       h(doc, 'div', { className: 'jh-tw-underline-tabs' }, [
-        ['foryou', 'For you'],
-        ['ecchi', '福利黄推'],
+        ['foryou', 'For you · 综合'],
+        ['ecchi', '福利黄推 · 高辣'],
         ['bookmarked', 'Bookmarks'],
       ].map(([id, label]) =>
         h(doc, 'button', {
@@ -522,10 +551,27 @@ export function createOverseasAppsController({
     const list = twTab === 'bookmarked'
       ? tweets.filter((t) => bookSet.has(t.id))
       : twTab === 'ecchi'
-        ? tweets.filter((t) => t.isSensitive || (t.photos && t.photos.length > 0))
-        : tweets;
+        ? tweets.filter((t) => t.feedTab === 'ecchi' || (t.feedTab !== 'foryou' && t.isSensitive))
+        : tweets.filter((t) => t.feedTab === 'foryou' || t.isMine || (!t.feedTab && !t.isSensitive));
+    const tabDesc = twTab === 'ecchi'
+      ? '高辣福利专区：独立陌生福利姬、反差女大、战服私房与门槛暗语（每条不同博主）'
+      : twTab === 'bookmarked'
+        ? '已收藏书签：你标记保存的推文都在这里'
+        : 'For you 综合流：全城吃瓜、情绪碎碎念、网络热梗、生活日常与极少量轻擦边';
+    scroll.appendChild(h(doc, 'div', {
+      className: 'jh-tw-channel-hint',
+      style: 'padding:8px 12px;font-size:11px;color:rgba(255,255,255,0.62);border-bottom:1px solid rgba(255,255,255,0.08);',
+      text: tabDesc,
+    }));
     for (const tw of list) scroll.appendChild(renderTweetCard(tw));
-    if(!st.twitter.tweets?.length)scroll.prepend(h(doc,'div',{className:'jh-phone-empty',text:'还没有内容。点上方 AI 刷新生成一批，可能使用模型额度。'}));
+    if (list.length === 0) {
+      const emptyMsg = twTab === 'bookmarked'
+        ? '还没有收藏任何推文，在推文底部点「书签」即可收藏。'
+        : twTab === 'ecchi'
+          ? '「福利黄推」专区暂无内容。点右上角「AI刷黄推」生成一批独立高辣福利推文。'
+          : '「For you」综合流暂无内容。点右上角「AI刷综合」生成一批鱼龙混杂的真实广场推文。';
+      scroll.appendChild(h(doc, 'div', { className: 'jh-phone-empty', text: emptyMsg }));
+    }
     wrap.appendChild(scroll);
 
     // 真实 X 右下角悬浮蓝色 + 发推 FAB
@@ -796,16 +842,21 @@ export function createOverseasAppsController({
               rerender();
               try {
                 const styleObj = PHONE_STYLE_PRESETS.find((x) => x.id === cfg.stylePreset) || PHONE_STYLE_PRESETS[0];
+                const recentAuthors = (st.ins.posts || []).slice(0, 14).map((x) => x.author).filter((x) => x && x !== '我');
+                const recentTopics = (st.ins.posts || []).slice(0, 8).map((x) => String(x.caption || '').slice(0, 28)).filter(Boolean);
                 const res = await api?.phone?.generateSocialAppFeed?.({
                   appId: 'ins',
                   count: cfg.batchCount,
                   stylePreset: styleObj.label,
                   customPrompt: buildCustomPromptFor(scopeKey, 'ins'),
+                  recentAuthors,
+                  recentTopics,
                 });
                 if (!alive()) return;
                 if (!res?.ok) return onToast(res?.error?.message || 'AI 刷新 Instagram 失败', 'error');
                 const list = res.data?.payload?.posts || [];
                 if (list.length > 0) {
+                  const usedR2Urls = new Set();
                   const mapped = list.map((p, i) => {
                     const author = String(p.author || STRANGER_PERSONAS[(i + 4) % STRANGER_PERSONAS.length].name).trim();
                     const handle = String(p.handle || `${author.slice(0, 8)}.ig`);
@@ -813,7 +864,7 @@ export function createOverseasAppsController({
                     const imagePrompt = String(p.imagePrompt || '').trim();
                     if (!isPreset) ensureStrangerProfile(scopeKey, { author, handle, archetype: String(p.archetype || '氛围感穿搭博主'), imagePrompt });
                     const photos = isPreset
-                      ? pickGirlR2Photos(author, { preferTier: String(p.tierHint || 'ecchi'), count: 3 })
+                      ? pickGirlR2Photos(author, { preferTier: String(p.tierHint || 'ecchi'), count: 3, excludeUrls: usedR2Urls })
                       : [];
                     return {
                       id: `ins_ai_${Date.now()}_${i}`,
@@ -1348,24 +1399,29 @@ export function createOverseasAppsController({
               rerender();
               try {
                 const styleObj = PHONE_STYLE_PRESETS.find((x) => x.id === cfg.stylePreset) || PHONE_STYLE_PRESETS[0];
+                const recentAuthors = (st.porn.videos || []).slice(0, 12).map((x) => x.uploader || x.actor).filter(Boolean);
+                const recentTopics = (st.porn.videos || []).slice(0, 8).map((x) => x.title).filter(Boolean);
                 const res = await api?.phone?.generateSocialAppFeed?.({
                   appId: 'porn',
                   topic: pornCat === '全部' ? '' : pornCat,
                   count: cfg.batchCount,
                   stylePreset: styleObj.label,
                   customPrompt: buildCustomPromptFor(scopeKey, 'porn'),
+                  recentAuthors,
+                  recentTopics,
                 });
                 if (!alive()) return;
                 if (!res?.ok) return onToast(res?.error?.message || 'AI 刷新暗网影院失败', 'error');
                 const list = res.data?.payload?.videos || [];
                 if (list.length > 0) {
+                  const usedR2Urls = new Set();
                   const mapped = list.map((v, i) => {
                     const actor = String(v.actor || STRANGER_PERSONAS[(i + 6) % STRANGER_PERSONAS.length].name).trim();
                     const isPreset = isPresetCastAuthor(actor);
                     const imagePrompt = String(v.imagePrompt || '').trim();
                     if (!isPreset) ensureStrangerProfile(scopeKey, { author: actor, archetype: String(v.archetype || '暗网新晋女主'), imagePrompt });
                     const frames = isPreset
-                      ? pickGirlR2Photos(actor, { preferTier: 'nsfw', count: 3 })
+                      ? pickGirlR2Photos(actor, { preferTier: 'nsfw', count: 3, excludeUrls: usedR2Urls })
                       : [];
                     return {
                       id: `ph_ai_${Date.now()}_${i}`,

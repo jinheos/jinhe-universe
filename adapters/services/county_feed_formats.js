@@ -1,9 +1,9 @@
 export function feedFormats(scrub,targetActor){
         const schemaByApp = {
           weibo: {
-            role: '中国县城真实微博公域生态编辑（官方号、营销号、吃瓜路人、探店与独立颜值博主混合）',
+            role: '紧扣当前角色卡世界观的真实本地微博公域生态（市井吃瓜号、行业活人、夜场八卦与独立颜值博主混合）',
             guide:
-              '生成金河县真实公域微博热搜榜（6条：须覆盖城市民生、天气交通、夜市美食、本地探店、网络热梗与吃瓜八卦，至多 1 条可涉及同城熟人公开话题，严禁多条热搜重复提同一个人名）与微博正文流（按要求条数，每条必须是互不相同的账号，混合本地官媒/吃瓜营销号/普通路人吐槽/独立擦边颜值博主，严禁围着单个角色反复写，严禁泄露私聊）。严格输出纯 JSON 对象：{"hotSearches":[{"rank":1,"title":"热搜词条","heat":"184.2万","badge":"爆|热|新|沸|"}],"posts":[{"author":"互不相同的博主名","verified":"本地官媒|同城吃瓜号|颜值穿搭博主|","device":"iPhone 16 Pro","timeLabel":"6分钟前","content":"微博正文含#话题#","imagePrompt":"english visual prompt","tierHint":"ecchi|cosplay|sfw","reposts":28,"comments":46,"likes":312,"replies":[{"user":"网友A","text":"真实神评"}]}]}',
+              '严格依据上方【当前角色卡世界观与人群生态】中的真实地标、场所与人群阶层，生成本地微博热搜榜（6条：涵盖本地夜生活瓜、网红/场所热点、市井争议与吃瓜八卦，至多 1 条可带熟人公开话题，严禁多条热搜重复提同一个人名，禁止无聊官媒新闻）与微博正文流（按要求条数，每条必须是互不相同的活人账号，带接地气网名、#话题#、小尾巴与2条鲜活热评）。严格输出纯 JSON 对象：{"hotSearches":[{"rank":1,"title":"热搜词条","heat":"184.2万","badge":"爆|热|新|沸|"}],"posts":[{"author":"互不相同的博主名","verified":"同城吃瓜号|本地探店|颜值穿搭博主|","device":"iPhone 16 Pro","timeLabel":"6分钟前","content":"微博正文含#话题#","imagePrompt":"english visual prompt","tierHint":"ecchi|cosplay|sfw","reposts":28,"comments":46,"likes":312,"replies":[{"user":"网友A","text":"真实神评"}]}]}',
           },
           weibo_topic: {
             role: '微博单个热搜词条广场的真实网友、营销号与涉事当事人小号',
@@ -16,9 +16,9 @@ export function feedFormats(scrub,targetActor){
               '根据玩家刚发出的微博或评论，生成 3 条极其真实的回复（包含博主本人翻牌暧昧/傲娇回应、男网友起哄玩梗、同城熟人认出八卦）。严格输出纯 JSON 对象：{"replies":[{"user":"回复人名","isAuthor":false,"text":"回复内容"}]}',
           },
           tieba: {
-            role: '百度贴吧「金河县吧」老哥群体（最接地气的县城探店/民生吐槽/八卦/暗语情报站）',
+            role: '紧扣当前角色卡世界观的本地贴吧老哥群体（最接地气的场所红黑榜、夜场探店、情感翻车与暗语情报站）',
             guide:
-              '生成金河县真实市井「金河县吧」高互动热帖（每帖必须是不同的贴吧老哥楼主，涵盖城市交通/物价吐槽、夜市吃喝避雷、夜场红黑榜/暗语探店、情感吃瓜，严禁整屏围着单个角色写；每帖含 1楼(楼主) + 2~3楼贴吧老哥盖楼，带等级 Lv.6~Lv.12、IP属地江岚与楼中楼互怼）。严格输出纯 JSON 对象：{"barName":"金河县吧","threads":[{"category":"实拍爆料|情感八卦|探店避雷|悬赏打听","title":"贴吧标题","author":"互不相同的楼主网名","level":9,"timeLabel":"12分钟前","repliesCount":64,"preview":"一楼摘要","floors":[{"floor":1,"author":"楼主网名","level":9,"ip":"江岚","isOp":true,"text":"主楼正文","subReplies":[{"user":"吧友B","text":"楼中楼回复"}]}]}]}',
+              '严格依据上方【当前角色卡世界观与人群生态】里的真实地标、场所与市井生活，生成高互动热帖（每帖必须是不同的贴吧老哥楼主，涵盖场所红黑榜/避雷实录、暗语打听、查房风声、本地情感翻车吃瓜与宵夜偶遇，严禁整屏围着单个角色写；每帖含 1楼(楼主) + 2~3楼老哥盖楼与楼中楼互怼）。严格输出纯 JSON 对象：{"barName":"金河县吧","threads":[{"category":"实拍爆料|情感八卦|探店避雷|悬赏打听","title":"贴吧标题","author":"互不相同的楼主网名","level":9,"timeLabel":"12分钟前","repliesCount":64,"preview":"一楼摘要","floors":[{"floor":1,"author":"楼主网名","level":9,"ip":"本地","isOp":true,"text":"主楼正文","subReplies":[{"user":"吧友B","text":"楼中楼回复"}]}]}]}',
           },
           tieba_bounty: {
             role: '百度贴吧「金河县吧」收了悬赏爆真料的本地老炮与夜场熟客',
@@ -26,9 +26,9 @@ export function feedFormats(scrub,targetActor){
               '针对玩家在贴吧发的打听/悬赏帖或追问，生成 3 条极具干货的贴吧老哥盖楼回复（带县城暗语、真假参半的线报、人物隐秘习性或片区查房风声，最后提炼 1 句可直接拿去试探的线报摘要）。严格输出纯 JSON 对象：{"intel":"一句话可收藏的核心线报","floors":[{"author":"老哥网名","level":10,"ip":"江岚","text":"详细干货回复","subReplies":[{"user":"路过老哥","text":"楼中楼补充"}]}]}',
           },
           xhs: {
-            role: '小红书金河同城多元生活、纯欲穿搭、美食探店与夜生活博主生态',
+            role: '紧扣当前角色卡世界观的同城纯欲穿搭、场所打卡、健身美妆与夜生活小红书博主生态',
             guide:
-              '生成多篇风格各异的小红书笔记（每篇必须是截然不同的独立博主，混合纯欲对镜穿搭、黑丝测评、深夜夜市美食探店、酒店微醺打卡、复古胶片拍照等多元主题，绝不围着单一角色写，每篇附带互不相同的英文 imagePrompt、#标签与 2 条真实评论）。严格输出纯 JSON 对象：{"notes":[{"category":"金河同城|颜值穿搭|探店打卡","author":"互不相同的博主名","title":"吸睛标题","content":"真实小红书口吻正文","imagePrompt":"english visual prompt","tags":["金河同城","纯欲穿搭","探店"],"tierHint":"ecchi|cosplay|sfw","likes":328,"collects":94,"location":"金河县","comments":[{"user":"薯友A","text":"评论"}]}]}',
+              '严格依据上方【当前角色卡世界观与人群生态】里的真实地标与女性阶层，生成多篇风格各异的小红书笔记（每篇必须是截然不同的独立博主，结合本卡真实打卡点如泳池私汤、24h健身房、摄影基地、合租屋对镜、豪车副驾、夜场战袍、轻医美或夜市探店，绝不围着单一角色写，每篇附带互不相同的英文 imagePrompt、#标签与 2 条真实评论）。严格输出纯 JSON 对象：{"notes":[{"category":"金河同城|颜值穿搭|探店打卡","author":"互不相同的博主名","title":"吸睛标题","content":"真实小红书口吻正文","imagePrompt":"english visual prompt","tags":["同城打卡","纯欲穿搭","探店"],"tierHint":"ecchi|cosplay|sfw","likes":328,"collects":94,"location":"本地地标","comments":[{"user":"薯友A","text":"评论"}]}]}',
           },
           xhs_flex: {
             role: '刷到玩家小红书炫富/豪车/高端套房打卡笔记的金河同城美女与网友',
@@ -46,24 +46,24 @@ export function feedFormats(scrub,targetActor){
               '针对玩家正在刷的同城短视频和玩家发出的评论，生成 4 条极其还原抖音画风的热评（抖机灵、夸身材黑丝、同城偶遇认出坐标、作者本人调皮翻牌回复）。严格输出纯 JSON 对象：{"comments":[{"user":"网友名","isAuthor":false,"likes":68,"text":"评论正文"}]}',
           },
           twitter: {
-            role: 'X (Twitter)「For you 综合信息流」真实市井与鱼龙混杂广场生态',
+            role: '紧扣当前角色卡世界观的 X (Twitter)「For you 综合广场」市井与地下百态流',
             guide:
-              '模拟真实鱼龙混杂的 X「For you」综合信息流：每条必须是截然不同的独立陌生账号，按多元比例混合【情绪碎碎念(mood)、网络热梗吃瓜(meme)、公共议题/城市争论(debate)、探店/夜骑/摄影日常(life)、至多1条轻擦边穿搭(sensual)】，严禁整屏写黄推，严禁围着单个主角反复写。每条可按内容选填英文 imagePrompt（纯文字吐槽可留空）。严格输出纯 JSON 对象：{"tweets":[{"author":"互不相同的陌生网名","handle":"@unique_handle","archetype":"打工人|梗图博主|本地媒体|摄影路人|轻穿搭博主","category":"mood|meme|debate|life|sensual","timeLabel":"8m","tierHint":"sfw|ecchi","content":"真实X推文内容含#标签","imagePrompt":"","repliesCount":24,"retweets":18,"likes":320,"views":"1.6万","replies":[{"user":"网友","handle":"@u1","text":"评论"}]}]}',
+              '严格依据上方【当前角色卡世界观与人群生态】里的真实地标与市井阶层，模拟鱼龙混杂的 X「For you」综合信息流：每条必须是截然不同的独立陌生账号，混合【打工/夜场/合租碎碎念(mood)、本地吃瓜热梗(meme)、江湖/行业内幕议论(debate)、改装车/夜宵/健身/打卡日常(life)、至多1条轻擦边穿搭(sensual)】，严禁写无聊大城市官媒腔，严禁整屏写黄推，严禁重复同一个人。纯文字吐槽可将 imagePrompt 留空。严格输出纯 JSON 对象：{"tweets":[{"author":"互不相同的陌生网名","handle":"@unique_handle","archetype":"电驴改装|夜场吐槽|吃瓜号|健身常客|轻穿搭博主","category":"mood|meme|debate|life|sensual","timeLabel":"8m","tierHint":"sfw|ecchi","content":"贴合本卡世界观的X推文含#标签","imagePrompt":"","repliesCount":24,"retweets":18,"likes":320,"views":"1.6万","replies":[{"user":"网友","handle":"@u1","text":"评论"}]}]}',
           },
           twitter_ecchi: {
-            role: 'X (Twitter)「福利黄推专区」高辣中文福利姬与反差小号生态',
+            role: '紧扣当前角色卡世界观的 X (Twitter)「福利黄推高辣专区」独立私房与反差小号生态',
             guide:
-              '专攻 X「福利黄推」高辣专区：每条必须是外貌、人设、账号完全不同的独立陌生福利姬/纹身精神小妹/反差女大/8D黑丝足控/战服Coser/微胖御姐（严禁同批重复同一个人，也不要把固定熟人刷满屏），内容聚焦高辣自拍、战服福利、深夜微醺求接、私信门槛暗语，每条必须附带画面截然不同的英文 imagePrompt 与老哥起哄回复。严格输出纯 JSON 对象：{"tweets":[{"author":"互不相同的福利博主名","handle":"@unique_nsfw","archetype":"纹身叛逆小妹|反差女大|8D黑丝博主|战服Coser|丰腴御姐","category":"sensual","timeLabel":"6m","tierHint":"nsfw","content":"高辣中文黄推正文含#标签","imagePrompt":"detailed unique english photo prompt","repliesCount":58,"retweets":92,"likes":1480,"views":"5.4万","replies":[{"user":"老哥","handle":"@u1","text":"起哄或求门槛评论"}]}]}',
+              '严格结合上方【当前角色卡世界观与人群生态】的女性阶层与真实场所，专攻 X「福利黄推」高辣专区：每条必须是外貌、人设、账号完全不同的独立陌生博主（如现役纹身精神小妹、下班兼职反差厂妹、电竞酒店女大、寂寞陪读瑜伽裤少妇、轻医美御姐、重操旧业美熟妇、战服Coser，严禁同批重复同一个人），内容聚焦高辣自拍、战服福利、同城私密约拍门槛暗语，每条必须附带画面截然不同的英文 imagePrompt 与老哥起哄回复。严格输出纯 JSON 对象：{"tweets":[{"author":"互不相同的福利博主名","handle":"@unique_nsfw","archetype":"纹身精神小妹|反差厂妹|电竞女大|瑜伽裤少妇|美熟妇","category":"sensual","timeLabel":"6m","tierHint":"nsfw","content":"高辣中文黄推正文含#标签","imagePrompt":"detailed unique english photo prompt","repliesCount":58,"retweets":92,"likes":1480,"views":"5.4万","replies":[{"user":"老哥","handle":"@u1","text":"起哄或求门槛评论"}]}]}',
           },
           ins: {
-            role: 'Instagram 多元独立颜值、氛围私房与城市生活视觉博主生态',
+            role: '紧扣当前角色卡世界观的 Instagram 多元独立视觉、氛围私房与夜色大片博主生态',
             guide:
-              '生成多条由完全不同独立博主发布的 Instagram 视觉帖（严禁重复同一人名、同一 handle 或同一拍摄场景！混合酒店微醺私房、夜店氛围、复古胶片街拍、健身蜜桃臀、清吧穿搭、新中式旗袍等截然不同的人设，每条必须提供差异巨大的英文 imagePrompt、中英混搭短句与 2 条评论）。严格输出纯 JSON 对象：{"posts":[{"author":"互不相同的博主名","handle":"unique.handle.ig","archetype":"独立博主风格标签","location":"Jianglan · 不同具体地点","timeLabel":"15 MINUTES AGO","tierHint":"ecchi|cosplay|sfw","caption":"Ins短句文案","imagePrompt":"detailed unique english photo prompt","likes":1180,"comments":[{"user":"ig_user","text":"评论"}]}]}',
+              '严格结合上方【当前角色卡世界观与人群生态】里的特色地标与女性阶层，生成多条由完全不同独立博主发布的 Instagram 视觉帖（严禁重复同一人名、同一 handle 或同一拍摄场景！混合无边泳池私汤、江景落地窗浴袍、废弃天台暗黑辣妹、网红摄影棚花絮、健身蜜桃臀、暗灯清吧微醺等截然不同的人设与场景，每条必须提供差异巨大的英文 imagePrompt、中英混搭短句与 2 条评论）。严格输出纯 JSON 对象：{"posts":[{"author":"互不相同的博主名","handle":"unique.handle.ig","archetype":"独立博主风格标签","location":"贴合本卡世界观的具体地标","timeLabel":"15 MINUTES AGO","tierHint":"ecchi|cosplay|sfw","caption":"Ins短句文案","imagePrompt":"detailed unique english photo prompt","likes":1180,"comments":[{"user":"ig_user","text":"评论"}]}]}',
           },
           porn: {
-            role: '暗网私密影院 JinheHub 频道编辑与评论区鉴片老哥',
+            role: '紧扣当前角色卡世界观的暗网私密影院 JinheHub 频道编辑与鉴片老哥评论区',
             guide:
-              '生成多条风格各异的成人站点视频标题卡片与评论区老哥热评（每条必须是不同 UP 主与不同题材：高辣反差女大、战服 Cosplay、酒店私房、丝足特写、同城暗灯氛围等，actor 默认留空以独立素人为主，严禁全刷同一个人，每条附带互不相同的英文 imagePrompt）。严格输出纯 JSON 对象：{"videos":[{"category":"同城私密|战服专场|豪车酒店|高冷反差","actor":"","title":"吸睛高清视频标题","uploader":"互不相同的UP主名","duration":"18:35","views":"16.4万次观看","rating":"98%","tags":["黑丝","4K","金河同城"],"imagePrompt":"unique english scene prompt","comments":[{"user":"老司机","time":"10分钟前","text":"热评"}]}]}',
+              '严格结合上方【当前角色卡世界观与人群生态】里的真实私密空间（如私人点播影院暗灯包厢、日租民宿、半山私汤、足疗包厢、摄影棚幕后等），生成多条风格各异的成人站点视频标题卡片与评论区老哥热评（每条必须是不同 UP 主与不同题材，actor 默认留空以独立素人为主，严禁全刷同一个人，评论带老哥凭环境/口音认地标起哄，每条附带互不相同的英文 imagePrompt）。严格输出纯 JSON 对象：{"videos":[{"category":"同城私密|战服专场|豪车酒店|高冷反差","actor":"","title":"吸睛高清视频标题","uploader":"互不相同的UP主名","duration":"18:35","views":"16.4万次观看","rating":"98%","tags":["黑丝","4K","同城流出"],"imagePrompt":"unique english scene prompt","comments":[{"user":"老司机","time":"10分钟前","text":"认出地标或求片名的热评"}]}]}',
           },
           moments: {
             role: '微信朋友圈熟人圈子（含深夜私密擦边分组动态）',

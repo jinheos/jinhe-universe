@@ -2103,6 +2103,17 @@ export function createPhoneShell({
         text: `当前模式：${(PHONE_AI_ROUTE_MODES.find((m) => m.id === curAiCfg.routeMode) || PHONE_AI_ROUTE_MODES[0]).label}。关闭后停止手机对白和内容生成。生图与主剧情单独设置。`,
       }),
     );
+
+    if (typeof api?.phone?.getWorldbookSyncState === 'function') {
+      body.appendChild(el('div', { className: 'jh-phone-section-title', text: '本卡世界书联动（换不同角色卡自动换世界观）' }));
+      const wbBox = el('div', {
+        className: 'jh-phone-wb-sync-box',
+        dataset: { phoneWbSync: '1' },
+        style: 'padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);margin-bottom:10px;',
+      });
+      body.appendChild(wbBox);
+      import('./phone_wb_settings.js').then((m) => m.mountPhoneWorldbookSettingsSection({ container: wbBox, api, onToast: toast })).catch(() => {});
+    }
     if (isCounty) {
       body.appendChild(
         el('button', {

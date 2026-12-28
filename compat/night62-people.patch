@@ -1,0 +1,15 @@
+--- a/scripts/build_night62.py
++++ b/scripts/build_night62.py
+@@ -36,2 +36,12 @@
+     assert text.count(start)==1
++    people=(root.parents[2]/'01_通用插件/工程/core/county_people.js').read_text(encoding='utf8')
++    used='const used=new Set([...Object.keys(roster),...Object.keys(active)]);'
++    assert text.count(used)==1
++    text=text.replace(used,"const used=new Set([...Object.keys(roster),...Object.keys(active),...(state.collection.removed_presets||[])]);")
++    anchor='  const kernel={project,apply,initialize,'
++    assert text.count(anchor)==1
++    text=text.replace(anchor,people.replace('export function ', 'function ')+'''
++  const managePeople=(raw,action,rows)=>editCountyPeople(raw,action,rows,presets,validateWrite);
++  const kernel={peopleVersion:1,managePeople,project,apply,initialize,''')
++    card['extensions']['jinhe']['os7']['peopleVersion']=1
+     kernel['content']=text.replace(start,'''([id,b])=>{

@@ -1,3 +1,4 @@
+import {peopleManager} from './people_manager.js';
 /**
  * 金河宇宙 OS 7.5 · 6.1 全量 MVU 变量安全编辑器（纯 DOM，零 innerHTML）
  *
@@ -105,7 +106,7 @@ export function renderCountyControlConsole(container, { api, scopeKey = 'default
   if (!visibility && activeConsoleTab === 'presets') activeConsoleTab = 'scene';
 
   const tabDefs = [
-    ...(visibility ? [{ id: 'presets', label: `预设人物(${visibility.hidden.length}隐)` }] : []),
+    ...(visibility ? [{ id: 'presets', label: api.people&&visibility.peopleVersion===1?'本档人物管理':`预设人物(${visibility.hidden.length}隐)` }] : []),
     { id: 'scene', label: '🗣️ 方言与世界' },
     { id: 'player', label: '👤 主角/档案/物业' },
     { id: 'girl', label: `💗 人物全档(${snap?.activeGirls?.length || 0})` },
@@ -146,6 +147,11 @@ export function renderCountyControlConsole(container, { api, scopeKey = 'default
 
   // === Tab 0：预设人物显隐 ===
   if (activeConsoleTab === 'presets' && visibility) {
+    if(api.people&&visibility.peopleVersion===1){
+      root.appendChild(peopleManager(api,()=>{onChanged?.();rerender();},toast,true));
+      container.appendChild(root);
+      return;
+    }
     const hidden = new Set(visibility.hidden);
     const status = el('p', { className: 'jh-muted', role: 'status' });
     const list = el('div', { className: 'jh-vc-grid jh-vc-cast' });

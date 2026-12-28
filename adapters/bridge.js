@@ -64,8 +64,8 @@ import { buildScopeKey, createUnifiedEventBus } from '../core/event_bus.js';
 import { createBackupDoctorService } from './services/backup_doctor_service.js';
 import { createSessionMemory } from '../core/session_memory.js';
 import {jobHistory,scheduledModels} from './services/scheduled_models.js';
-import { COUNTY_PRESETS, VISIBILITY_KEY, scopedCountyFilter, visibilityScope } from '../core/county_visibility.js';
-import { createCountyWriteGuard, saveAndCheck } from './services/county_write_guard.js';
+import { COUNTY_PRESETS, scopedCountyFilter } from '../core/county_visibility.js';
+import { createCountyWriteGuard } from './services/county_write_guard.js';
 import { captureChatScope } from '../core/chat_scope.js';
 import {
   applySupplementToVault,
@@ -2822,54 +2822,17 @@ export function createJinheUniverseAPI({
         return {
           scopeKey, stamp: JSON.stringify([scopeKey, sessionEpoch, filter.hidden]),
           linked: ctx.declaration?.os7?.presetVisibility === 1,
-          hidden: filter.hidden,
+          peopleVersion: ctx.declaration?.os7?.peopleVersion,
+          hidden: filter.hidden.filter(id=>Object.hasOwn(COUNTY_PRESETS,id)),
           people: Object.entries(COUNTY_PRESETS).map(([id, name]) =>
             ({ id, name, hidden: filter.hidden.includes(id), deleted: Array.isArray(deleted) && deleted.includes(id) })),
         };
       }
 
-      async function setPresetVisibility({ stamp, hidden, requestId = null } = {}) {
-        const current = getPresetVisibility();
-        const ctx = getSessionContext();
-        const scope = captureChatScope(ctx);
-        const st = getSTContext();
-        const metadata = st?.chatMetadata;
-        if (!current || current.stamp !== stamp || !scope.isCurrent(ctx))
-          return errResp(requestId, 'STALE_TARGET', '当前存档或人物名单已变化，请重新打开人物管理。');
-        if (!Array.isArray(hidden) || hidden.some(id => !Object.hasOwn(COUNTY_PRESETS, id)))
-          return errResp(requestId, 'INVALID_PRESET', '只能选择当前卡的预设人物。');
-        if (!metadata || typeof st.saveChat !== 'function')
-          return errResp(requestId, 'NO_SAVE', '请先打开可以保存的单人聊天。');
-        if (changingCast || writes.isPending())
-          return errResp(requestId, 'WRITE_BUSY', '上一项修改还在保存，请稍后重试。');
-        const before = metadata[VISIBILITY_KEY];
-        const next = { ...before, [visibilityScope(ctx)]: [...new Set(hidden)] };
-        let timer;
-        changingCast = true;
-        try {
-          metadata[VISIBILITY_KEY] = next;
-          const timeout = Symbol();
-          const result = await Promise.race([saveAndCheck(st, st.saveChat, saved =>
-            JSON.stringify(saved[VISIBILITY_KEY]) === JSON.stringify(next)), new Promise(resolve => {
-            timer = setTimeout(() => resolve(timeout), 30000);
-          })]);
-          if (result === false || result?.ok === false) throw Error('save rejected');
-          if (result === timeout || result === 'uncertain' || !scope.isCurrent(getSessionContext()) || getSTContext()?.chatMetadata !== metadata ||
-              metadata[VISIBILITY_KEY] !== next)
-            return errResp(requestId, 'SAVE_UNCERTAIN', '保存期间发生切换或超时，请回原存档核对名单。');
-          if (ctx.declaration?.os7?.countyPhone?.stage>=2 && hidden.length)
-            await api.countyControl.freshPhone.refreshVisibility();
-          return okResp(requestId, getPresetVisibility());
-        } catch {
-          if (metadata[VISIBILITY_KEY] === next) {
-            if (before === undefined) delete metadata[VISIBILITY_KEY];
-            else metadata[VISIBILITY_KEY] = before;
-          }
-          return errResp(requestId, 'SAVE_FAILED', '名单保存失败，请重新打开检查。');
-        } finally {
-          clearTimeout(timer);
-          changingCast = false;
-        }
+      async function setPresetVisibility(options){
+        const {savePresets}=await import('./services/people_service.js');
+        return savePresets({api,getSessionContext,getSTContext,getPresetVisibility,writes,errResp,okResp,
+          busy:()=>changingCast,setBusy:v=>{changingCast=v;}},options);
       }
       let gameplaySvcInstance = null;
       let gameplaySvcPromise = null;
@@ -2979,6 +2942,11 @@ export function createJinheUniverseAPI({
       }]));
       return {
         freshPhone,
+        async peopleRequest(method,options){
+          const {peopleRequest}=await import('./services/people_service.js');
+          return peopleRequest({api,writes,getSessionContext,getSTContext,sessionEpoch,
+            busy:()=>changingCast,setBusy:v=>{changingCast=v;},method,options});
+        },
         getPresetFilter,
         getPresetVisibility,
         setPresetVisibility,
@@ -4873,7 +4841,7 @@ export function createJinheUniverseAPI({
           });
         }
         const visibility = api.countyControl.getPresetFilter();
-        if (visibility.active && cid === ctx.cardId) {
+        if (visibility.active && cid === api.characterStudio._resolveScopeId(null,ctx)) {
           for (const field of ['characters', 'hiddenActors']) {
             if (Array.isArray(roster[field])) roster[field] = roster[field].filter(row => !visibility.blocked(row));
           }
@@ -7785,7 +7753,7 @@ export function createJinheUniverseAPI({
             ? Math.trunc(Number(currentDay))
             : extractCurrentDayFromStatData(statData, currentFloor);
         const result = previewLivingWorldTurn(prevState, {
-          hiddenIds: api.countyControl.getPresetFilter(ctx).hidden,
+          castFilter: api.countyControl.getPresetFilter(ctx),
           cardId: cid,
           currentDay: resolvedDay,
           presentActorNames,
@@ -7837,7 +7805,7 @@ export function createJinheUniverseAPI({
             ? Math.trunc(Number(currentDay))
             : extractCurrentDayFromStatData(statData, currentFloor);
         const result = commitLivingWorldTurn(prevState, {
-          hiddenIds: api.countyControl.getPresetFilter(ctx).hidden,
+          castFilter: api.countyControl.getPresetFilter(ctx),
           cardId: cid,
           turnKey,
           currentDay: resolvedDay,
@@ -7894,7 +7862,7 @@ export function createJinheUniverseAPI({
             ? Math.trunc(Number(currentDay))
             : extractCurrentDayFromStatData(statData, currentFloor);
         const result = stepLivingWorldTurn(prevState, {
-          hiddenIds: api.countyControl.getPresetFilter(ctx).hidden,
+          castFilter: api.countyControl.getPresetFilter(ctx),
           cardId: cid,
           currentDay: resolvedDay,
           presentActorNames,
@@ -11620,5 +11588,9 @@ export function createJinheUniverseAPI({
     wrapMethodGate('bubbles', api.bubbles, 'confirmProposal', 'branchKey');
     wrapMethodGate('chronicle.auto', api.chronicle, 'runDiary', 'branchAnchor');
   }
+  api.people={
+    list:()=>api.countyControl.peopleRequest('list',{}),
+    change:options=>api.countyControl.peopleRequest('change',options),
+  };
   return api;
 }

@@ -83,7 +83,7 @@ export function createCountyWriteGuard({ getSTContext, getSessionContext, getEpo
     return !!last && last.revision === target.revision && matches(last, target);
   }
 
-  async function commit(target, data, { requestId = null, kind, saveLocal } = {}) {
+  async function commit(target, data, { requestId = null, kind, saveLocal, verifyLocal, nextCast } = {}) {
     const error = check(target, { requestId });
     if (error) return error;
     const { stCtx, vars, statData } = target;
@@ -103,7 +103,8 @@ export function createCountyWriteGuard({ getSTContext, getSessionContext, getEpo
         // 宿主在加载出错时可能永远不返回。超时不能证明落盘失败，也不能重放扣款。
         const timeout = Symbol('save timeout');
         const result = await Promise.race([
-          saveAndCheck(stCtx, save, (_, messages) => {
+          saveAndCheck(stCtx, save, (meta, messages) => {
+            if (verifyLocal && !verifyLocal(meta)) return false;
             const row = messages[target.floorIndex];
             const stored = row?.variables?.[target.swipeId]?.stat_data;
             if (!row || (row.swipe_id ?? 0) !== target.swipeId) return 'uncertain';
@@ -120,7 +121,7 @@ export function createCountyWriteGuard({ getSTContext, getSessionContext, getEpo
         if (result === false || result?.ok === false) throw new Error('save rejected');
       }
       const live = capture();
-      if (!matches(target, live, raw)) {
+      if (!matches(nextCast == null ? target : {...target,cast:nextCast}, live, raw)) {
         undo.length = 0;
         return errResp(requestId, 'SAVE_UNCERTAIN', '保存期间发生切换或变量变化，请回原聊天核对结果，勿重复提交。');
       }

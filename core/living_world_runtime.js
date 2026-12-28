@@ -185,12 +185,13 @@ export function stepLivingWorldTurn(
     campusStage = 0,
     luanhongUnlocked = false,
     hiddenIds = [],
+    castFilter = null,
     maxActors = 4,
   } = {},
 ) {
   const day = Math.max(1, Math.trunc(Number(currentDay) || 1));
   const state = ensureLivingWorldState(rawState, cardId);
-  const filter = countyFilter(cardId === 'jinhe.modern.county' ? hiddenIds : []);
+  const filter = castFilter || countyFilter(cardId === 'jinhe.modern.county' ? hiddenIds : []);
   // 涉及被隐藏者的固定合演暂停。原始事件和关系图保留，恢复后继续。
   const visible = state.arcs.filter(arc => !filter.hit(JSON.stringify(arc)));
   if (visible.length === 0) {

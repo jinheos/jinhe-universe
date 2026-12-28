@@ -1,3 +1,4 @@
+import {peopleManager} from '../people_manager.js';
 /**
  * 金河宇宙 OS · 人物管理与多形态立绘独立面板（v4.0.7 一期，纯 DOM，零 innerHTML）
  *
@@ -307,7 +308,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
   });
   rosterCard.appendChild(
     el('div', { className: 'jh-row-between' }, [
-      el('div', { className: 'jh-card-title', text: `人物名册（共 ${characters.length} 位）` }),
+      el('div', { className: 'jh-card-title', text: `全卡立绘名册（共 ${characters.length} 位）` }),
       el('div', { className: 'jh-char-add-row' }, [
         newNameInput,
         el('button', {
@@ -410,6 +411,7 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
   const controls = api.characterStudio.manageRoster &&
     rosterActions({ characters, hiddenActors, active, run: runRosterAction });
   if (controls) rosterCard.appendChild(controls.menu);
+  if(api.people)wrap.appendChild(peopleManager(api,onRefresh,toast));
   wrap.appendChild(rosterCard);
 
   if (!active) {

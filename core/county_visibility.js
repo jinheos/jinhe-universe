@@ -17,10 +17,14 @@ export const COUNTY_PRESETS = Object.freeze({
 export const VISIBILITY_KEY = 'jinheCountyVisibilityV1';
 export const VISIBILITY_NOTE = '本局仅允许当前可见的人物出场。历史中已隐去的旧识不再登场、传话或参与事件，不补全其姓名或身份。';
 
-export function countyFilter(ids = []) {
-  const hidden = Object.keys(COUNTY_PRESETS).filter(id => ids.includes(id));
-  const names = hidden.map(id => COUNTY_PRESETS[id]);
-  const tokens = [...hidden, ...names];
+export const PEOPLE_KEY='jinhePeopleV1';
+export function peopleScope(ctx) {
+  return JSON.stringify([ctx.cardId||ctx.cardName,ctx.chatKey,ctx.branchKey||'b.main']);
+}
+export function countyFilter(ids = [], extra = {}) {
+  const hidden = [...new Set([...Object.keys(COUNTY_PRESETS).filter(id => ids.includes(id)),...Object.keys(extra)])];
+  const names = [...new Set(hidden.flatMap(id=>[COUNTY_PRESETS[id],extra[id]?.name]).filter(Boolean))];
+  const tokens = [...hidden, ...names].sort((a,b)=>b.length-a.length);
   const hit = value => typeof value === 'string' && tokens.some(t => value.includes(t));
   const mask = value => typeof value === 'string' && hit(value)
     ? tokens.reduce((s, t) => s.replaceAll(t, '某位旧识'), value) : value;
@@ -44,9 +48,9 @@ export function visibilityScope(ctx) {
 }
 
 export function scopedCountyFilter(ctx, metadata) {
-  if (ctx?.cardId !== 'jinhe.modern.county' || !ctx.chatKey || ctx.isGroup) return countyFilter();
-  const ids = metadata?.[VISIBILITY_KEY]?.[visibilityScope(ctx)];
-  return countyFilter(Array.isArray(ids) ? ids : []);
+  if (!ctx?.chatKey || ctx.isGroup) return countyFilter();
+  const ids = ctx.cardId==='jinhe.modern.county' && metadata?.[VISIBILITY_KEY]?.[visibilityScope(ctx)];
+  return countyFilter(Array.isArray(ids) ? ids : [],metadata?.[PEOPLE_KEY]?.[peopleScope(ctx)]?.rows||{});
 }
 
 // 酒馆生成的是独立请求数组，只替换请求内的文本副本，不操作 ctx.chat。

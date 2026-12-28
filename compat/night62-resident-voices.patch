@@ -1,0 +1,40 @@
+--- a/scripts/build_night62.py
++++ b/scripts/build_night62.py
+@@ -18,4 +18,31 @@
+ assert panel['replaceString']==(root/'src/regex/04_回乡开场_62原版.html').read_text(encoding='utf8')
+ panel['replaceString']=html
++
++# Embed the same event validation as the plugin. Only patch the verified 6.2 kernel.
++voice_rules=(root.parents[2]/'01_通用插件/工程/core/resident_voices.js').read_text(encoding='utf8')
++def patch_voice_kernel(card):
++    kernel=card['extensions']['tavern_helper']['scripts'][1]
++    text=kernel['content']
++    original=(root/'src/county_phone/fusion76_kernel.js').read_text(encoding='utf8').strip()
++    assert text.count(original)==1
++    start=original.index('      const appId =', original.index("if (kind === 'residentVoices')"))
++    end=original.index('      state.player.phone_book = book;',start)
++    updated=original[:start]+'''      const appId = c.appId;
++      const filter = countyV61Filter();
++      const saved = mergeResidentVoices(book, appId, c.voices, value=>filter.hit(value));
++'''+original[end:].replace('voices: storeMap[appId]', 'voices: saved')
++    text=text.replace(original,voice_rules.replace('export function ', 'function ')+'\n  '+updated)
++    start='([id,b])=>[id,{...marketReport(raw,b),source:b.source}]'
++    assert text.count(start)==1
++    kernel['content']=text.replace(start,'''([id,b])=>{
++      const report=marketReport(raw,b);
++      const filter=countyV61Filter();
++      report.feed=report.feed.map(event=>{
++        const line=residentLine(raw.player.phone_book,id,event.key);
++        return line&&!filter.hit(line)?{...event,dialogue:line}:event;
++      });
++      return [id,{...report,source:b.source}];
++    }''')
++patch_voice_kernel(payload)
+ out.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf8')
+ info=PngImagePlugin.PngInfo()
+@@ -24,4 +51,5 @@
+     entry,=(e for e in raw['data']['extensions']['regex_scripts'] if e['scriptName']==panel['scriptName'])
+     entry['replaceString']=html
++    patch_voice_kernel(raw['data'])
+     info.add_text(key,base64.b64encode(json.dumps(raw,ensure_ascii=False).encode()).decode())
+ im.save(out.with_suffix('.png'),pnginfo=info)

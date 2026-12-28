@@ -1,3 +1,4 @@
+import {residentLine} from '../../core/resident_voices.js';
 import {storyDigest,storyMoney} from '../../core/county_story_sync.js';
 import {publicExchange,resolvePublicExchangePlan,visibleExchanges} from '../../core/county_comments.js';
 import {sharedHistory} from '../../core/county_social_memory.js';
@@ -134,6 +135,11 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
       async function commit(cmd) {
         requireThat(!pending,'上一笔还在核对，请到钱包查单');
         const prepared=core.applyPhone(data,{...cmd,source});
+        if(cmd.kind==='residentVoices'){
+          const book=prepared.data?.player?.phone_book;
+          requireThat(Object.entries(cmd.voices).every(([k,v])=>residentLine(book,cmd.appId,k)===v),
+            '角色卡未完整接收对白，请检查卡片版本');
+        }
         requireThat(!prepared.receipt || valid(prepared.receipt),'该笔交易包含已隐藏人物');
         if (prepared.repeated) return success(prepared.receipt);
         requireThat((await readDisk())===true,'当前回答还未保存或其他标签已修改，请重开本局核对');
@@ -154,12 +160,13 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
         const p=isPublic?resolvePublicExchangePlan(state,view,action,valid):resolveCommentPlan(state,view,action);
         return p&&valid(p)?p:null;
       };
+      let voiceReports;
       const townVoice=(id,key)=>{
         if(!residents||![1,2].includes(core.residentVoiceVersion)||!features.includes('publish')||
             !eligibleCompanies().some(([appId])=>appId===id))return;
-        const report=core.marketView(data).companies[id];
+        const report=(voiceReports??=core.marketView(data).companies)[id];
         const event=report?.feed?.find(e=>e.key===key&&e.voice&&valid(e));
-        if(!event||!chain.includes(report.source))return;
+        if(!event||event.dialogue||residentLine(data.player.phone_book,id,key)||!chain.includes(report.source))return;
         const p=view.people.find(x=>x.id===event.actor&&!x.blocked&&valid(x.name));
         const app=state.market.apps.find(x=>x.id===id);
         if(!p||!app||state.preferences[p.id]||state.preferences.pause)return;
@@ -169,20 +176,36 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
         const parent=event.parent&&report.feed.find(e=>e.key===event.parent&&valid(e));
         if(event.parent&&!parent)return;
         const prior=parent&&(state.marketLines||[]).find(x=>x.key===parent.key&&x.app===id&&x.source===report.source&&valid(x));
-        const context=event.topic?report.topic.text:prior?.text||parent?.text||'';
+        const parentLine=parent&&residentLine(data.player.phone_book,id,parent.key);
+        const context=event.topic?report.topic.text:(parentLine&&valid(parentLine)?parentLine:prior?.text||parent?.text||'');
         const subject=JSON.stringify({应用:app.spec.title,操作:event.kind,事实:event.text,
           星级:event.rating,公开上下文:String(context).slice(0,150)});
         if(!valid(subject))return;
         return {key,app:id,source:report.source,kind:event.kind,name:p.name,actor:p.id,affinity:p.affinity,subject};
       };
+      async function saveVoices(appId,voices){
+        const entries=Object.entries(voices||{});
+        requireThat(entries.length>0&&entries.length<=8,'本次没有可保存的对白或超过八条');
+        const rows=entries.map(([key,text])=>{
+          const job=townVoice(appId,key);
+          requireThat(job&&typeof text==='string'&&text.trim()&&text.length<=160&&!/[<>]/.test(text)&&valid(text),
+            '事件已处理、已隐藏或已过期，请刷新');
+          return {key,app:appId,source:job.source,text:text.trim()};
+        });
+        if(core.residentVoiceVersion>=2){
+          return commit({id:idFor(),kind:'residentVoices',appId,voices:Object.fromEntries(rows.map(r=>[r.key,r.text]))});
+        }
+        state.marketLines=[...rows,...(state.marketLines||[])].slice(0,360);
+        await save();
+        return success(true);
+      }
       if(action.type===voiceRead||action.type===voiceCommit){
         if(action.app){
           const job=townVoice(action.app,action.key);
           requireThat(job,'这条应用互动已处理、暂停或不可见');
           if(action.type===voiceRead)return success({job,source});
           requireThat(action.plan.source===source&&JSON.stringify(job)===JSON.stringify(action.plan.job)&&valid(action.text),stale);
-          state.marketLines=[{key:job.key,app:job.app,source:job.source,text:action.text},...(state.marketLines||[])].slice(0,360);
-          await save();return success(true);
+          return saveVoices(job.app,{[job.key]:action.text.slice(0,160)});
         }
         const job=social&&pendingVoices(state,view,valid).find(x=>x.key===action.key);
         requireThat(job,'这条互动已过期或不可见');
@@ -383,8 +406,8 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
         return commit({id:action.id||idFor(),kind:'underworld',...(action.input||{})});
       }
       if(action.type==='residentVoices'){
-        requireThat(core.residentVoiceVersion>=2&&action.stamp===stamp,'当前角色卡未启用居民活体写回');
-        return commit({id:idFor(),kind:'residentVoices',appId:action.appId,voices:action.voices});
+        requireThat(action.stamp===stamp,stale);
+        return saveVoices(action.appId,action.voices);
       }
       if(action.type==='dlcCast'){
         requireThat(core.dlcCastRegistry>=1&&action.stamp===stamp,'当前角色卡未启用DLC动态人物入卡');
@@ -429,13 +452,28 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
           if(residents){
             const visible=new Set(eligibleCompanies().map(([id])=>id));
             for(const [id,b] of Object.entries(model.market.companies)){
-              if(!visible.has(id))delete model.market.companies[id];
+              if(!visible.has(id)){
+                // A new browser has the card save but no installed app or permissions.
+                if(chain.includes(b.source)&&!state.market?.apps.some(a=>a.id===id)){
+                  for(const event of b.feed||[]){
+                    const text=residentLine(data.player.phone_book,id,event.key);
+                    const person=view.people.find(p=>p.id===event.actor&&!p.blocked);
+                    if(person&&text&&valid(event)&&valid(text)&&valid(person.name)){
+                      (model.market.savedVoices??=[]).push({name:person.name,kind:event.kind,text,at:event.at});
+                    }
+                  }
+                }
+                delete model.market.companies[id];
+              }
               else {
                 const lines=new Map((state.marketLines||[]).filter(x=>x.app===id&&x.source===b.source&&valid(x)).map(x=>[x.key,x.text]));
-                b.feed=b.feed.filter(valid).map(e=>({...e,dialogue:e.dialogue||lines.get(e.key),
-                  canSpeak:e.voice&&!e.dialogue&&!lines.has(e.key)&&!state.preferences.pause&&!state.preferences[e.actor]&&
-                    (!e.topic||e.topic===b.topic?.key)&&(!e.job||b.jobs.some(j=>j.id===e.job&&j.state===0))&&
-                    (!e.parent||b.feed.some(parent=>parent.key===e.parent&&valid(parent)))}));
+                b.feed=b.feed.filter(valid).map(e=>{
+                  const line=residentLine(data.player.phone_book,id,e.key)||e.dialogue||lines.get(e.key);
+                  return {...e,dialogue:line&&valid(line)?line:undefined,
+                    canSpeak:e.voice&&!line&&!state.preferences.pause&&!state.preferences[e.actor]&&
+                      (!e.topic||e.topic===b.topic?.key)&&(!e.job||b.jobs.some(j=>j.id===e.job&&j.state===0))&&
+                      (!e.parent||b.feed.some(parent=>parent.key===e.parent&&valid(parent)))};
+                });
                 if(!economy)delete b.scene;
               }
             }

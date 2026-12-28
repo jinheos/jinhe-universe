@@ -9,7 +9,7 @@ import {phoneClock} from '../core/county_phone_rules.js';
 import {loadPhoneSocialState,updatePhoneSocialState} from '../core/phone_social_store.js';
 import {generatePhoneAppImage} from '../core/phone_image_gen.js';
 import {openConfirmSheet} from './phone_sheet.js';
-import {eventVoiceKey,generateBatchResidentVoices,getCachedResidentVoice} from './market_resident_ai.js';
+import {generateBatchResidentVoices} from './market_resident_ai.js';
 
 const names={home:'今日',browse:'分类',studio:'创造',mine:'我的'};
 const labels={install:'安装',restore:'恢复',toggle:'切换启用',pin:'桌面固定',clear:'清理记录',update:'更新',uninstall:'卸载',record:'记录变化',rollback:'回退',grant:'更改授权',publish:'发布',withdraw:'下架',share:'共享'};
@@ -93,12 +93,11 @@ export function createMarketUI({api,el,toast,navigate,compose}){
     }
     function lifePanel(app,report,full=false){
       const who=id=>ph.people.find(p=>p.id===id)?.name;
-      const scopeKey=model?.countyScope?.key||'default';
       const actions=report.feed.filter(e=>who(e.actor)&&(!e.via||who(e.via)));
-      const cachedLine=e=>e?.dialogue||getCachedResidentVoice(scopeKey,app.id,eventVoiceKey(e));
-      const pendingAiCount=actions.filter(e=>e.canSpeak&&!cachedLine(e)).length;
+      const visibleLine=e=>e?.dialogue&&valid(e.dialogue)?e.dialogue:null;
+      const pendingAiCount=actions.filter(e=>e.canSpeak&&!visibleLine(e)).length;
       const utterance=e=>{
-        const aiLine=cachedLine(e);
+        const aiLine=visibleLine(e);
         if(aiLine)return box('wm-ai-voice',small('AI 活体对白'),txt('「'+aiLine+'」'));
         return e?.canSpeak&&button('查看 AI '+e.kind,async()=>{
           if(!await askConfirm('将此应用名称、相关公开话题、人物设定和本条事件交给酒馆模型，可能收费。不会支付或接单。',{title:who(e.actor)+' · '+e.kind}))return;
@@ -114,21 +113,21 @@ export function createMarketUI({api,el,toast,navigate,compose}){
           const res=await generateBatchResidentVoices({
             live,
             api,
-            scopeKey,
+            stamp,
             app,
             events:actions.filter(e=>e.canSpeak),
             people:ph.people,
             valid,
             onToast:toast,
           });
-          if(res.ok&&live())draw();
+          if(res.ok&&live())await go(appId);
         },'primary'),
       );
       const drawFeed=(kind='')=>{
         const visible=actions.filter(e=>!kind||e.kind===kind);
         const items=visible.slice(0,full?(view.feedLimit||12):4).map(e=>stack(
           row(title(who(e.actor)),small(e.kind+(e.via?' · '+who(e.via):'')+(e.rating?' · '+e.rating+' 星':''))),
-          cachedLine(e)?small('事件简报：'+e.text):txt(e.text),utterance(e),small(date(e.at))));
+          visibleLine(e)?small('事件简报：'+e.text):txt(e.text),utterance(e),small(date(e.at))));
         list.replaceChildren(...items);
         if(!visible.length)list.append(small('人物会在游戏时间推进后选择应用。已结识的居民全天都能参与。'));
         if(full&&items.length<visible.length)list.append(button('更多动态',()=>{view.feedLimit=(view.feedLimit||12)+12;drawFeed(kind);}));
@@ -191,6 +190,16 @@ export function createMarketUI({api,el,toast,navigate,compose}){
         button('下架',()=>action('withdraw','终止运营并清空互动进度？未结订单和未用赏金原路退回，已购库存不折现，订阅将终止。')));
     }
     function mine(){
+      if(market.savedVoices?.length){
+        const history=el('details',{className:'wx-action'},[
+          el('summary',{text:'本局已保存的居民对白 · '+market.savedVoices.length}),
+          small('这些应用未在本机安装。这里只显示存档里的对白，不会恢复应用权限。'),
+        ]);
+        for(const item of market.savedVoices){
+          if(valid(item))history.append(stack(small(item.name+' · '+item.kind+' · '+date(item.at)),txt(item.text)));
+        }
+        main.append(history);
+      }
       if(market.economy){
         const bank=market.economy;
         const wallet=el('details',{className:'wx-action'},[el('summary',{text:'金河账本 · 可用 ¥'+bank.cash})]);

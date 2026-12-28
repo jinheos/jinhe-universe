@@ -3758,10 +3758,9 @@ export function createJinheUniverseAPI({
           });
           return res?.ok ? okResp(requestId, { supported: true, synced: true, data: res.data }) : res;
         },
-        async syncResidentVoicesToCard({ appId = '', voices = {} } = {}, { requestId = null } = {}) {
-          const stamp = api.phone?.countyScope?.()?.stamp;
-          if (!stamp || !(globalThis.__jinhePhoneKernel142?.residentVoiceVersion >= 2)) {
-            return okResp(requestId, { supported: false, synced: false });
+        async syncResidentVoicesToCard({ stamp, appId = '', voices = {} } = {}, { requestId = null } = {}) {
+          if (!stamp || stamp !== api.phone?.countyScope?.()?.stamp) {
+            return errResp(requestId, 'STALE_TARGET', '聊天已变化，请重新打开应用');
           }
           const res = await api.phone.dispatch({ type: 'residentVoices', stamp, appId, voices });
           return res?.ok ? okResp(requestId, { supported: true, synced: true }) : res;

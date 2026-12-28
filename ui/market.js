@@ -9,6 +9,7 @@ import {phoneClock} from '../core/county_phone_rules.js';
 import {loadPhoneSocialState,updatePhoneSocialState} from '../core/phone_social_store.js';
 import {generatePhoneAppImage} from '../core/phone_image_gen.js';
 import {openConfirmSheet} from './phone_sheet.js';
+import {eventVoiceKey,generateBatchResidentVoices,getCachedResidentVoice} from './market_resident_ai.js';
 
 const names={home:'今日',browse:'分类',studio:'创造',mine:'我的'};
 const labels={install:'安装',restore:'恢复',toggle:'切换启用',pin:'桌面固定',clear:'清理记录',update:'更新',uninstall:'卸载',record:'记录变化',rollback:'回退',grant:'更改授权',publish:'发布',withdraw:'下架',share:'共享'};
@@ -92,14 +93,40 @@ export function createMarketUI({api,el,toast,navigate,compose}){
     }
     function lifePanel(app,report,full=false){
       const who=id=>ph.people.find(p=>p.id===id)?.name;
+      const scopeKey=model?.countyScope?.key||'default';
       const actions=report.feed.filter(e=>who(e.actor)&&(!e.via||who(e.via)));
+      const cachedLine=e=>e?.dialogue||getCachedResidentVoice(scopeKey,app.id,eventVoiceKey(e));
+      const pendingAiCount=actions.filter(e=>!cachedLine(e)).length;
+      const utterance=e=>{
+        const aiLine=cachedLine(e);
+        if(aiLine)return box('wm-ai-voice',small('AI 活体对白'),txt('「'+aiLine+'」'));
+        return e?.canSpeak&&button('查看 AI '+e.kind,async()=>{
+          if(!await askConfirm('将此应用名称、相关公开话题、人物设定和本条事件交给酒馆模型，可能收费。不会支付或接单。',{title:who(e.actor)+' · '+e.kind}))return;
+          const r=await api.phone.dispatch({type:'generateVoice',app:app.id,key:e.key,stamp,confirm:true});
+          check(r.ok,r.error?.message);if(live())await go(appId);
+        });
+      };
       const list=box('wm-list');
-      const headline=title('县城动态 · '+actions.length);
+      const headline=row(
+        title('县城动态 · '+actions.length),
+        pendingAiCount>0&&button(`AI 活化居民对话(${Math.min(8,pendingAiCount)}条/1次请求)`,async()=>{
+          const res=await generateBatchResidentVoices({
+            api,
+            scopeKey,
+            app,
+            events:actions,
+            people:ph.people,
+            valid,
+            onToast:toast,
+          });
+          if(res.ok&&live())draw();
+        },'primary'),
+      );
       const drawFeed=(kind='')=>{
         const visible=actions.filter(e=>!kind||e.kind===kind);
         const items=visible.slice(0,full?(view.feedLimit||12):4).map(e=>stack(
           row(title(who(e.actor)),small(e.kind+(e.via?' · '+who(e.via):'')+(e.rating?' · '+e.rating+' 星':''))),
-          txt(e.text),small(date(e.at))));
+          cachedLine(e)?small('事件简报：'+e.text):txt(e.text),utterance(e),small(date(e.at))));
         list.replaceChildren(...items);
         if(!visible.length)list.append(small('人物会在游戏时间推进后选择应用。已结识的居民全天都能参与。'));
         if(full&&items.length<visible.length)list.append(button('更多动态',()=>{view.feedLimit=(view.feedLimit||12)+12;drawFeed(kind);}));
@@ -123,7 +150,7 @@ export function createMarketUI({api,el,toast,navigate,compose}){
       const inbox=el('details',{},[el('summary',{text:'居民咨询 · '+jobs.length+' 待处理'})]);
       if(full){
         inbox.append(small('八个游戏小时内处理。接下后等到下一个半小时可完成。已办 '+report.solved+' · 婉拒或超时 '+report.lost+'。只影响运营，不代替预约和支付。'));
-        for(const j of jobs)inbox.append(stack(title(who(j.actor)+' · '+modules[j.page][0]),txt(j.text),small(date(j.expires*30)+' 截止'),
+        for(const j of jobs)inbox.append(stack(title(who(j.actor)+' · '+modules[j.page][0]),txt(j.text),utterance(actions.find(e=>e.job===j.id)),small(date(j.expires*30)+' 截止'),
           j.state===0?row(button('接下咨询',()=>resolve(j,'accept'),'primary'),button('婉拒',()=>resolve(j,'decline'))):
           button('完成咨询',()=>resolve(j,'finish'),'primary')));
       }
@@ -307,12 +334,14 @@ export function createMarketUI({api,el,toast,navigate,compose}){
             try{
               if(action==='aiComplete'){
                 ensurePerm('ai');
+                if(trial||!await askConfirm('此应用请求调用模型，可能计费。发送内容如下\n'+String(payload.prompt||'').slice(0,4000))||!active())throw Error('未授权此次调用');
                 const host=await api.shell?.getCardManagerHost?.();
                 const r=await host?.completeWithAi?.([{role:'user',content:String(payload.prompt||'').slice(0,4000)}],{maxTokens:payload.opts?.maxTokens||1024,temperature:payload.opts?.temperature??0.75,feature:'free_app'});
                 if(!r?.ok)throw Error(r?.error||'副模型未配置或请求失败');
                 replyRpc(reqId,true,{text:r.text});
               }else if(action==='generateImage'){
                 ensurePerm('image');
+                if(trial||!await askConfirm('此应用请求生成一张图片，可能计费。\n'+String(payload.prompt||'').slice(0,400))||!active())throw Error('未授权此次生图');
                 const r=await generatePhoneAppImage({scopeKey,api,appLabel:s.title,prompt:String(payload.prompt||'').slice(0,400),actorName:payload.opts?.actorName||''});
                 if(!r?.ok||!r.imageUrl)throw Error(r?.error||'生图未就绪，请先在九号机设置里配置生图引擎');
                 replyRpc(reqId,true,{url:r.imageUrl});

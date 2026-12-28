@@ -37,21 +37,6 @@ export function sharedHistory(s,v,actor,{receipts=[],valid=()=>true,exclude=''}=
   return result.reverse().sort((a,b)=>b.at-a.at).slice(0,12);
 }
 
-export function memoryReply(text,history){
-  if(!/还记得|上次|之前|刚才|刚刚|刚发|刚转|那条|那件|聊过|说过|那篇/.test(text))return '';
-  const mine=history.filter(h=>h.by==='me'||h.kind==='moment');
-  const matches=mine.filter(h=>text.includes(h.channel));
-  const h=matches[0]||mine.find(x=>x.kind!=='chat')||mine[0];
-  if(!h)return '给我提个醒呗，你指哪件事？';
-  if(h.kind==='receipt')return h.channel==='抖音'?'记得，你来我直播间送过礼物呀。':
-    h.channel==='美团'?'记得那次外卖，你还特意给我点了一单。':'嗯，之前那笔我已经领了。';
-  const detail=h.kind==='share'?h.text.split(' —— 附言：')[0]:h.text;
-  const subject=detail.slice(0,24)+(detail.length>24?'…':'');
-  return h.kind==='share'?'你转来的那条'+h.channel+'「'+subject+'」？我记得。':
-    h.kind==='comment'?'你在'+h.channel+'说的「'+subject+'」？记得呀。':
-    h.kind==='moment'?'你说朋友圈那条「'+subject+'」吧？':'你之前说过「'+subject+'」，后来怎么样了？';
-}
-
 // Only a confirmed game-clock advance may invite a contact. No timers or network calls.
 export function initiative(s,v,context){
   const now=s.clock;
@@ -71,22 +56,7 @@ export function initiative(s,v,context){
     if(!h)continue;
     const priority=({share:60,comment:55,receipt:45,moment:40,chat:35})[h.kind];
     const score=priority+Math.min(100,p.affinity)/4+Math.max(0,20-(now-h.at)/60);
-    const invite=invitationText(h,p);
-    if(!context.valid||context.valid(invite))options.push({p,h,score,invite});
+    options.push({p,h,score});
   }
   return options.sort((a,b)=>b.score-a.score||b.h.at-a.h.at||a.p.id.localeCompare(b.p.id))[0];
-}
-function invitationText(h,p){
-  const topic=h.text.split(' —— 附言：')[0].slice(0,18);
-  if(h.kind==='receipt')return h.channel==='美团'?'上次你给我点了外卖，下次想吃什么？我来挑店。':
-    h.channel==='抖音'?'上回你来直播间了呀，下次想听我聊什么？':'之前那笔收到了，刚想起来还没好好谢你。';
-  if(h.kind==='share'){
-    const note=h.text.match(/附言：「([^」]{1,22})」/);
-    if(note)return '刚又翻了一下你转的'+h.channel+'。你说「'+note[1]+'」，打算什么时候？';
-    return '刚又看了你分享的'+h.channel+'「'+topic+'」。你对这个有兴趣呀？';
-  }
-  if(h.kind==='moment')return '朋友圈那条「'+topic+'」，后面怎么样啦？';
-  if(h.kind==='comment')return '你在'+h.channel+'提的「'+topic+'」，要不要展开说说？';
-  if(/吃|喝|夜宵/.test(topic))return '上回你说「'+topic+'」，选好去哪家了吗？';
-  return '还记得你说的「'+topic+'」。'+(p.topic==='球桌'?'要不要约一局？':'你看哪天合适？');
 }

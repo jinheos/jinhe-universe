@@ -22,6 +22,13 @@ import { generatePhoneAppImage, getPhoneImageGenConfig } from '../core/phone_ima
 import { DEFAULT_APP_TEXT_PROMPTS, PHONE_STYLE_PRESETS } from '../core/phone_persona_pool.js';
 import { openForwardToWechatSheet } from './phone_forward.js';
 import { openChoiceSheet, openConfirmSheet, openInputSheet } from './phone_sheet.js';
+import {
+  ensureStrangerProfile,
+  isPresetCastAuthor,
+  lockStrangerAvatar,
+  renderPendingPhotoCard,
+  resolveSocialAuthorAvatar,
+} from './phone_media_slot.js';
 
 function h(doc, tag, attrs = {}, children = []) {
   const node = doc.createElement(tag);
@@ -77,12 +84,12 @@ export function createWeiboTiebaController({
   let tiebaBusy = false;
   const genBusyIds = new Set();
 
-  async function runGenPhoto({ scopeKey, itemId, appLabel, actorName, caption, placeName, onApply, rerender }) {
+  async function runGenPhoto({ scopeKey, itemId, appLabel, actorName, caption, imagePrompt = '', placeName, onApply, rerender }) {
     if (genBusyIds.has(itemId)) return;
     genBusyIds.add(itemId);
     rerender();
     try {
-      const res = await generatePhoneAppImage({ api, scopeKey, appLabel, actorName, caption, placeName });
+      const res = await generatePhoneAppImage({ api, scopeKey, appLabel, actorName, caption, imagePrompt, placeName });
       if (!alive()) return;
       if (!res.ok) {
         onToast(res.error?.message || '生图失败', 'warning');
@@ -96,191 +103,10 @@ export function createWeiboTiebaController({
     }
   }
 
-  function ensureWeiboSeed(model, scopeKey) {
-    const st = loadPhoneSocialState(scopeKey);
-    if (st.weibo.hotList.length > 0 && st.weibo.posts.length > 0) return st;
-
-    const place = model?.statusBar?.placeName || '解放路夜市';
-    const girls = getCandidateGirls(model);
-    const g0 = girls[0]?.name || '林雅琪';
-    const g1 = girls[1]?.name || g0;
-    const g2 = girls[2]?.name || g1;
-    const ecchiOn = st.prefs?.ecchiFeed !== false;
-
-    const p0 = pickGirlR2Photos(g0, { preferTier: ecchiOn ? 'ecchi' : 'sfw', count: 2 });
-    const p1 = pickGirlR2Photos(g1, { preferTier: ecchiOn ? 'cosplay' : 'sfw', count: 2 });
-    const p2 = pickGirlR2Photos(g2, { preferTier: ecchiOn ? 'ecchi' : 'sfw', count: 1 });
-
-    const seedHot = [
-      { rank: 1, title: `${place}深夜偶遇黑丝长腿神颜`, heat: '192.6万', badge: '爆' },
-      { rank: 2, title: '金河县皇冠二楼包厢晚班新穿搭出圈', heat: '148.3万', badge: '热' },
-      { rank: 3, title: '夜巴黎卡座神秘大佬豪点神龙套', heat: '112.9万', badge: '沸' },
-      { rank: 4, title: '今夜滨河路临检点位与绕行提示', heat: '86.4万', badge: '新' },
-      { rank: 5, title: '金水湾半山私汤深夜温泉照流出', heat: '61.2万', badge: '热' },
-      { rank: 6, title: '金街深夜穿搭测评：吊带丝袜怎么搭最撩', heat: '43.8万', badge: '' },
-    ];
-
-    const seedPosts = [
-      {
-        id: 'wb_seed_1',
-        author: g0,
-        verified: '金河颜值穿搭博主',
-        avatar: resolveCountyBuiltinPortrait(g0),
-        device: 'iPhone 16 Pro',
-        timeLabel: '8分钟前 · 江岚',
-        topic: `${place}深夜偶遇黑丝长腿神颜`,
-        tier: ecchiOn ? 'ecchi' : 'sfw',
-        content: ecchiOn
-          ? `#${place}深夜偶遇黑丝长腿神颜# 刚换好今晚这套黑丝吊带准备出门，${place}这会儿风有点凉，有没有开好车的大哥顺路接一下嘛？私信门槛懂的都懂～`
-          : `#${place}深夜偶遇黑丝长腿神颜# 刚在${place}附近忙完，今晚吹吹夜风挺舒服，有人一起吃顿夜宵吗？`,
-        photos: p0.length > 0 ? p0 : [resolveCountyBuiltinPortrait(g0)].filter(Boolean),
-        reposts: 38,
-        comments: 64,
-        likes: 412,
-        replies: [
-          { user: '滨河夜行侠', text: '这腿配这套黑丝在金河属实降维打击了，坐标发一下！' },
-          { user: '解放路老陈', text: '刚才好像在台球厅门口瞄见真人了，比照片还勾人' },
-        ],
-      },
-      {
-        id: 'wb_seed_2',
-        author: g1,
-        verified: '深夜私房氛围感博主',
-        avatar: resolveCountyBuiltinPortrait(g1),
-        device: 'iPhone 15 Pro Max',
-        timeLabel: '19分钟前 · 江岚',
-        topic: '金河县皇冠二楼包厢晚班新穿搭出圈',
-        tier: ecchiOn ? 'cosplay' : 'sfw',
-        content: ecchiOn
-          ? '#金河县皇冠二楼包厢晚班新穿搭出圈# 试了套新到的紧身战服，领口好像买小了一码……算了，反正是晚班老熟客包厢，谁懂这种半遮半露的感觉？'
-          : '#金河县皇冠二楼包厢晚班新穿搭出圈# 今晚新换了套穿搭试拍两张，大家觉得怎么样？',
-        photos: p1.length > 0 ? p1 : [resolveCountyBuiltinPortrait(g1)].filter(Boolean),
-        reposts: 27,
-        comments: 53,
-        likes: 329,
-        replies: [
-          { user: '皇冠二楼VIP', text: '别换了就穿这身！今晚包厢我全包了' },
-        ],
-      },
-      {
-        id: 'wb_seed_3',
-        author: '金河县同城爆料君',
-        verified: '金河本地吃瓜大V',
-        avatar: '',
-        device: '微博轻享版',
-        timeLabel: '31分钟前 · 江岚',
-        topic: '夜巴黎卡座神秘大佬豪点神龙套',
-        tier: 'sfw',
-        content: `#夜巴黎卡座神秘大佬豪点神龙套# 据前线网友投稿，今晚${place}和夜巴黎那边气氛彻底炸了，听说连${g2}都在打听是谁刚来金河出手这么阔绰。有知情老哥评论区细说！`,
-        photos: [resolveCountySceneBackdrop({ placeName: place }), ...p2].filter(Boolean).slice(0, 2),
-        reposts: 44,
-        comments: 82,
-        likes: 518,
-        replies: [
-          { user: '江岚小灵通', text: '听说人刚到县城没两天，出手比城西那帮拆迁户稳多了' },
-        ],
-      },
-    ];
-
-    return updatePhoneSocialState(scopeKey, (s) => {
-      if (s.weibo.hotList.length === 0) s.weibo.hotList = seedHot;
-      if (s.weibo.posts.length === 0) s.weibo.posts = seedPosts;
-      return s;
-    });
-  }
-
-  function ensureTiebaSeed(model, scopeKey) {
-    const st = loadPhoneSocialState(scopeKey);
-    if (st.tieba.threads.length > 0) return st;
-
-    const place = model?.statusBar?.placeName || '解放路夜市';
-    const girls = getCandidateGirls(model);
-    const g0 = girls[0]?.name || '林雅琪';
-    const g1 = girls[1]?.name || g0;
-
-    const seedThreads = [
-      {
-        id: 'tb_seed_1',
-        category: '实拍爆料',
-        title: `【实拍打听】昨晚在${place}撞见个穿黑丝的极品小妹，老哥们认得是哪家店的吗？`,
-        author: '金河老懂哥',
-        level: 10,
-        timeLabel: '16分钟前',
-        repliesCount: 48,
-        preview: `十点多路过${place}，霓虹灯下面站着个穿搭贼火辣的小妹，身材前凸后翘，有熟客指个路不？`,
-        floors: [
-          {
-            floor: 1,
-            author: '金河老懂哥',
-            level: 10,
-            ip: '江岚',
-            isOp: true,
-            text: `昨晚十点多路过${place}，看见个穿超短裙配黑丝的姑娘在门口抽果味电子烟，那腰臀比绝了。问下吧里各位老炮，她是哪家店的，晚上几点去能碰上？`,
-            subReplies: [{ user: '解放路车神', text: '看你描述大概率是常去皇冠二楼和夜巴黎那圈的' }],
-          },
-          {
-            floor: 2,
-            author: '台球只打黑八',
-            level: 8,
-            ip: '江岚',
-            isOp: false,
-            text: `别瞎猜了，就是${g0}那一拨的。提醒楼主一句，她现在挑客得很，开电驴去的基本不搭理，最好直接点二楼磨砂包厢或者开辆像样的车过去。`,
-            subReplies: [{ user: '金河老懂哥', text: '懂了老哥，谢指点！今晚就去探探路' }],
-          },
-          {
-            floor: 3,
-            author: '龙腾常驻VIP',
-            level: 11,
-            ip: '江岚',
-            isOp: false,
-            text: `顺带给吧友避个雷：今晚滨河那边听说有便衣蹲点，想找${g1}或者去龙腾暗灯包间加钟的，尽量晚十一点后再走后巷进。`,
-            subReplies: [],
-          },
-        ],
-      },
-      {
-        id: 'tb_seed_2',
-        category: '探店避雷',
-        title: '【2026金河夜场暗语红黑榜】皇冠二楼 / 龙腾暗灯 / 丝足会馆实测，懂的进',
-        author: '滨河浪子',
-        level: 12,
-        timeLabel: '42分钟前',
-        repliesCount: 93,
-        preview: '汇总一下最近金河几个能上二三楼的隐秘场子，哪些只走正规哪些熟客能解锁隐藏服务，别再花冤枉钱。',
-        floors: [
-          {
-            floor: 1,
-            author: '滨河浪子',
-            level: 12,
-            ip: '江岚',
-            isOp: true,
-            text: '最近吧里好多新来的外地兄弟问金河晚上哪儿好玩，我直接说大实话：1. 皇冠二楼磨砂包房，熟客点助教陪杆能贴身教；2. 龙腾足疗晚班找老熟人上二楼暗灯单间；3. 夜巴黎最里侧卡座，消费够了氛围直接拉满。',
-            subReplies: [{ user: '夜游神', text: '收藏了，老哥是真金河活地图' }],
-          },
-          {
-            floor: 2,
-            author: '丝袜鉴赏家',
-            level: 9,
-            ip: '江岚',
-            isOp: false,
-            text: '补充一条：青禾照相馆晚上关卷帘门后的私房约拍才叫绝，不过得先混熟才肯接单。',
-            subReplies: [],
-          },
-        ],
-      },
-    ];
-
-    return updatePhoneSocialState(scopeKey, (s) => {
-      if (s.tieba.threads.length === 0) s.tieba.threads = seedThreads;
-      return s;
-    });
-  }
-
-  // ==================== 1. 深度「微博」App ====================
   function renderWeiboApp(model, rerender) {
     const doc = getDoc();
     const scopeKey = getScopeKey(model);
-    const st = ensureWeiboSeed(model, scopeKey);
+    const st = loadPhoneSocialState(scopeKey);
     const ecchiOn = st.prefs?.ecchiFeed !== false;
     const filter = visibleCast();
     const wrap = h(doc, 'div', { className: 'jh-app-native jh-app-weibo', dataset: { nativeApp: 'weibo' } });
@@ -334,9 +160,12 @@ export function createWeiboTiebaController({
           if (Array.isArray(payload.posts) && payload.posts.length > 0) {
             const mapped = payload.posts.map((p, idx) => {
               const author = String(p.author || '金河网友').trim();
+              const isPreset = isPresetCastAuthor(author);
               const tierHint = String(p.tierHint || (ecchiOn ? 'ecchi' : 'sfw'));
-              const r2Pics = pickGirlR2Photos(author, { preferTier: ecchiOn ? tierHint : 'sfw', count: 2 });
-              const av = resolveCountyBuiltinPortrait(author);
+              const imagePrompt = String(p.imagePrompt || '').trim();
+              if (!isPreset) ensureStrangerProfile(scopeKey, { author, archetype: String(p.verified || '微博博主'), imagePrompt });
+              const r2Pics = isPreset ? pickGirlR2Photos(author, { preferTier: ecchiOn ? tierHint : 'sfw', count: 2 }) : [];
+              const av = resolveSocialAuthorAvatar(scopeKey, { author });
               return {
                 id: `wb_ai_${Date.now()}_${idx}`,
                 author,
@@ -346,8 +175,9 @@ export function createWeiboTiebaController({
                 timeLabel: `${String(p.timeLabel || '刚刚')} · 江岚`,
                 topic: topicName || '',
                 tier: tierHint,
+                imagePrompt,
                 content: String(p.content || ''),
-                photos: r2Pics.length > 0 ? r2Pics : (av ? [av] : (idx === 0 ? [resolveCountySceneBackdrop({ placeName: model?.statusBar?.placeName || '解放路夜市' })] : [])),
+                photos: isPreset ? (r2Pics.length > 0 ? r2Pics : (av ? [av] : [])) : [],
                 reposts: Number(p.reposts) || 21,
                 comments: Number(p.comments) || 48,
                 likes: Number(p.likes) || 296,
@@ -475,11 +305,12 @@ export function createWeiboTiebaController({
     function renderWeiboCard(post, { showCommentsPreview = true } = {}) {
       const liked = likedSet.has(post.id);
       const photos = Array.isArray(post.photos) ? post.photos.filter(Boolean) : (post.photo ? [post.photo] : []);
+      const wbAv = resolveSocialAuthorAvatar(scopeKey, { author: post.author, explicitAvatar: post.avatar });
       return h(doc, 'article', { className: 'jh-wb-card' }, [
         h(doc, 'div', { className: 'jh-wb-user-row' }, [
-          post.avatar
+          wbAv
             ? h(doc, 'img', {
-                src: post.avatar,
+                src: wbAv,
                 alt: post.author,
                 className: 'jh-wb-avatar is-clickable',
                 onClick: () => { weiboProfileAuthor = post.author; weiboDetailPostId = ''; rerender(); },
@@ -534,7 +365,38 @@ export function createWeiboTiebaController({
                 onClick: () => openImageLightbox(u, `${post.author} 的微博配图`),
               }),
             ))
-          : null,
+          : (!post.isMine && post.imagePrompt
+              ? renderPendingPhotoCard(doc, {
+                  author: post.author,
+                  archetype: post.verified || '微博博主',
+                  caption: post.content,
+                  imagePrompt: post.imagePrompt,
+                  appLabel: '微博实拍配图',
+                  busy: genBusyIds.has(post.id),
+                  buttonText: '现画这条微博配图',
+                  onGenerate: () => runGenPhoto({
+                    scopeKey,
+                    itemId: post.id,
+                    appLabel: '微博实拍配图',
+                    actorName: post.isMine ? '' : post.author,
+                    caption: post.content,
+                    imagePrompt: post.imagePrompt || '',
+                    placeName: model?.statusBar?.placeName || '金河县',
+                    onApply: (url) => {
+                      lockStrangerAvatar(scopeKey, { author: post.author, archetype: post.verified, imagePrompt: post.imagePrompt, url });
+                      updatePhoneSocialState(scopeKey, (s) => {
+                        const target = s.weibo.posts.find((x) => x.id === post.id);
+                        if (target) {
+                          target.photos = [url, ...(target.photos || [])].slice(0, 4);
+                          if (!target.avatar) target.avatar = url;
+                        }
+                        return s;
+                      });
+                    },
+                    rerender,
+                  }),
+                })
+              : null),
         showCommentsPreview && Array.isArray(post.replies) && post.replies.length > 0
           ? h(doc, 'div', { className: 'jh-wb-replies', onClick: () => { weiboDetailPostId = post.id; rerender(); } }, post.replies.slice(0, 2).map((r) =>
               h(doc, 'div', { className: 'jh-wb-reply-line' }, [
@@ -594,12 +456,19 @@ export function createWeiboTiebaController({
               appLabel: '微博实拍配图',
               actorName: post.isMine ? '' : post.author,
               caption: post.content,
+              imagePrompt: post.imagePrompt || '',
               placeName: model?.statusBar?.placeName || '金河县',
-              onApply: (url) => updatePhoneSocialState(scopeKey, (s) => {
-                const target = s.weibo.posts.find((x) => x.id === post.id);
-                if (target) target.photos = [url, ...(target.photos || [])].slice(0, 4);
-                return s;
-              }),
+              onApply: (url) => {
+                lockStrangerAvatar(scopeKey, { author: post.author, archetype: post.verified, imagePrompt: post.imagePrompt, url });
+                updatePhoneSocialState(scopeKey, (s) => {
+                  const target = s.weibo.posts.find((x) => x.id === post.id);
+                  if (target) {
+                    target.photos = [url, ...(target.photos || [])].slice(0, 4);
+                    if (!target.avatar) target.avatar = url;
+                  }
+                  return s;
+                });
+              },
               rerender,
             }),
           }),
@@ -903,6 +772,7 @@ export function createWeiboTiebaController({
       for (const post of list) scroll.appendChild(renderWeiboCard(post));
     }
 
+    if(!st.weibo.posts?.length)scroll.prepend(h(doc,'div',{className:'jh-phone-empty',text:'还没有内容。点上方 AI 刷新生成一批，可能使用模型额度。'}));
     wrap.appendChild(scroll);
     return wrap;
   }
@@ -911,7 +781,7 @@ export function createWeiboTiebaController({
   function renderTiebaApp(model, rerender) {
     const doc = getDoc();
     const scopeKey = getScopeKey(model);
-    const st = ensureTiebaSeed(model, scopeKey);
+    const st = loadPhoneSocialState(scopeKey);
     const filter = visibleCast();
     const lvInfo = computeTiebaLevel(st.tieba.exp);
     const todayKey = new Date().toISOString().slice(0, 10);
@@ -1318,6 +1188,7 @@ export function createWeiboTiebaController({
         ]),
       );
     }
+    if(!st.tieba.threads?.length)scroll.prepend(h(doc,'div',{className:'jh-phone-empty',text:'还没有内容。点上方 AI 刷新生成一批，可能使用模型额度。'}));
     wrap.appendChild(scroll);
     return wrap;
   }

@@ -30,7 +30,7 @@ import { createSideArtifactWidget } from './ui/shell_widget.js';
 import { createMobileBackGuard } from './ui/back_guard.js';
 import { installGlobalEscStack } from './ui/modal_a11y.js';
 import { cancelAllAiActivities, setAiActivityChatKeyReader } from './core/ai_activity.js';
-import { bumpChatScopeEpoch } from './core/chat_scope.js';
+import { bumpChatScopeEpoch,getChatScopeEpoch } from './core/chat_scope.js';
 import { extractAutoStreetGossipCandidate } from './core/tingfeng_engine.js';
 import { buildMessageSourceRef, createDeferredTaskGuard } from './core/source_validity.js';
 import { normalizeScribeConfig } from './core/scribe_assistants.js';
@@ -753,6 +753,19 @@ async function bootstrap() {
     lobbyItem.appendChild(lLabel);
     lobbyItem.addEventListener('click', () => immersiveShell?.enterImmersive?.('lobby'));
     menu.appendChild(lobbyItem);
+
+    const qsItem = document.createElement('div');
+    qsItem.id = 'jinhe-os-quick-setup-item';
+    qsItem.className = 'list-group-item flex-container flexGap5 interactable';
+    qsItem.tabIndex = 0;
+    const qIcon = document.createElement('i');
+    qIcon.className = 'fa-solid fa-wand-magic-sparkles';
+    const qLabel = document.createElement('span');
+    qLabel.textContent = '金河新手快捷设置（一键配好）';
+    qsItem.appendChild(qIcon);
+    qsItem.appendChild(qLabel);
+    qsItem.addEventListener('click', () => api?.openQuickSetupWizard?.({ force: true }));
+    menu.appendChild(qsItem);
     return true;
   }
 
@@ -976,6 +989,7 @@ async function bootstrap() {
       resetAndSync();
       drawer?.sessionChanged()?.catch(() => {});
       immersiveShell?.onSessionChanged?.();
+      setTimeout(() => api?.maybeOpenQuickSetup?.(), 550);
     });
     registerHostEvent(ev.MESSAGE_DELETED, () => {
       bumpChatScopeEpoch();
@@ -1034,9 +1048,11 @@ async function bootstrap() {
       const rxSess = resolveCurrentSession(getSTContext());
       api.os7Runtime?.onHostSessionEvent?.({ eventType: 'MESSAGE_RECEIVED', session: rxSess });
       const phoneScope = api.phone?.countyScope?.();
-      if (phoneScope?.stage>=1) setTimeout(()=>{
-        if (api.phone.countyScope()?.stamp===phoneScope.stamp) void api.phone.tickConfirmed();
-      },1100);
+      if (phoneScope?.stage>=1) {
+        const epoch=getChatScopeEpoch(),row=getSTContext().chat.at(-1);
+        void import('./core/county_story_sync.js').then(m=>m.afterAnswer(api.phone,phoneScope,row,
+          ()=>epoch===getChatScopeEpoch()&&row===getSTContext().chat.at(-1)));
+      }
       const rxLastIdx = Array.isArray(rxSess?.messages) ? rxSess.messages.length - 1 : -1;
       const rxSourceRef = rxLastIdx >= 0 ? buildMessageSourceRef(rxSess.messages, rxLastIdx) : null;
       const rxGuard = createDeferredTaskGuard({
@@ -1461,10 +1477,47 @@ async function bootstrap() {
     };
     const enterImmersiveEntry = (view = 'lobby') => immersiveShell?.enterImmersive?.(view);
     const exitImmersiveEntry = () => immersiveShell?.exitImmersive?.();
+    let quickSetupAutoTriggered = false;
+    const openQuickSetupEntry = async ({ force = true } = {}) => {
+      try {
+        if (!force && typeof localStorage !== 'undefined' && localStorage.getItem('jinhe_os_quick_setup_done_v1') === '1') {
+          return null;
+        }
+        const sess = resolveCurrentSession(getSTContext());
+        const scopeKey = `${sess?.cardId || 'jinhe.modern.county'}::${sess?.chatKey || 'default'}::${sess?.branchKey || 'main'}`;
+        const mod = await import('./ui/quick_setup_wizard.js');
+        return mod.openQuickSetupWizard({
+          api,
+          scopeKey,
+          immersiveShell,
+          onApplied: () => {
+            syncSideCompanion();
+            immersiveShell?.onMessageUpdated?.();
+          },
+          onToast: showToast,
+        });
+      } catch {
+        return null;
+      }
+    };
+    const maybeOpenQuickSetup = () => {
+      if (quickSetupAutoTriggered) return;
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage.getItem('jinhe_os_quick_setup_done_v1') === '1') return;
+      } catch {}
+      const sess = resolveCurrentSession(getSTContext());
+      const cid = String(sess?.cardId || '');
+      // 仅在首次打开真金河角色卡时自动弹出一次，玩其他普通卡绝不打扰
+      if (!cid.startsWith('jinhe.')) return;
+      quickSetupAutoTriggered = true;
+      openQuickSetupEntry({ force: false });
+    };
     api.openDrawer = openDrawerEntry;
     api.openCompanion = openCompanionEntry;
     api.enterImmersive = enterImmersiveEntry;
     api.exitImmersive = exitImmersiveEntry;
+    api.openQuickSetupWizard = openQuickSetupEntry;
+    api.maybeOpenQuickSetup = maybeOpenQuickSetup;
     if (api.wanxiang && typeof api.wanxiang === 'object') {
       api.wanxiang.openActor = openActorEntry;
     }
@@ -1475,8 +1528,10 @@ async function bootstrap() {
       globalThis.__jinheOS.openActor = openActorEntry;
       globalThis.__jinheOS.enterImmersive = enterImmersiveEntry;
       globalThis.__jinheOS.exitImmersive = exitImmersiveEntry;
+      globalThis.__jinheOS.openQuickSetupWizard = openQuickSetupEntry;
     }
     syncSideCompanion();
+    setTimeout(maybeOpenQuickSetup, 650);
   }
 
   // 修复 ST 1.19.1 启动竞态：有界重试等待 eventSource 与 #extensionsMenu 同时就绪（最多 40 次 × 250ms）

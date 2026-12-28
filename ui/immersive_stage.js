@@ -1037,6 +1037,13 @@ export function createImmersiveStage({
         }
       },
     });
+    const quickSetupTopBtn = el('button', {
+      type: 'button',
+      className: 'jh-btn jh-btn-xs jh-btn-ghost jh-stage-qs-btn',
+      text: '向导',
+      title: '打开全插件一站式新手快捷设置（一键选方案/切普通话/控额度）',
+      onClick: () => api?.openQuickSetupWizard?.({ force: true }),
+    });
     const lobbyTopBtn = el('button', {
       type: 'button',
       className: 'jh-btn jh-btn-xs jh-btn-ghost jh-stage-lobby-btn',
@@ -1072,6 +1079,7 @@ export function createImmersiveStage({
         rerollSceneBtn,
         sceneryBtn,
         focusBtn,
+        quickSetupTopBtn,
         lobbyTopBtn,
         exitTopBtn,
       ]),

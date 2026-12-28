@@ -12,7 +12,7 @@
  * 7. 100% 保持 6.1 P0–P2 的 stamp、dispatch、previewPayment、confirmPayment 与防重复扣款契约。
  */
 
-import { localComment } from '../core/county_comments.js';
+
 import { resolveCountyBuiltinPortrait } from '../core/county_portrait_pool.js';
 import { resolveCountySceneBackdrop } from '../core/county_scene_pool.js';
 import { loadPhoneSocialState, updatePhoneSocialState } from '../core/phone_social_store.js';
@@ -24,6 +24,7 @@ import {
   openInputSheet,
   openPhotoPickerSheet,
 } from './phone_sheet.js';
+import { openPhoneCallModal } from './phone_call_modal.js';
 
 const WX_THEME_KEY = 'jinhe_wx_theme_v1';
 const WX_PINNED_KEY = 'jinhe_wx_pinned_v1';
@@ -102,7 +103,7 @@ function formatClock(at, fallback = '') {
 }
 
 // Reply mode stays in memory for this conversation; the default never calls a model.
-const wxModes=new Map(),pendingWx=new Set();
+const wxModes=new Map(),pendingWx=new Set(),wxApproval=new Map();
 export function renderCountySocial({ el, api, model, app, thread, go, toast, refresh, compose, onExitHome }) {
   const ph = model.countyPhone;
   const stamp = model.countyScope.stamp;
@@ -135,10 +136,24 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
       toast(result.error.message, 'warning');
       return false;
     }
+    if(result.notice)toast(result.notice,'warning');
     if (update) await refresh();
     return true;
   };
 
+  function invitations(node,chat){
+    for(const v of (ph.voices||[]).filter(x=>(x.kind==='联系')===chat).slice(0,4)){
+      const btn=el('button',{type:'button',className:'jh-phone-list-row',
+        text:chat?v.name+' 想联系你 · 收取 AI 来信':v.name+' · 生成朋友圈'+v.kind,onClick:async()=>{
+          if(!live()||!await openConfirmSheet(root,{title:'使用酒馆模型生成这条'+v.kind+'？',
+            details:['只发送人物设定与下列话题，可能计费。',v.subject],confirmText:'生成这条'}))return;
+          btn.disabled=true;
+          try{await dispatch('generateVoice',{key:v.key,confirm:true});}
+          finally{btn.disabled=false;}
+        }});
+      node.appendChild(btn);
+    }
+  }
   const openThread = async (id) => {
     await dispatch('read', { threadId: id }, false);
     if (live()) await go('chat', id);
@@ -409,8 +424,8 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
                     el('span', { className: 'jh-wx-row-sub', text: `${r.time || ''} · 单号 ${String(r.id || '').slice(-6)}` }),
                   ]),
                   el('span', {
-                    className: `jh-wx-bill-amt${r.kind === 'business' ? ' is-plus' : ''}`,
-                    text: `${r.kind === 'business' ? '+' : '-'}¥${(Number(r.amount || 0) / 100).toFixed(2)}`,
+                    className: `jh-wx-bill-amt${['business','receiveGift','receiveTransfer'].includes(r.kind) ? ' is-plus' : ''}`,
+                    text: `${['business','receiveGift','receiveTransfer'].includes(r.kind) ? '+' : '-'}¥${(Number(r.amount || 0) / 100).toFixed(2)}`,
                   }),
                 ]),
               )
@@ -579,6 +594,10 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
             },
           }),
         );
+      } else if (p.known && ph.requests?.[id]) {
+        const req=ph.requests[id];
+        for(const accept of [true,false])actRow.appendChild(el('button',{type:'button',className:'jh-wx-mini-btn'+(accept?' is-green':''),
+          text:accept?'通过':'忽略',onClick:()=>dispatch('storyContact',{threadId:id,id:req.id,accept})}));
       } else if (p.known) {
         actRow.appendChild(
           p.requested == null
@@ -594,7 +613,7 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
             : el('span', { className: 'jh-wx-row-av is-fallback', text: name(id).slice(0, 1) }),
           el('div', { className: 'jh-wx-row-main' }, [
             el('strong', { text: name(id) }),
-            el('span', { className: 'jh-wx-row-sub', text: statusText }),
+            el('span', { className: 'jh-wx-row-sub', text: ph.requests?.[id]?'申请加好友 · '+ph.requests[id].text:statusText }),
           ]),
           actRow,
         ]),
@@ -774,6 +793,7 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
     );
 
     const timeline = el('div', { className: 'jh-wx-moments-feed' });
+    invitations(timeline,false);
     const realPosts = (ph.posts || []).map((p) => ({ kind: 'real', data: p }));
     const aiPosts = (loadPhoneSocialState(scopeKey).moments?.aiPosts || []).map((p) => ({ kind: 'ai', data: p }));
     const combined = [...realPosts, ...aiPosts];
@@ -842,7 +862,7 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
               await refresh();
               const actor = ph.people.find(person => person.name === authorLabel);
               if (!live() || actor?.blocked || api.countyControl?.getPresetFilter?.()?.hit(authorLabel)) return;
-              let reply = localComment(inp.text, actor || {}, p.commentsList?.length || 0);
+              let reply = '';
               if (ph.preferences.commentModel !== false && typeof api?.phone?.generateNpcCommentReply === 'function') {
                 toast(`${authorLabel} 正在输入回复…`, 'info');
                 const aiRep = await api.phone.generateNpcCommentReply({
@@ -856,8 +876,9 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
                   isPublicPlatform: false,
                 }).catch(() => null);
                 if (aiRep?.ok && aiRep.data?.reply) reply = aiRep.data.reply;
+                else if(live())toast('你的评论已保留，模型暂未回复。','warning');
               }
-              if (!live() || api.countyControl?.getPresetFilter?.()?.hit(authorLabel)) return;
+              if (!reply || !live() || api.countyControl?.getPresetFilter?.()?.hit(authorLabel)) return;
               updatePhoneSocialState(scopeKey, (st) => {
                 const hit = (st.moments.aiPosts || []).find(x => x.id === p.id && x.author === p.author);
                 if (hit?.commentsList?.some(c => c.user === '我' && c.text === inp.text)) {
@@ -1019,6 +1040,7 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
     topBar.appendChild(plusDrop);
 
     const listWrap = el('div', { className: 'jh-wx-scroll jh-wx-thread-list' });
+    invitations(listWrap,true);
     const allIds = [...members.map((p) => p.id), ...Object.keys(ph.groups)].sort((a, b) => {
       const pa = pinnedSet.has(a) ? 1 : 0;
       const pb = pinnedSet.has(b) ? 1 : 0;
@@ -1108,15 +1130,15 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
     el('button', { type: 'button', className: 'jh-wx-top-back', text: '‹ 微信', onClick: () => go('chat', null) }),
     titleEl,
     el('div', { className: 'jh-wx-top-right' }, [
-      el('button',{type:'button',className:'jh-wx-reply-mode',title:'选择回复方式（默认直连酒馆模型，可随时切本地省额度）',text:({memory:'AI记忆',model:'AI模型',local:'本地',clock:'随剧情'})[mode],onClick:async()=>{
+      el('button',{type:'button',className:'jh-wx-reply-mode',title:'选择回复方式，使用模型可能计费',text:({memory:'AI记忆',model:'AI模型',silent:'只发送',clock:'随剧情'})[mode],onClick:async()=>{
         const choice=await openChoiceSheet(root,{title:'这个会话怎么回复',options:[
           ...(!g?[{id:'memory',label:'酒馆 · 带共同记忆（默认）',desc:'直连酒馆模型，结合角色人设与本局共同经历自然回复'}]:[]),
           {id:'model',label:`酒馆主模型${g?'（默认）':''}`,desc:'直连酒馆模型按人设与当前群聊/私聊语境自然回复'},
-          {id:'local',label:'本地即时（省额度）',desc:'不调用模型，使用轻量本地脚本即时回复'},
-          {id:'clock',label:'随剧情时间',desc:'按角色的基础间隔，在游戏时间推进后回复'}
+          {id:'silent',label:'只发送',desc:'保留发送记录，不调用模型或代写回复'},
+          {id:'clock',label:'随剧情时间',desc:'游戏时间推进后再点开生成，不在后台扣额度'}
         ]});
         if(!choice||!live()||!root.isConnected)return;
-        wxModes.set(conversation,choice);
+        wxApproval.delete(conversation);wxModes.set(conversation,choice);
         await refresh();
       }}),
       el('button', {
@@ -1125,6 +1147,7 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
         text: '···',
         onClick: async () => {
           const opts = [
+            ...(!g&&ph.storyShare?[{id:'storyShare',label:ph.storyShare[id]?'停止同步到正文':'同步到正文',desc:'仅此好友 · 在场时回忆最近一天的往来'}]:[]),
             ...(!g?[{id:'history',label:'共同记忆',desc:'最近七天 · 只看你们共同参与的记录'}]:[]),
             { id: 'pin', label: isPinned ? '取消置顶聊天' : '置顶聊天' },
             { id: 'mute', label: mute ? '恢复消息提醒' : '设为消息免打扰' },
@@ -1137,6 +1160,13 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
           }
           const act = await openChoiceSheet(root, { title: `${name(id)} · 聊天信息`, options: opts });
           if (!act || !live()) return;
+          if(act==='storyShare'){
+            const value=!ph.storyShare[id];
+            if(value&&!await openConfirmSheet(root,{title:'允许本局正文使用这段往来？',
+              details:['对方在场时，主剧情模型会收到最近一天的两条手机文字和一条对方可见的玩家动态。','不含群聊、账单、照片和已撤回消息。可随时停止，已发送的内容无法收回。'],confirmText:'允许同步'}))return;
+            if(live())await dispatch('storyShare',{threadId:id,value});
+            return;
+          }
           if(act==='history'){
             const res=await api.phone.dispatch({type:'sharedHistory',stamp,threadId:id});
             if(!live()||!root.isConnected)return;
@@ -1193,6 +1223,30 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
       continue;
     }
 
+    if(m.payment){
+      const pay=m.payment,amount=pay.amount/100;
+      const label=/gift/i.test(pay.kind)?'红包':'转账';
+      const caption={pending:'待对方领取',accepted:'已被领取',received:'已收款',returned:'已退回',declined:'已忽略',expired:'已过期'}[pay.status];
+      const action=async decline=>{
+        const approved=await openConfirmSheet(root,{
+          title:decline?'忽略这笔款项？':(pay.incoming?'向 '+name(id)+' 收款':'给 '+name(id)+' 付款'),
+          message:decline?'不会改变任何余额。':label+' ¥'+amount+' · '+(pay.incoming?'将从对方钱包扣除，转入你的零钱。':'对方领取后才从你的零钱扣除。'),
+          confirmText:decline?'确认忽略':pay.incoming?'确认收款':'确认发出'
+        });
+        if(approved&&live())await dispatch('storyPayment',{threadId:id,messageId:m.id,id:pay.id,confirm:!decline,decline});
+      };
+      msgStream.appendChild(el('div',{className:'jh-wx-msg-row'+(mine?' is-me':'')},[
+        el('div',{className:'jh-wx-redpacket'+(caption?' is-done':'')},[
+          el('div',{className:'jh-wx-rp-top'},[el('span',{className:'jh-wx-rp-ico',text:'¥'}),
+            el('strong',{text:label+' · ¥'+amount})]),
+          el('div',{className:'jh-wx-rp-foot'},caption?[el('span',{text:caption})]:[
+            el('button',{type:'button',className:'jh-wx-rp-btn',text:pay.incoming?'查看收款':'核对付款',onClick:()=>action(false)}),
+            el('button',{type:'button',className:'jh-wx-rp-btn',text:'忽略',onClick:()=>action(true)})
+          ])
+        ])
+      ]));
+      continue;
+    }
     if(m.auto&&m.channel)msgStream.appendChild(el('div',{className:'jh-wx-sys-tip',text:'接着聊 · '+m.channel}));
     const bubbleChildren = [];
     if (ref) bubbleChildren.push(el('div', { className: 'jh-wx-quote-box', text: `${ref.sender === 'me' ? '我' : name(ref.sender)}：${ref.text}` }));
@@ -1298,7 +1352,7 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
   }
 
   // 微信橙色红包 / 转账卡片
-  for (const r of ph.receipts.filter((x) => x.actorId === id || x.groupId === id)) {
+  for (const r of ph.receipts.filter((x) => (x.actorId === id || x.groupId === id)&&!rows.some(m=>m.payment?.id===x.id))) {
     const statusMap = { pending: '待对方领取', accepted: '已被领取', returned: '已退回' };
     msgStream.appendChild(
       el('div', { className: 'jh-wx-msg-row is-me' }, [
@@ -1329,6 +1383,28 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
     );
   }
 
+  const authorize=async choice=>{
+    if(wxApproval.get(conversation)===choice)return true;
+    const ok=await openConfirmSheet(root,{title:'让酒馆模型回复这段对话？',details:[
+      '将发送本会话近期文字与角色资料，可能计费。以后可在右上角切换为只发送。',
+      choice==='memory'?'还会带上本局双方可知的共同经历。':'不附带其他会话的共同经历。'
+    ],confirmText:'允许本会话'});
+    if(!ok||!live()||!root.isConnected)return false;
+    wxApproval.set(conversation,choice);return true;
+  };
+  const waiting=ph.waiting?.[id];
+  if(waiting&&!pendingWx.has(conversation)&&mode!=='silent'){
+    msgStream.appendChild(el('button',{type:'button',className:'jh-wx-sys-tip',disabled:!waiting.ready,
+      text:waiting.ready?'让 AI 回复上一条':'等待剧情时间推进',onClick:async()=>{
+        const choice=mode==='memory'?mode:'model';
+        if(pendingWx.has(conversation)||!await authorize(choice))return;
+        pendingWx.add(conversation);
+        try{
+          const r=await api.phone.dispatch({type:'replyNow',mode:choice,sent:waiting.sent,stamp,threadId:id});
+          if(live()&&!r.ok)toast(r.error.message,'warning');
+        }finally{pendingWx.delete(conversation);if(live())await refresh();}
+      }}));
+  }
   if(pendingWx.has(conversation))msgStream.appendChild(el('div',{className:'jh-wx-sys-tip',text:'对方正在输入…'}));
   root.appendChild(msgStream);
 
@@ -1348,12 +1424,13 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
     const frame=root.closest('#jinhe-phone-frame');
     writing=true;
     try{
-      const sent=await api.phone.dispatch({type:'send',stamp,threadId:id,text,quote:quoteId||undefined,attachment,photo,replyMode:mode==='clock'?undefined:mode});
+      if(!attachment&&['model','memory'].includes(mode)&&!await authorize(mode))return;
+      const sent=await api.phone.dispatch({type:'send',stamp,threadId:id,text,quote:quoteId||undefined,attachment,photo,replyMode:mode});
       if(!live())return;
       if(!sent.ok){toast(sent.error.message,'warning');return;}
       const stillHere=()=>live()&&frame?.querySelector('[data-current-thread]')?.dataset.currentThread===id;
-      if(mode==='clock'){
-        toast('已发送，推进游戏时间后回复','info');
+      if(attachment||mode==='clock'||mode==='silent'){
+        toast(attachment?'附件已发送，不自动交给模型':mode==='silent'?'已发送，不自动生成回复':'推进时间后可在本会话生成回复','info');
         if(stillHere())await refresh();
         return;
       }
@@ -1364,7 +1441,7 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
       pendingWx.delete(conversation);
       if(!live())return;
       if(!res.ok)toast(res.error.message,'warning');
-      else if(res.data.fallback)toast('主模型暂时未能回复，本条已改用本地回复','warning');
+      
       if(stillHere()){
         await api.phone.dispatch({type:'read',stamp,threadId:id});
         if(stillHere())await refresh();
@@ -1445,8 +1522,42 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
       !g ? plusCell('⇄', '转账', () => runPaySheet('transfer', id)) : null,
       !g
         ? plusCell('📞', '语音通话', () => {
-            compose(`（我直接给${realName(id)}弹了个微信语音通话，响了两声她就接起来了，听筒里传来她带着笑意的声音。）`);
-            toast(`已向 ${name(id)} 发起语音通话互动`, 'info');
+            plusDrawerOpen = false;
+            plusDrawer.hidden = true;
+            openPhoneCallModal(root, {
+              api,
+              actorId: id,
+              actorName: realName(id),
+              displayName: name(id),
+              mode: 'voice',
+              avatarUrl: avatarFor(realName(id)),
+              placeName: ph?.place || '金河县',
+              onSaveToChat: async (chatLine) => {
+                if (live()) await send(undefined, undefined, chatLine);
+              },
+              onSendToStory: (storyLine) => compose(storyLine),
+              onToast: toast,
+            });
+          })
+        : null,
+      !g
+        ? plusCell('📹', '视频通话', () => {
+            plusDrawerOpen = false;
+            plusDrawer.hidden = true;
+            openPhoneCallModal(root, {
+              api,
+              actorId: id,
+              actorName: realName(id),
+              displayName: name(id),
+              mode: 'video',
+              avatarUrl: avatarFor(realName(id)),
+              placeName: ph?.place || '金河县',
+              onSaveToChat: async (chatLine) => {
+                if (live()) await send(undefined, undefined, chatLine);
+              },
+              onSendToStory: (storyLine) => compose(storyLine),
+              onToast: toast,
+            });
           })
         : null,
       plusCell('📍', '位置', () => send('location')),

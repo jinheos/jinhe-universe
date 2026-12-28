@@ -45,6 +45,7 @@ export function buildPhoneImagePrompt({
   actorName = '',
   caption = '',
   imagePrompt = '',
+  lockedVisualSeed = '',
   placeName = '金河县',
   tier = 'ecchi',
   stylePreset = 'mixed',
@@ -62,9 +63,10 @@ export function buildPhoneImagePrompt({
     customPrefix ? `[用户自定义画风] ${customPrefix}` : '',
     `[${appLabel}实拍配图]`,
     imagePrompt ? `核心画面：${String(imagePrompt).slice(0, 260)}` : '',
-    stranger ? `独立博主(${stranger.name})外貌与风格：${stranger.archetype} - ${stranger.visualPrompt}` : '',
+    stranger ? `独立博主(${stranger.name})固定外貌与风格：${stranger.archetype} - ${stranger.visualPrompt}` : '',
+    !stranger && !dna && lockedVisualSeed ? `独立博主(${cleanActor})已锁定固定外貌特征（保持同一张脸与体型一致）：${String(lockedVisualSeed).slice(0, 240)}` : '',
     dna ? `预设人物(${cleanActor})外貌与身材：${dna.appearance}; ${dna.body}` : '',
-    !stranger && !dna ? `新创作独立年轻女性博主（全新面孔，勿套用固定模板），视觉基调：${styleObj.prompt}` : `视觉基调：${styleObj.prompt}`,
+    !stranger && !dna ? `新创作独立年轻女性博主（全新面孔，勿套用 15 姝或固定模板），视觉基调：${styleObj.prompt}` : `视觉基调：${styleObj.prompt}`,
     `尺度与氛围：${tierObj.promptHint}`,
     placeName ? `场景地点：${placeName}` : '',
     caption ? `配文语境：${String(caption).slice(0, 140)}` : '',
@@ -99,12 +101,17 @@ export async function generatePhoneAppImage({
 
   const effectiveTier = tierOverride || cfg.tier || 'ecchi';
   const isStranger = Boolean(findStrangerPersona(cleanActor)) || !resolveCountyPresetDna(cleanActor);
+  const stForSeed = loadPhoneSocialState(scopeKey);
+  const lockedVisualSeed = isStranger && cleanActor
+    ? String(stForSeed?.strangerProfiles?.[cleanActor.toLowerCase()]?.visualSeed || '')
+    : '';
   const sceneSummary = buildPhoneImagePrompt({
     appLabel,
     actorName: cleanActor,
     caption,
     imagePrompt,
-    placeName,
+    lockedVisualSeed,
+    placeName: placeName,
     tier: effectiveTier,
     stylePreset: cfg.stylePreset,
     customPrefix: cfg.customImagePromptPrefix,

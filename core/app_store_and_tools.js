@@ -482,7 +482,7 @@ export function createCheatConsole({ enabled = false, initialState = {} } = {}) 
  */
 export function buildOs7RedactedDiagnosticSnapshot({
   hostVersion = 'SillyTavern',
-  osVersion = '7.5.0',
+  osVersion = '7.6.0',
   cardId = null,
   rawNote = '',
   storeRuntime = null,

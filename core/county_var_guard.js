@@ -256,7 +256,7 @@ export function collectEditableMvuEntries(statData) {
         type: 'readonly',
         value: '',
         readOnly: true,
-        reason: '6.1 手机账本/收据/系统元数据由内核自动同步，锁定防误改崩溃',
+        reason: '6.2 手机账本/收据/系统元数据由内核自动同步，锁定防误改崩溃',
       });
       return;
     }

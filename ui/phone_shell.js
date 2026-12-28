@@ -54,6 +54,13 @@ import {
 } from '../core/phone_theme.js';
 import { createPhoneThemeStudio } from './phone_theme_studio.js';
 import {
+  PHONE_AI_ROUTE_MODES,
+  loadPhoneAiConfig,
+  savePhoneAiConfig,
+} from '../core/phone_ai_hub.js';
+import { runTownBatchRefresh } from './phone_town_batch.js';
+import { openPhoneCallModal } from './phone_call_modal.js';
+import {
   createCountyPhoneController,
   extractPlayerCashNumber,
   isCountyPhoneModel,
@@ -239,6 +246,7 @@ export function createPhoneShell({
   let instantBusy = false;
   let selfieBusy = false;
   let momentsAiBusy = false;
+  let townBatchBusy = false;
   const chatSharedPhotos = new Map(); // threadId -> Array<{ url, caption, sender }>
   const likedMomentIds = new Set();
   let aiMomentsList = [];
@@ -594,9 +602,124 @@ export function createPhoneShell({
       [frameEl, pipBtnEl],
     );
     setupFrameDragAndResize();
+    setupEdgeSwipeBack();
     document.body.appendChild(overlayEl);
     applyPhoneWindowAndTheme();
     return overlayEl;
+  }
+
+  const GUIDE_DONE_KEY = 'jinhe_phone_os76_guide_done_v1';
+  let guideStep = 0;
+  function isGuideDone() {
+    try { return typeof localStorage !== 'undefined' && localStorage.getItem(GUIDE_DONE_KEY) === '1'; }
+    catch { return false; }
+  }
+  function setGuideDone(done) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        if (done) localStorage.setItem(GUIDE_DONE_KEY, '1');
+        else localStorage.removeItem(GUIDE_DONE_KEY);
+      }
+    } catch {}
+  }
+
+  function navigateBack(model) {
+    if (!model) return false;
+    if (surfaceState === 'notification_shade') {
+      surfaceState = activeAppId === 'home' ? 'home' : 'app';
+      renderScreen(model);
+      return true;
+    }
+    if ((activeAppId === 'os7_store' || activeAppId.startsWith('market:')) && marketUI?.back?.()) {
+      renderScreen(model);
+      return true;
+    }
+    if (activeAppId.startsWith('market:')) {
+      marketUI?.reset?.();
+      activeAppId = 'home';
+      activeThreadId = null;
+      renderScreen(model);
+      return true;
+    }
+    if (activeAppId === 'chat' && activeThreadId) {
+      activeThreadId = null;
+      renderScreen(model);
+      return true;
+    }
+    if (activeAppId !== 'home') {
+      activeAppId = 'home';
+      activeThreadId = null;
+      renderScreen(model);
+      return true;
+    }
+    return false;
+  }
+
+  function setupEdgeSwipeBack() {
+    if (!screenEl) return;
+    let tracking = false;
+    let startX = 0;
+    let startY = 0;
+    let swipeHintEl = null;
+
+    const clearHint = () => {
+      if (swipeHintEl) {
+        swipeHintEl.remove();
+        swipeHintEl = null;
+      }
+    };
+
+    screenEl.addEventListener('touchstart', (ev) => {
+      if (!visible || !currentModel || ev.touches?.length !== 1) return;
+      if (screenEl.querySelector?.('.jh-call-overlay')) return;
+      const rect = screenEl.getBoundingClientRect();
+      const t = ev.touches[0];
+      const localX = t.clientX - rect.left;
+      // 仅从屏幕最左缘 <= 32px 起手，避免误触横滑列表或轮播
+      if (localX <= 32 && (activeAppId !== 'home' || surfaceState === 'notification_shade')) {
+        tracking = true;
+        startX = t.clientX;
+        startY = t.clientY;
+      } else {
+        tracking = false;
+      }
+    }, { passive: true });
+
+    screenEl.addEventListener('touchmove', (ev) => {
+      if (!tracking || ev.touches?.length !== 1) return;
+      const t = ev.touches[0];
+      const dx = t.clientX - startX;
+      const dy = Math.abs(t.clientY - startY);
+      if (dy > 44 && dx < dy * 1.4) {
+        tracking = false;
+        clearHint();
+        return;
+      }
+      if (dx > 20 && dx > dy * 1.4) {
+        if (!swipeHintEl) {
+          swipeHintEl = el('div', { className: 'jh-phone-swipe-hint', text: '← 返回' });
+          frameEl?.appendChild(swipeHintEl);
+        }
+        swipeHintEl.classList.toggle('is-ready', dx >= 68);
+      }
+    }, { passive: true });
+
+    screenEl.addEventListener('touchend', (ev) => {
+      if (!tracking) return;
+      tracking = false;
+      const t = ev.changedTouches?.[0];
+      const dx = t ? t.clientX - startX : 0;
+      const dy = t ? Math.abs(t.clientY - startY) : 999;
+      clearHint();
+      if (dx >= 68 && dx > dy * 1.6 && currentModel) {
+        navigateBack(currentModel);
+      }
+    }, { passive: true });
+
+    screenEl.addEventListener('touchcancel', () => {
+      tracking = false;
+      clearHint();
+    }, { passive: true });
   }
 
   function fillMainComposer(text) {
@@ -697,21 +820,7 @@ export function createPhoneShell({
               className: 'jh-phone-nav-btn',
               text: '← 返回',
               onClick: () => {
-                if (surfaceState === 'notification_shade') {
-                  surfaceState = activeAppId === 'home' ? 'home' : 'app';
-                } else if ((activeAppId === 'os7_store' || activeAppId.startsWith('market:')) && marketUI?.back()) {
-                  renderScreen(model);return;
-                } else if (activeAppId.startsWith('market:')) {
-                  marketUI?.reset?.();
-                  activeAppId = 'home';
-                  activeThreadId = null;
-                } else if (activeAppId === 'chat' && activeThreadId) {
-                  activeThreadId = null;
-                } else {
-                  activeAppId = 'home';
-                  activeThreadId = null;
-                }
-                renderScreen(model);
+                navigateBack(model);
               },
             })
           : el('span', { className: 'jh-phone-nav-brand', text: tcfg.brandText || '九号机 OS 7.5' }),
@@ -809,6 +918,8 @@ export function createPhoneShell({
     const cash = extractPlayerCashNumber(model);
 
     if (tcfg.showHeroCard !== false) {
+      const aiCfg = loadPhoneAiConfig();
+      const routeObj = PHONE_AI_ROUTE_MODES.find((m) => m.id === aiCfg.routeMode) || PHONE_AI_ROUTE_MODES[0];
       const hero = el('div', { className: `jh-phone-hero${heroBgUrl ? ' has-scene' : ''}` }, [
         heroBgUrl ? el('img', { src: heroBgUrl, alt: placeName || '金河夜景', className: 'jh-phone-hero-bg' }) : null,
         el('div', { className: 'jh-phone-hero-inner' }, [
@@ -822,6 +933,46 @@ export function createPhoneShell({
             cash !== null ? el('span', { className: 'jh-phone-hero-pill is-gold', text: `¥ ${cash}` }) : null,
             Array.isArray(model?.contacts) && model.contacts.filter((c) => c.present).length > 0
               ? el('span', { className: 'jh-phone-hero-pill', text: `在场 ${model.contacts.filter((c) => c.present).length} 人` })
+              : null,
+            isCounty
+              ? el('button', {
+                  type: 'button',
+                  className: 'jh-phone-hero-pill',
+                  style: 'cursor:pointer;border:1px solid rgba(255,130,178,0.55);background:rgba(255,71,133,0.22);color:#fff;',
+                  text: townBatchBusy ? '全城生成中…' : '✨ 刷全城7平台(1次AI)',
+                  disabled: townBatchBusy,
+                  title: '只发 1 次模型请求，同时更新朋友圈/微博/贴吧/小红书/X/Ins/JinheHub 联动热点',
+                  onClick: async () => {
+                    if (townBatchBusy) return;
+                    townBatchBusy = true;
+                    renderScreen(model);
+                    try {
+                      await runTownBatchRefresh({
+                        api,
+                        scopeKey: getPhoneScopeKey(model),
+                        placeName: placeName || '金河县',
+                        onToast: toast,
+                      });
+                    } finally {
+                      townBatchBusy = false;
+                      if (visible) renderScreen(model);
+                    }
+                  },
+                })
+              : null,
+            isCounty
+              ? el('button', {
+                  type: 'button',
+                  className: 'jh-phone-hero-pill',
+                  style: 'cursor:pointer;',
+                  text: `AI:${routeObj.short}`,
+                  title: `当前 AI 路由：${routeObj.label}（点击去设置切换）`,
+                  onClick: () => {
+                    activeAppId = 'settings';
+                    surfaceState = 'app';
+                    renderScreen(model);
+                  },
+                })
               : null,
           ]),
         ]),
@@ -1206,6 +1357,24 @@ export function createPhoneShell({
                 selfieBusy = false;
                 renderScreen(model);
               }
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'jh-phone-chip',
+            text: '📞 语音/视频通话',
+            onClick: () => {
+              openPhoneCallModal(screenEl || frameEl, {
+                api,
+                actorId: thread.title,
+                actorName: thread.title,
+                displayName: thread.title,
+                mode: 'voice',
+                avatarUrl: resolveAvatarForName(thread.title, model),
+                placeName: model?.statusBar?.placeName || '金河县',
+                onSendToStory: (storyLine) => fillMainComposer(storyLine),
+                onToast: toast,
+              });
             },
           }),
           el('button', {
@@ -1875,6 +2044,81 @@ export function createPhoneShell({
       )),
     );
 
+    const curAiCfg = loadPhoneAiConfig();
+    body.appendChild(el('div', { className: 'jh-phone-section-title', text: '九号机 AI 路由与额度中心（全局总闸）' }));
+    body.appendChild(
+      el('div', { className: 'jh-gp-pills', dataset: { phoneAiRouteBar: '1' } }, PHONE_AI_ROUTE_MODES.map((opt) =>
+        el('button', {
+          type: 'button',
+          className: `jh-gp-pill${curAiCfg.routeMode === opt.id ? ' is-active' : ''}`,
+          dataset: { phoneAiRoute: opt.id },
+          text: opt.short,
+          title: opt.label,
+          onClick: () => {
+            savePhoneAiConfig({ routeMode: opt.id });
+            toast(`已切换九号机 AI 路由：${opt.label}`, 'info');
+            renderScreen(model);
+          },
+        }),
+      )),
+    );
+    body.appendChild(
+      el('div', {
+        className: 'jh-phone-row-sub',
+        style: 'padding:2px 4px 6px;',
+        text: `当前模式：${(PHONE_AI_ROUTE_MODES.find((m) => m.id === curAiCfg.routeMode) || PHONE_AI_ROUTE_MODES[0]).label}。关闭 AI 后全手机所有 App 均绝不偷跑模型。`,
+      }),
+    );
+    if (isCounty) {
+      body.appendChild(
+        el('button', {
+          type: 'button',
+          className: 'jh-phone-list-row',
+          disabled: townBatchBusy,
+          onClick: async () => {
+            if (townBatchBusy) return;
+            townBatchBusy = true;
+            renderScreen(model);
+            try {
+              await runTownBatchRefresh({
+                api,
+                scopeKey,
+                placeName: model?.statusBar?.placeName || '金河县',
+                onToast: toast,
+              });
+            } finally {
+              townBatchBusy = false;
+              if (visible) renderScreen(model);
+            }
+          },
+        }, [
+          el('div', { className: 'jh-phone-row-main' }, [
+            el('strong', { text: townBatchBusy ? '正在一次生成全城 7 平台联动动态…' : '✨ 一次调用批量刷新全城 7 平台热点' }),
+            el('span', { className: 'jh-phone-row-sub', text: '1 次请求同时更新朋友圈 / 微博 / 金河县吧 / 小红书 / X / Ins / JinheHub，省去逐个刷新扣费' }),
+          ]),
+          el('span', { className: 'jh-phone-tag is-live', text: townBatchBusy ? '生成中' : '批量刷' }),
+        ]),
+        el('button', {
+          type: 'button',
+          className: 'jh-phone-list-row',
+          onClick: async () => {
+            if (typeof api?.openQuickSetupWizard === 'function') {
+              api.openQuickSetupWizard({ force: true });
+            } else {
+              const mod = await import('./quick_setup_wizard.js');
+              mod.openQuickSetupWizard({ api, scopeKey, onToast: toast, onApplied: () => renderScreen(model) });
+            }
+          },
+        }, [
+          el('div', { className: 'jh-phone-row-main' }, [
+            el('strong', { text: '打开全插件一站式新手快捷设置' }),
+            el('span', { className: 'jh-phone-row-sub', text: '一屏切换懒人方案、全员普通话、立绘、AI 额度总闸与窗口形态' }),
+          ]),
+          el('span', { className: 'jh-phone-tag is-live', text: '去配置' }),
+        ]),
+      );
+    }
+
     body.appendChild(el('div', { className: 'jh-phone-section-title', text: '小手机外观、主题、图标与窗口自由度' }));
     body.appendChild(
       el('button', {
@@ -2090,7 +2334,7 @@ export function createPhoneShell({
         }, [
           el('div', { className: 'jh-phone-row-main' }, [
             el('strong', { text: '调卡与变量工作台（方言 / 现金 / 预设人物显隐）' }),
-            el('span', { className: 'jh-phone-row-sub', text: '集中管理当前存档的 MVU 数值、方言与 6.1 人物显隐名单' }),
+            el('span', { className: 'jh-phone-row-sub', text: '集中管理当前存档的 MVU 数值、方言与 6.2 人物显隐名单' }),
           ]),
           el('span', { className: 'jh-phone-tag', text: '进入' }),
         ]),
@@ -2116,8 +2360,8 @@ export function createPhoneShell({
 
     const ph = model?.countyPhone;
     if (ph?.preferences) {
-      body.appendChild(el('div', { className: 'jh-phone-section-title', text: '通知与隐私（6.1 新档）' }));
-      for (const [key, title] of Object.entries({ private: '锁屏隐藏消息预览', dnd: '微聊全局免打扰', pause: '暂停人物主动联系', ...(ph.social?{commentModel:'普通评论使用酒馆模型（默认开）'}:{}), silent: '静音剧情提示' })) {
+      body.appendChild(el('div', { className: 'jh-phone-section-title', text: '通知与隐私（6.2 新档）' }));
+      for (const [key, title] of Object.entries({ private: '锁屏隐藏消息预览', dnd: '微聊全局免打扰', pause: '暂停人物主动联系', ...(ph.social?{commentModel:'普通评论使用酒馆模型（可能计费）'}:{}), silent: '静音剧情提示' })) {
         const active = key === 'commentModel' ? ph.preferences[key] !== false : Boolean(ph.preferences[key]);
         body.appendChild(
           el('button', {
@@ -2202,7 +2446,7 @@ export function createPhoneShell({
       draftRecipient = '';
       chatSharedPhotos.clear();
       aiMomentsList = [];
-      instantBusy = selfieBusy = momentsAiBusy = false;
+      instantBusy = selfieBusy = momentsAiBusy = townBatchBusy = false;
     }
     if (!screenEl || !frameEl) return;
     const prevViewKey = screenEl.dataset?.phoneViewKey || '';

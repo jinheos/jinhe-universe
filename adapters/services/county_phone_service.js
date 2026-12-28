@@ -1,6 +1,7 @@
+import {storyDigest,storyMoney} from '../../core/county_story_sync.js';
 import {publicExchange,resolvePublicExchangePlan,visibleExchanges} from '../../core/county_comments.js';
 import {sharedHistory} from '../../core/county_social_memory.js';
-import {pendingReplies,deliverReply,resolveCommentPlan,socialAction,advanceSocial,socialView,acceptStory,digest,ingestCardFacts} from '../../core/county_phone_social.js';
+import {pendingVoices,applyVoice,pendingReplies,deliverReply,resolveCommentPlan,socialAction,advanceSocial,socialView,acceptStory,digest,ingestCardFacts} from '../../core/county_phone_social.js';
 import {openPhoneJournal} from './county_phone_journal.js';
 import {saveAndCheck} from './county_write_guard.js';
 import {mealProgress,phoneClock as phoneMinute,sources,blankPhone,notify,tick,visiblePhone,priceOf,basicAction} from '../../core/county_phone_rules.js';
@@ -11,10 +12,38 @@ const success=data=>({ok:true,data});
 const requireThat=(value,why)=>{if(!value) throw Error(why);};
 export function createCountyPhoneService({writes,scope,filter,declaration,replyModel,commentModel=null,journal=openPhoneJournal(),kernel=()=>globalThis.__jinhePhoneKernel142}) {
   const prepare=Symbol('prepare'),deliver=Symbol('deliver'),planComment=Symbol('planComment'),planPublic=Symbol('planPublic'),commitComment=Symbol('commitComment');
-  async function answer(a){
+  const voiceRead=Symbol('voiceRead'),voiceCommit=Symbol('voiceCommit');
+  async function speak(a){
+    if(!a.confirm||typeof commentModel!=='function')return fail('请确认使用酒馆模型');
+    const plan=await run({type:voiceRead,app:a.app,key:a.key,stamp:a.stamp});
+    if(!plan.ok)return plan;
+    const {job}=plan.data;
+    if(scope()?.stamp!==a.stamp)return fail(stale);
+    const task=job.app?'根据应用里已经发生的事件写出本人这条'+job.kind+'。遵守星级和事实，不添加支付、订单或额外动作。':{联系:'主动给好友发一条微信，围绕话题自然开口',动态:'发一条新的朋友圈动态，不要写成回复',评论:'结合这条动态写一条好友评论'}[job.kind];
+    try{
+      const text=String(await commentModel({...job,platformName:'微信'+job.kind,postText:job.subject,
+        userComment:task,writingTask:task,existingComments:[]})||'').trim();
+      if(!text||/[<>]/.test(text)||filter().hit(text))throw Error();
+      return run({type:voiceCommit,app:a.app,stamp:a.stamp,key:a.key,plan:plan.data,text:text.slice(0,180)});
+    }catch{return fail('模型暂未返回可用内容，可重试。');}
+  }
+  function requestVoice(a){
+    const key=JSON.stringify([a.stamp,a.key]);
+    if(!inFlight.has(key))inFlight.set(key,speak(a).finally(()=>inFlight.delete(key)));
+    return inFlight.get(key);
+  }
+  const inFlight=new Map();
+  function answer(a){
+    if(!['model','memory'].includes(a.mode))return Promise.resolve(fail('未选择模型，消息保留在本局'));
+    const key=JSON.stringify([a.stamp,a.threadId,a.sent]);
+    if(!inFlight.has(key))inFlight.set(key,generateAnswer(a).finally(()=>inFlight.delete(key)));
+    return inFlight.get(key);
+  }
+  async function generateAnswer(a){
     const plan=await run({type:prepare,remember:a.mode==='memory',stamp:a.stamp,threadId:a.threadId,sent:a.sent});
     if(!plan.ok)return plan;
-    let fallback=false,count=0;
+    let count=0;
+    if(!plan.data.refs.length)return fail('这条消息已处理、过期或暂时不能回复');
     for(const ref of plan.data.refs){
       if(scope()?.stamp!==a.stamp)return fail(stale);
       let reply='';
@@ -23,13 +52,13 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
           const text=String(await replyModel(ref)||'').trim();
           if(text&&!filter().hit(text)&&!/[<>]/.test(text))reply=text.slice(0,280);
         }catch{}
-        fallback||=!reply;
+        if(!reply)return fail('消息已发出，模型未能回复。可对原消息重试。','MODEL_UNAVAILABLE');
       }
       const result=await run({type:deliver,stamp:a.stamp,threadId:a.threadId,ref,reply,expected:plan.data.source});
       if(!result.ok)return result;
       if(result.data)count++;
     }
-    return success({fallback,count});
+    return count?success({count}):fail('消息已变化，本次生成已丢弃');
   }
   const discussions=new Map();
   // Serialise a single discussion, leaving payments and other chats free to proceed.
@@ -48,7 +77,9 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
         const gen=String(await commentModel({...planned.data.plan,isPublicPlatform:isPost})||'').trim();
         if(gen&&!filter().hit(gen)&&!/[<>]/.test(gen))customReply=gen.slice(0,180);
       }catch{}
-      return run({...a,[commitComment]:planned.data,customReply});
+      const result=await run({...a,[commitComment]:planned.data,customReply});
+      if(result.ok&&!customReply)result.notice='你的内容已保留，模型暂未回复。';
+      return result;
     };
     const result=(discussions.get(key)||Promise.resolve()).then(task,task).catch(()=>fail('评论未能完成，请检查本局记录'));
     discussions.set(key,result);
@@ -123,6 +154,43 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
         const p=isPublic?resolvePublicExchangePlan(state,view,action,valid):resolveCommentPlan(state,view,action);
         return p&&valid(p)?p:null;
       };
+      const townVoice=(id,key)=>{
+        if(!residents||core.residentVoiceVersion!==1||!features.includes('publish')||
+            !eligibleCompanies().some(([appId])=>appId===id))return;
+        const report=core.marketView(data).companies[id];
+        const event=report?.feed?.find(e=>e.key===key&&e.voice&&valid(e));
+        if(!event||!chain.includes(report.source))return;
+        const p=view.people.find(x=>x.id===event.actor&&!x.blocked&&valid(x.name));
+        const app=state.market.apps.find(x=>x.id===id);
+        if(!p||!app||state.preferences[p.id]||state.preferences.pause)return;
+        const saved=(state.marketLines||[]).find(x=>x.key===key&&x.app===id&&x.source===report.source);
+        if(saved||event.job&&!report.jobs.some(j=>j.id===event.job&&j.state===0)||
+          event.topic&&event.topic!==report.topic?.key)return;
+        const parent=event.parent&&report.feed.find(e=>e.key===event.parent&&valid(e));
+        if(event.parent&&!parent)return;
+        const prior=parent&&(state.marketLines||[]).find(x=>x.key===parent.key&&x.app===id&&x.source===report.source&&valid(x));
+        const context=event.topic?report.topic.text:prior?.text||parent?.text||'';
+        const subject=JSON.stringify({应用:app.spec.title,操作:event.kind,事实:event.text,
+          星级:event.rating,公开上下文:String(context).slice(0,150)});
+        if(!valid(subject))return;
+        return {key,app:id,source:report.source,kind:event.kind,name:p.name,actor:p.id,affinity:p.affinity,subject};
+      };
+      if(action.type===voiceRead||action.type===voiceCommit){
+        if(action.app){
+          const job=townVoice(action.app,action.key);
+          requireThat(job,'这条应用互动已处理、暂停或不可见');
+          if(action.type===voiceRead)return success({job,source});
+          requireThat(action.plan.source===source&&JSON.stringify(job)===JSON.stringify(action.plan.job)&&valid(action.text),stale);
+          state.marketLines=[{key:job.key,app:job.app,source:job.source,text:action.text},...(state.marketLines||[])].slice(0,360);
+          await save();return success(true);
+        }
+        const job=social&&pendingVoices(state,view,valid).find(x=>x.key===action.key);
+        requireThat(job,'这条互动已过期或不可见');
+        if(action.type===voiceRead)return success({job,source});
+        requireThat(action.plan.source===source&&JSON.stringify(job)===JSON.stringify(action.plan.job)&&
+          valid(action.text)&&applyVoice(state,view,job,action.text),stale);
+        await save();return success(true);
+      }
       if(action.type===planComment||action.type===planPublic){
         requireThat(social&&action.stamp===stamp,'社交未开启');
         if(state.preferences.commentModel===false)return success(null);
@@ -275,12 +343,81 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
         requireThat(q.revision===target.revision,'交易对象或余额已变化，请重新确认');
         return commit(q.cmd);
       }
+      const previousClock=state.clock;
+      const importAnswer=()=>!target.msg?.is_system&&social&&!target.msg?.is_user&&acceptStory(state,view,target.msg?.mes,source,hidden,{
+          sync:core.storySyncVersion===1&&economy,receipts,previousClock,
+          user:floorIndex>0&&stCtx.chat[floorIndex-1].is_user&&!stCtx.chat[floorIndex-1].is_system?stCtx.chat[floorIndex-1].mes:''
+        });
+      const linked=core.storySyncVersion===1&&economy&&social;
+      const peer=view.people.find(p=>p.id===action.threadId&&!p.blocked);
+      if(action.type==='storyPayment'){
+        const row=state.threads[action.threadId]?.find(m=>m.id===action.messageId);
+        const terms=storyMoney(action.threadId||'',row);
+        requireThat(linked&&peer?.friend&&action.stamp===stamp&&terms&&terms.id===action.id&&
+          chain.includes(row.source)&&valid(row)&&!row.declined,'该笔款项已失效');
+        if(row.receiptId)return success(history[row.receiptId]);
+        if(history[terms.id])return success(history[terms.id]);
+        requireThat(now!=null&&now>=row.at&&now-row.at<1440,'款项已过期');
+        if(action.decline===true){row.declined=true;await save();return success(true);}
+        requireThat(action.confirm===true,'请先确认收付款');
+        return commit(terms);
+      }
+      if(action.type==='storyShare'){
+        requireThat(linked&&peer?.friend&&action.stamp===stamp,'请先确认当前好友');
+        (state.storyShare||={})[peer.id]=action.value===true;
+        await save();return success(true);
+      }
+      if(action.type==='storyContact'){
+        const request=state.requests?.[action.threadId];
+        requireThat(linked&&peer?.known&&!peer.friend&&request&&request.id===action.id&&valid(request)&&chain.includes(request.source),'该好友申请已失效');
+        if(action.accept===true){
+          const r=await commit({id:idFor(),kind:'contact',operation:'approveStory',actorId:peer.id});
+          if(!r.ok)return r;
+        }
+        delete state.requests[peer.id];
+        state.notes=state.notes.filter(n=>n.id!==request.id);
+        await save();return success(true);
+      }
+      if(action.type==='underworld'){
+        requireThat(core.underworldSyncVersion>=1&&action.stamp===stamp,'当前角色卡未启用江湖单账本同步');
+        return commit({id:action.id||idFor(),kind:'underworld',...(action.input||{})});
+      }
+      if(action.type==='residentVoices'){
+        requireThat(core.residentVoiceVersion>=2&&action.stamp===stamp,'当前角色卡未启用居民活体写回');
+        return commit({id:idFor(),kind:'residentVoices',appId:action.appId,voices:action.voices});
+      }
+      if(action.type==='dlcCast'){
+        requireThat(core.dlcCastRegistry>=1&&action.stamp===stamp,'当前角色卡未启用DLC动态人物入卡');
+        return commit({id:idFor(),kind:'dlcCast',actors:action.actors});
+      }
+      if(action.type==='publicBuzz'){
+        requireThat(core.publicBuzzVersion>=1&&action.stamp===stamp,'当前角色卡未启用公开热搜回流');
+        return commit({id:idFor(),kind:'publicBuzz',items:action.items});
+      }
       if (action.type==='snapshot') {
+        // A late floor signature or late MVU can invalidate the first notification.
+        if(!pending&&core.storySyncVersion===1&&economy&&state.storySource!==source&&
+           !target.msg?.is_user&&state.clock!=null&&now===state.clock&&importAnswer()) await save();
         const projection=social?socialView(state,view,hidden):{};
+        if(social)projection.voices=pendingVoices(state,view,valid).map(({key,kind,name,subject})=>({key,kind,name,subject}));
         if(social)projection.exchanges=visibleExchanges(state,view,valid);
         const model=visiblePhone({...state,notes:state.notes.filter(n=>safe(n)&&(!n.exchangeId||projection.exchanges?.some(e=>e.id===n.exchangeId))&&
           (!n.postId||projection.posts?.some(p=>p.id===n.postId)))},view,hidden,receipts,pending?.id);
         Object.assign(model,projection);
+        if(linked){
+          for(const [id,rows] of Object.entries(model.threads)){
+            for(const row of rows){
+              const terms=storyMoney(id,row);
+              if(!terms)continue;
+              if(row.receiptId)terms.id=row.receiptId;
+              const paid=history[terms.id];
+              row.payment={...terms,status:row.receiptId&&!paid?'expired':paid?(paid.status||'received'):row.declined?'declined':
+                now==null||now<row.at||now-row.at>=1440?'expired':'offer'};
+            }
+          }
+          model.storyShare=Object.fromEntries(view.people.filter(p=>p.friend&&!p.blocked).map(p=>[p.id,!!state.storyShare?.[p.id]]));
+          model.requests=Object.fromEntries(view.people.filter(p=>p.known&&!p.friend&&!p.blocked&&state.requests?.[p.id]&&valid(state.requests[p.id])).map(p=>[p.id,state.requests[p.id]]));
+        }
         if(storeEnabled){
           const shop=await import('../../core/market.js');
           check();
@@ -293,7 +430,14 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
             const visible=new Set(eligibleCompanies().map(([id])=>id));
             for(const [id,b] of Object.entries(model.market.companies)){
               if(!visible.has(id))delete model.market.companies[id];
-              else {b.feed=b.feed.filter(valid);if(!economy)delete b.scene;}
+              else {
+                const lines=new Map((state.marketLines||[]).filter(x=>x.app===id&&x.source===b.source&&valid(x)).map(x=>[x.key,x.text]));
+                b.feed=b.feed.filter(valid).map(e=>({...e,dialogue:lines.get(e.key),
+                  canSpeak:e.voice&&!lines.has(e.key)&&!state.preferences.pause&&!state.preferences[e.actor]&&
+                    (!e.topic||e.topic===b.topic?.key)&&(!e.job||b.jobs.some(j=>j.id===e.job&&j.state===0))&&
+                    (!e.parent||b.feed.some(parent=>parent.key===e.parent&&valid(parent)))}));
+                if(!economy)delete b.scene;
+              }
             }
           }
         }
@@ -304,7 +448,7 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
       if (['membership','contact','returnGift'].includes(action.type)) {
         requireThat(social,'社交未启用');
         const {actorId,operation,name,groupId,ids,original}=action;
-        requireThat(operation!=='accept','等待对方确认');
+        requireThat(!['accept','approveStory'].includes(operation),'等待对方确认');
         const result=await commit({id:idFor(),actorId,operation,name,groupId,ids,original,
           kind:action.type==='returnGift'?'resolve':action.type,decision:'returned'});
         if(result.ok && ['delete','block','leave','disband'].includes(operation)){
@@ -312,6 +456,8 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
           state.tasks=state.tasks.filter(t=>t.actorId!==thread&&t.threadId!==thread);
           state.notes=state.notes.filter(n=>n.actorId!==thread&&n.threadId!==thread);
           delete state.drafts[thread];
+          if(state.storyShare)delete state.storyShare[thread];
+          if(state.requests)delete state.requests[thread];
           await save();
         }
         return result;
@@ -325,7 +471,7 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
           shop.advanceMarket(state,ctx,notify,receipts);
         }
         const added=social&&ingestCardFacts(state,view,data,hidden);
-        const imported=social&&!target.msg?.is_user&&acceptStory(state,view,target.msg?.mes,source,hidden);
+        const imported=importAnswer();
         if (!advanced) {
           if(imported||added)await save();
           return success(!!imported);
@@ -415,7 +561,8 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
       const {state}=await journal.load(ref.key,chain);
       if(!state||ref.stamp!==scope()?.stamp)return '';
       const receipts=Object.values(raw.player?.phone_book?.receipts||{}).filter(r=>chain.includes(r.source));
-      const base=digest({...visiblePhone(state,view,filter(),receipts),social:true},actors,budget);
+      const memory=kernel().storySyncVersion===1?storyDigest(state,view,actors,filter(),phoneMinute(view)):'';
+      const base=(memory+digest({...visiblePhone(state,view,filter(),receipts),social:true},actors,budget)).slice(0,Math.max(0,Math.min(Number(budget)||0,360)));
       if(!state.market||state.preferences.silent||!ref.market?.includes('publish')||!kernel().marketView)return base;
       const known=[];
       for(const [id,report] of Object.entries(kernel().marketView(raw).companies||{})){
@@ -441,7 +588,7 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
     tray:opts=>run({type:'tray',...opts}),
     refreshVisibility:()=>run({type:'visibility'}),
     snapshot:()=>run({type:'snapshot'}),
-    dispatch:a=>a?.stamp?(a.type==='replyNow'?answer(a):['comment','publicComment'].includes(a.type)?submitComment(a):run(a)):Promise.resolve(fail(stale)),
+    dispatch:a=>a?.stamp?(a.type==='generateVoice'?requestVoice(a):a.type==='replyNow'?answer(a):['comment','publicComment'].includes(a.type)?submitComment(a):run(a)):Promise.resolve(fail(stale)),
     previewPayment:input=>run({type:'preview',input}),
     confirmPayment:id=>run({type:'confirm',id}),lookupAction:id=>run({type:'lookup',id}),
     tickConfirmed:()=>run({type:'tick'}),

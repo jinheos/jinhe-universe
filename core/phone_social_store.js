@@ -27,6 +27,7 @@ function defaultState() {
     },
     notifications: [],
     sharedToWechat: {}, // { threadKey: [{ id, platform, author, title, preview, imageUrl, note, time }] }
+    strangerProfiles: {}, // { accountKey: { name, handle, archetype, visualSeed, avatarUrl, lockedAt } } 一人一档防串脸锁
     weibo: {
       hotList: [],
       posts: [],
@@ -103,6 +104,7 @@ function deepMergeDefault(raw) {
     },
     notifications: Array.isArray(raw.notifications) ? raw.notifications.slice(0, 30) : [],
     sharedToWechat: raw.sharedToWechat && typeof raw.sharedToWechat === 'object' ? raw.sharedToWechat : {},
+    strangerProfiles: raw.strangerProfiles && typeof raw.strangerProfiles === 'object' ? { ...raw.strangerProfiles } : {},
     weibo: {
       ...base.weibo,
       ...(raw.weibo || {}),

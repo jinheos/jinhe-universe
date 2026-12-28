@@ -225,6 +225,33 @@ export function createCountyGameplayAppsController({
       return null;
     }
     if (res.data?.message) onToast(res.data.message, 'info');
+    // OS 7.6 融合：若卡端声明 underworldSyncVersion >= 1，同步把载具/改装/暗货/风声/劫案写入卡端权威状态（单账本，不重复扣款）
+    if (typeof api?.countyControl?.syncUnderworldAction === 'function') {
+      const uwPatch = {};
+      if (action === 'buy_vehicle' && payload?.vehicleId) uwPatch.addVehicle = payload.vehicleId;
+      if (action === 'set_vehicle' && payload?.vehicleId) uwPatch.activeVehicleId = payload.vehicleId;
+      if (action === 'install_mod' && payload?.modId) uwPatch.addModPart = payload.modId;
+      if (action === 'buy_contraband' && payload?.itemName) {
+        uwPatch.addContraband = payload.itemName;
+        uwPatch.heatDelta = 1;
+        uwPatch.repDelta = 2;
+      }
+      if (action === 'sell_contraband' && payload?.itemName) {
+        uwPatch.removeContraband = payload.itemName;
+        uwPatch.repDelta = 3;
+      }
+      if (action === 'reduce_heat') uwPatch.heatDelta = -1;
+      if ((action === 'start_heist' || action === 'advance_heist') && res.data?.player?.activeHeist !== undefined) {
+        uwPatch.activeHeist = res.data.player.activeHeist;
+      }
+      if (Object.keys(uwPatch).length > 0) {
+        void api.countyControl.syncUnderworldAction({
+          mode: 'none',
+          label: `江湖同步:${action}`,
+          ...uwPatch,
+        }).catch(() => {});
+      }
+    }
     if (autoFillDraft && res.data?.draftPrompt && typeof onFillInput === 'function') {
       onFillInput(res.data.draftPrompt);
     }
@@ -834,8 +861,8 @@ export function createCountyGameplayAppsController({
               rerender();
               try {
                 const res = await api.phone.generateSocialAppFeed({ appId: 'dark_market' });
-                if (res?.ok && Array.isArray(res.data?.parsed?.items) && res.data.parsed.items.length > 0) {
-                  darkMarketItems = res.data.parsed.items;
+                if (res?.ok && Array.isArray(res.data?.payload?.items) && res.data.payload.items.length > 0) {
+                  darkMarketItems = res.data.payload.items;
                   onToast('暗市线人已传回最新密报！', 'info');
                 } else {
                   onToast(res?.error?.message || '未连接副模型或返回为空', 'warn');
@@ -976,8 +1003,8 @@ export function createCountyGameplayAppsController({
               rerender();
               try {
                 const res = await api.phone.generateSocialAppFeed({ appId: 'nightlife' });
-                if (res?.ok && Array.isArray(res.data?.parsed?.items) && res.data.parsed.items.length > 0) {
-                  nightlifeItems = [...res.data.parsed.items, ...NIGHTLIFE_SEEDS.slice(0, 2)];
+                if (res?.ok && Array.isArray(res.data?.payload?.items) && res.data.payload.items.length > 0) {
+                  nightlifeItems = [...res.data.payload.items, ...NIGHTLIFE_SEEDS.slice(0, 2)];
                   onToast('已刷新今夜不夜城实盘！', 'info');
                 } else {
                   onToast(res?.error?.message || '未连接副模型，保留本地夜场实盘', 'warn');
@@ -1047,8 +1074,8 @@ export function createCountyGameplayAppsController({
                     targetActor: shopTargetGirl,
                     topic: shopKeyword || `${shopTargetGirl}喜欢的穿搭和约会礼物`,
                   });
-                  if (res?.ok && Array.isArray(res.data?.parsed?.items) && res.data.parsed.items.length > 0) {
-                    shopAiItems = res.data.parsed.items;
+                  if (res?.ok && Array.isArray(res.data?.payload?.items) && res.data.payload.items.length > 0) {
+                    shopAiItems = res.data.payload.items;
                     onToast('掌柜已按你的要求上新！', 'info');
                   } else {
                     onToast(res?.error?.message || '未连接副模型', 'warn');

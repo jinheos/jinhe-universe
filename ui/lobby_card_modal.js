@@ -12,6 +12,7 @@
  */
 
 import { resolveCardCoverUrl } from './scroll_art.js';
+import { resolveCountyBuiltinPortrait } from '../core/county_portrait_pool.js';
 import {
   buildHighlightedTextNodes,
   downloadTextFile,
@@ -365,6 +366,11 @@ export function openCardDetailModal({
       : [{ index: 0, title: '主开场白 (#0)', text: card.fields?.first_mes || '（该卡未填写开场白）' }];
     const safeIdx = Math.min(greetingIdx, greetings.length - 1);
     const current = greetings[safeIdx];
+    const greetingsMeta = Array.isArray(card.raw?.data?.extensions?.jinhe?.greetingsMeta)
+      ? card.raw.data.extensions.jinhe.greetingsMeta
+      : (Array.isArray(card.extensions?.jinhe?.greetingsMeta) ? card.extensions.jinhe.greetingsMeta : []);
+    const metaByIdx = new Map(greetingsMeta.map((m) => [Number(m?.index), m]));
+    const curMeta = metaByIdx.get(safeIdx) || null;
 
     const promptInput = el('input', {
       type: 'text',
@@ -376,22 +382,60 @@ export function openCardDetailModal({
       },
     });
 
-    return el('div', { className: 'jh-cm-tab-stack' }, [
-      el(
-        'div',
-        { className: 'jh-cm-chip-row' },
-        greetings.map((g, i) =>
-          el('button', {
-            type: 'button',
-            className: `jh-cm-btn is-xs${i === safeIdx ? ' is-accent' : ''}`,
-            text: g.title,
-            onClick: () => {
-              greetingIdx = i;
-              render();
-            },
+    const galleryGrid = greetingsMeta.length > 0
+      ? el(
+          'div',
+          { className: 'jh-cm-greet-gallery' },
+          greetings.map((g, i) => {
+            const m = metaByIdx.get(i);
+            const lead = Array.isArray(m?.leadActors) && m.leadActors.length > 0 ? m.leadActors[0] : '';
+            const thumb = lead ? resolveCountyBuiltinPortrait(lead) : '';
+            return el(
+              'button',
+              {
+                type: 'button',
+                className: `jh-cm-greet-card${i === safeIdx ? ' is-active' : ''}`,
+                onClick: () => {
+                  greetingIdx = i;
+                  render();
+                },
+              },
+              [
+                thumb
+                  ? el('img', { src: thumb, alt: m?.title || g.title, className: 'jh-cm-greet-thumb', loading: 'lazy' })
+                  : el('span', { className: 'jh-cm-greet-thumb is-fallback', text: `#${i}` }),
+                el('div', { className: 'jh-cm-greet-meta' }, [
+                  el('div', { className: 'jh-cm-greet-top' }, [
+                    el('strong', { text: m?.title || g.title }),
+                    m?.moodTag ? el('span', { className: 'jh-cm-greet-tag', text: m.moodTag }) : null,
+                  ]),
+                  m?.placeName
+                    ? el('span', { className: 'jh-cm-greet-place', text: `${m.placeName}${Array.isArray(m.leadActors) && m.leadActors.length ? ` · ${m.leadActors.slice(0, 3).join(' / ')}` : ''}` })
+                    : null,
+                  m?.summary ? el('p', { className: 'jh-cm-greet-sum', text: m.summary }) : null,
+                ]),
+              ],
+            );
           }),
-        ),
-      ),
+        )
+      : el(
+          'div',
+          { className: 'jh-cm-chip-row' },
+          greetings.map((g, i) =>
+            el('button', {
+              type: 'button',
+              className: `jh-cm-btn is-xs${i === safeIdx ? ' is-accent' : ''}`,
+              text: g.title,
+              onClick: () => {
+                greetingIdx = i;
+                render();
+              },
+            }),
+          ),
+        );
+
+    return el('div', { className: 'jh-cm-tab-stack' }, [
+      galleryGrid,
       el('div', { className: 'jh-cm-greeting-box', text: current.text || '（空开场白）' }),
       el('div', { className: 'jh-cm-panel' }, [
         el('div', { className: 'jh-cm-panel-head' }, [
@@ -399,7 +443,7 @@ export function openCardDetailModal({
           el('button', {
             type: 'button',
             className: 'jh-cm-btn is-accent',
-            text: `用「${current.title}」直接开新局`,
+            text: `用「${curMeta?.title || current.title}」直接开新局`,
             onClick: async () => {
               close();
               await onStartWithGreeting?.(card, safeIdx);

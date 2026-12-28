@@ -1,5 +1,5 @@
-import {localComment} from './county_comments.js';
-import {sharedHistory,memoryReply,initiative} from './county_social_memory.js';
+import {sharedHistory,initiative} from './county_social_memory.js';
+import {storyRows,extraStory,mediaRow,storyMoney} from './county_story_sync.js';
 import {parsePhoneMessagesFromFloor} from './phone_engine.js';
 import {phoneClock,notify} from './county_phone_rules.js';
 
@@ -18,6 +18,16 @@ function incoming(s,id,p,text) {
   const row=line(s,id,{sender:p.id,text});
   notify(s,{threadId:id,id:row.id,sender:p.name,actorId:p.id,preview:text});
   return row;
+}
+function schedule(s,v,id,g,text,sent,now,replyMode){
+    const targets=g?g.ids.filter(x=>person(v,x)&&text.includes('@'+person(v,x).name)): [id];
+    if (g&&!targets.length && (replyMode||/[?？]|谁|有人/.test(text))) targets.push(...g.ids.filter(x=>person(v,x)).slice(0,1));
+    for(const target of targets.slice(0,2)){
+      const p=person(v,target);
+      if(!p) continue;
+      s.tasks=s.tasks.filter(t=>t.threadId!==id||t.actorId!==target);
+      s.tasks.push({threadId:id,actorId:target,sent:sent.id,requested:!!replyMode&&replyMode!==true&&replyMode!=='clock',readAt:now+p.delay,due:now+delay(p),expires:now+1440});
+    }
 }
 export function socialAction(s,v,a) {
   const {type,threadId:id}=a;
@@ -40,17 +50,10 @@ export function socialAction(s,v,a) {
     const sent=line(s,id,{sender:'me',text:body,at:now,quote:quoted?.id,attachment:a.attachment,
       photo:a.photo,read:false,members:g?.ids.slice()});
     s.drafts[id]='';
-    const targets=g?g.ids.filter(x=>person(v,x)&&text.includes('@'+person(v,x).name)): [id];
-    if (g&&!targets.length && (a.replyMode||/[?？]|谁|有人/.test(text))) targets.push(...g.ids.filter(x=>person(v,x)).slice(0,1));
-    for(const target of targets.slice(0,2)){
-      const p=person(v,target);
-      if(!p) continue;
-      s.tasks=s.tasks.filter(t=>t.threadId!==id||t.actorId!==target);
-      s.tasks.push({threadId:id,actorId:target,sent:sent.id,readAt:now+p.delay,due:now+delay(p),expires:now+1440});
-    }
+    if(!a.attachment&&a.replyMode!=='silent')schedule(s,v,id,g,text,sent,now,a.replyMode);
   } else if (type==='recall') {
     const m=list(s,id).find(m=>m.id===a.id);
-    need(canTalk&&m?.sender==='me'&&now!=null&&now>=m.at&&now-m.at<=2,'仅能撤回两分钟内自己发出的消息');
+    need(canTalk&&m?.sender==='me'&&!m.explicitMoney&&now!=null&&now>=m.at&&now-m.at<=2,'仅能撤回两分钟内自己发出的消息');
     m.recalled=true; m.text='已撤回'; delete m.photo; delete m.attachment;
     s.tasks=s.tasks.filter(t=>t.sent!==m.id);
   } else if (type==='post'||type==='editPost') {
@@ -86,7 +89,8 @@ export function socialAction(s,v,a) {
       const responder=person(v,actor);
       if(responder?.friend&&responder.affinity>=0&&!post.private){
         const custom=typeof a.customReply==='string'?a.customReply.trim().slice(0,180):'';
-        const reply=custom||localComment(text,responder,prior.length);
+        if(!custom)return;
+        const reply=custom;
         post.comments.push({id:'c_'+(++s.seq),actorId:actor,text:reply,at:now,replyTo:mine.id});
         notify(s,{id:'reply_'+mine.id,postId:post.id,actorId:actor,sender:responder.name,threadId:'moments',preview:reply});
       }
@@ -102,16 +106,6 @@ export function socialAction(s,v,a) {
       s.notes=s.notes.filter(n=>n.postId!==post.id || (type==='revoke'&&n.actorId!==a.actorId));
     }
   } else throw Error('不支持的操作');
-}
-function localMessage(sent,p){
-  return sent.attachment==='location'?'位置收到了。':
-      sent.attachment==='photo'?'照片收到啦。':
-      /谢谢|多谢|辛苦/.test(sent.text)?'小事，别客气。':
-      /取消|改约|改天/.test(sent.text)?'那咱再找时间确认。':
-      /在哪|位置|地址/.test(sent.text)?'你找我是有什么事吗？':
-      /到账|转账|红包/.test(sent.text)?'你看一下微聊里的收款状态哈。':
-      /帮忙|帮我/.test(sent.text)?'怎么了？先说说看。':
-      /^(在吗|嗨|你好)/.test(sent.text)?'嗯，你说。':/吃饭|夜宵|有空/.test(sent.text)?'想吃什么？咱们商量一下。':p.reply;
 }
 // A reply is bound to a single still-pending message and a visible participant.
 export function resolveCommentPlan(s,v,a){
@@ -148,15 +142,63 @@ export function pendingReplies(s,v,id,message){
 }
 export function deliverReply(s,v,id,ref,reply,context={}){
   const current=pendingReplies(s,v,id,ref.sent).find(x=>x.actor===ref.actor&&x.text===ref.text&&x.at===ref.at);
-  if(!current)return false;
+  if(!current||!reply?.trim())return false;
   const p=person(v,current.actor),thread=s.threads[id];
   for(const row of thread)if(row.sender==='me'&&row.at<=ref.at)row.read=true;
   s.tasks=s.tasks.filter(t=>t.threadId!==id||t.actorId!==ref.actor||t.sent!==ref.sent);
   s.clock=phoneClock(v);
-  const remembered=!current.group&&!current.attachment&&memoryReply(current.text,sharedHistory(s,v,p.id,{...context,exclude:ref.sent}));
-  const response=incoming(s,id,p,reply||remembered||localMessage(current,p));
-  if(remembered||ref.memory)response.recallOf=ref.sent;
+  const response=incoming(s,id,p,reply);
+  if(ref.memory)response.recallOf=ref.sent;
   s.lastOutgoingDay=Math.floor(s.clock/1440);
+  return true;
+}
+// A decision has no dialogue until the player requests generation.
+function planVoice(s,p,kind,extra={}){
+  const key='voice_'+(++s.seq);
+  s.voices=[...(s.voices||[]),{key,actor:p.id,kind,at:s.clock,...extra}].slice(-16);
+}
+export function pendingVoices(s,v,valid){
+  const now=phoneClock(v);
+  if(now==null||s.preferences.pause)return [];
+  return (s.voices||[]).flatMap(job=>{
+    const p=person(v,job.actor);
+    if(!p?.friend||p.affinity<25||s.preferences[p.id]||!valid(job)||!valid(p.name)||
+      now<job.at||now-job.at>=1440)return [];
+    let subject=p.topic||'日常';
+    if(job.kind==='联系'){
+      if(s.tasks.some(t=>t.actorId===p.id)||(list(s,p.id).at(-1)?.at??-1)>job.at)return [];
+      if(job.source){
+        const prior=sharedHistory(s,v,p.id,{valid}).find(x=>x.id===job.source);
+        if(!prior)return [];
+        subject=prior.channel+'的共同话题：'+(prior.kind==='receipt'?'一次互动':prior.text.slice(0,60));
+      }
+    }
+    if(job.kind==='评论'){
+      const post=s.posts.find(x=>x.id===job.post);
+      if(!post||post.private||!post.audience.includes(p.id)||!valid(post.text)||
+        (post.until&&post.until<=now)||(post.author!=='me'&&!friend(v,post.author)))return [];
+      subject=post.text.slice(0,160);
+    }
+    return [{...job,name:p.name,topic:p.topic,affinity:p.affinity,subject}];
+  });
+}
+export function applyVoice(s,v,job,text){
+  const p=person(v,job.actor);
+  if(!p||!text||!s.voices?.some(x=>x.key===job.key))return false;
+  if(job.kind==='联系'){
+    const sent=incoming(s,p.id,p,text);
+    sent.auto=true;sent.channel=job.channel;
+  }else if(job.kind==='动态'){
+    const audience=['me',...v.people.filter(x=>x.id!==p.id&&x.friend&&!x.blocked&&
+      (x.topic===p.topic||['球桌','开台'].includes(x.topic)&&['球桌','开台'].includes(p.topic))).map(x=>x.id)];
+    s.posts.push({id:'post_'+(++s.seq),author:p.id,at:s.clock,audience,text,likes:[],comments:[]});
+  }else{
+    const post=s.posts.find(x=>x.id===job.post);
+    if(!post)return false;
+    post.comments.push({id:'c_'+(++s.seq),actorId:p.id,text,at:s.clock});
+    if(post.author==='me')notify(s,{id:'comment_'+post.id,postId:post.id,actorId:p.id,sender:p.name,threadId:'moments',preview:'评论了你的动态'});
+  }
+  s.voices=s.voices.filter(x=>x.key!==job.key);
   return true;
 }
 export function advanceSocial(s,v,context={}) {
@@ -184,41 +226,33 @@ export function advanceSocial(s,v,context={}) {
     if(!sent || now>=t.expires) continue;
     if(now>=t.readAt)
       for(const m of thread) if(m.sender==='me'&&m.at<=sent.at) m.read=true;
-    if(now<t.due) {wait.push(t);continue;}
-    if(p.affinity<0) continue;
-    const remembered=!g&&!sent.attachment&&memoryReply(sent.text,sharedHistory(s,v,p.id,{...context,exclude:sent.id}));
-    const response=incoming(s,t.threadId,p,remembered||localMessage(sent,p));
-    if(remembered)response.recallOf=sent.id;
-    s.lastOutgoingDay=day;
+    if(p.affinity>=0)wait.push(t);
   }
   s.tasks=wait;
   const available=v.people.filter(p=>p.friend&&!p.blocked&&p.affinity>=25);
   const invite=initiative(s,v,context);
   if(invite){
-    const {p,h,invite:text}=invite;
-    const sent=incoming(s,p.id,p,text);
-    sent.auto=true;
-    sent.channel=h.channel;
+    const {p,h}=invite;
+    planVoice(s,p,'联系',{source:h.id,channel:h.channel});
     s.invitations.push({actor:p.id,at:now,source:h.id});
     s.invitations=s.invitations.slice(-24);
     s.lastOutgoingDay=day;
   }else if(!quiet&&s.lastOutgoingDay!==day&&!s.invitations?.some(e=>now-e.at<120)){
     const eligible=available.filter(p=>!s.preferences[p.id]&&!wait.some(t=>t.actorId===p.id)&&
-      !s.threads[p.id]?.length&&once[p.id]!==p.post&&(!context.valid||context.valid([p.id,p.name,p.post])));
+      !s.threads[p.id]?.length&&!once[p.id]&&(!context.valid||context.valid([p.id,p.name,p.post])));
     if(eligible.length){
       const p=eligible[day%eligible.length];
-      incoming(s,p.id,p,p.post+' 你呢？').auto=true;
-      once[p.id]=p.post;
+      planVoice(s,p,'联系');
+      once[p.id]=true;
       s.invitations.push({actor:p.id,at:now,source:'greeting'});
       s.lastOutgoingDay=day;
     }
   }
   if(!s.preferences.pause && available.length && s.postDay!==day){
-    const p=available.find(x=>!s.posts.some(post=>post.author===x.id&&post.text===x.post));
+    const writers=available.filter(p=>!s.preferences[p.id]);
+    const p=writers[day%writers.length];
     if(p){
-    const audience=['me',...available.filter(x=>x!==p && (x.topic===p.topic ||
-      ['球桌','开台'].includes(p.topic)&&['球桌','开台'].includes(x.topic))).map(x=>x.id)];
-    s.posts.push({id:'post_'+(++s.seq),author:p.id,at:now,audience,text:p.post,likes:[],comments:[]});
+      planVoice(s,p,'动态');
     s.postDay=day;
     }
   }
@@ -228,8 +262,7 @@ export function advanceSocial(s,v,context={}) {
     if (!p || (post.author!=='me'&&!friend(v,post.author))) continue;
     post.reacted=true;
     post.likes.push(p.id);
-    post.comments.push({id:'c_'+(++s.seq),actorId:p.id,text:localComment(post.text,p),at:now});
-    if(post.author==='me')notify(s,{id:'comment_'+post.id,postId:post.id,actorId:p.id,sender:p.name,threadId:'moments',preview:'评论了你的动态'});
+    if(!quiet)planVoice(s,p,'评论',{post:post.id});
   }
 }
 export function socialView(s,v,filter) {
@@ -255,14 +288,28 @@ export function socialView(s,v,filter) {
       return {...visible,location:filter.mask(p.location),audience:p.audience.filter(can),likes:p.likes.filter(can),
         comments:p.comments.filter(c=>can(c.actorId)&&valid(c))};
     }).reverse();
-  return {groups,threads,drafts,aliases,posts};
+  const waiting={};
+  for(const t of s.tasks){
+    if(!threads[t.threadId]?.some(m=>m.id===t.sent&&!m.recalled)||!valid(t)||!person(v,t.actorId)||now>=t.expires)continue;
+    waiting[t.threadId]={sent:t.sent,ready:t.requested||now>=t.due};
+  }
+  return {groups,threads,drafts,aliases,posts,waiting};
 }
 
-// Only ingest tagged messages from a confirmed assistant floor. One source can arrive multiple times.
-export function acceptStory(s,v,raw,source,filter) {
+// Commit only on the confirmed answer, using its branch-specific journal.
+export function acceptStory(s,v,raw,source,filter,options={}) {
   if (s.storySource===source) return false;
   s.storySource=source;
-  const rows=parsePhoneMessagesFromFloor(raw,{floorId:0});
+  const sync=options.sync;
+  const rows=sync?storyRows(raw):parsePhoneMessagesFromFloor(raw,{floorId:0});
+  if(sync){
+    const user=storyRows(options.user,true);
+    const echoed=rows.filter(m=>m.isSelf);
+    rows.unshift(...user.filter(m=>!echoed.some(x=>x.kind===m.kind&&x.threadTitle===m.threadTitle&&x.text===m.text)));
+    rows.forEach((m,i)=>{m.id='story_'+i;mediaRow(m);});
+    extraStory(s,v,raw,source,filter,notify);
+  }
+  const now=phoneClock(v);
   for (const m of rows) {
     if (filter.hit(JSON.stringify(m))) continue;
     const matches=v.people.filter(p=>p.name===(m.isSelf?m.threadTitle:m.sender)&&!p.blocked);
@@ -274,10 +321,21 @@ export function acceptStory(s,v,raw,source,filter) {
     const sender=m.isSelf?'me':matches[0].id;
     const thread=list(s,id);
     if(thread.some(x=>x.source===source&&x.origin===m.id)) continue;
-    const prior=thread.slice(-4).find(x=>!x.source && x.text===m.text && x.sender===sender && !x.recalled && x.at===s.clock);
+    const prior=thread.slice(-6).find(x=>!x.source&&x.text===m.text&&x.sender===sender&&!x.recalled&&
+      (x.at===s.clock||(sync&&x.at===options.previousClock)));
     if (prior) {prior.source=source;prior.origin=m.id;continue;}
-    const added=line(s,id,{sender,text:m.text,source,origin:m.id,read:false});
+    const explicitMoney=!!(sync&&!group&&m.explicit&&/^\[(红包|转账)[：:]\s*[1-9]\d{0,4}元\]$/.test(m.text));
+    const added=line(s,id,{sender,text:m.text,source,origin:m.id,read:false,explicitMoney,members:group?v.groups[id].ids.slice():undefined});
+    if(explicitMoney){
+      const terms=storyMoney(id,added);
+      const priorBill=options.receipts?.find(r=>r.actorId===id&&r.kind===terms?.kind&&r.amount===terms.amount&&
+        (phoneClock(r)===options.previousClock||phoneClock(r)===s.clock)&&r.status!=='returned'&&
+        !thread.some(x=>x.receiptId===r.id||storyMoney(id,x)?.id===r.id));
+      if(priorBill)added.receiptId=priorBill.id;
+    }
+    if(sync&&m.isSelf&&!explicitMoney&&now!=null) schedule(s,v,id,group?v.groups[id]:null,m.text,added,now,true);
     if (!m.isSelf) {
+      if(sync)for(const x of thread)if(x.sender==='me')x.read=true;
       s.tasks=s.tasks.filter(t=>t.threadId!==id||t.actorId!==sender);
       notify(s,{threadId:id,id:added.id,sender:m.sender,actorId:sender,preview:m.text});
     }

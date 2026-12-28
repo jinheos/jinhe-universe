@@ -127,14 +127,14 @@ export function openForwardToWechatSheet(anchorEl, {
     if(ph?.social){
       try{
         const stamp=model?.countyScope?.stamp;
-        const res=await api?.phone?.dispatch?.({type:'send',stamp,threadId:peer.id,text:shareText,replyMode:'local'});
+        const res=await api?.phone?.dispatch?.({type:'send',stamp,threadId:peer.id,text:shareText,replyMode:'silent'});
         if(!res?.ok||!res.data?.sent){
           sending=false;
           return onToast(res?.error?.message||'转发没有成功，请重试','warning');
         }
         messageId=res.data.sent;
-        // 转发内容只走本地回复，避免把第三方帖子送到外部模型。
-        await api.phone.dispatch({type:'replyNow',stamp,threadId:peer.id,sent:messageId,mode:'local'});
+        // 转发只投递，第三方内容不自动外发。
+      
       }catch{
         if(!messageId){sending=false;return onToast('发送结果未知，请先查看微信记录','warning');}
       }

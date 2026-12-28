@@ -17,6 +17,7 @@ export const STYLE_DOMAINS = Object.freeze({
   phone: '../styles/phone.css',
   social_cards: '../styles/social_cards.css',
   tianjige: '../styles/tianjige.css',
+  quick_setup: '../styles/quick_setup.css',
 });
 
 export function createStyleLoader(domainMap = STYLE_DOMAINS, { baseUrl = import.meta.url, doc = null } = {}) {

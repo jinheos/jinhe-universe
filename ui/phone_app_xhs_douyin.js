@@ -24,23 +24,29 @@ import { generatePhoneAppImage, getPhoneImageGenConfig } from '../core/phone_ima
 import { DEFAULT_APP_TEXT_PROMPTS, PHONE_STYLE_PRESETS } from '../core/phone_persona_pool.js';
 import { openForwardToWechatSheet } from './phone_forward.js';
 import { openInputSheet } from './phone_sheet.js';
+import {
+  ensureStrangerProfile,
+  isPresetCastAuthor,
+  lockStrangerAvatar,
+  renderPendingPhotoCard,
+} from './phone_media_slot.js';
 
 const LIVE_ROOM_META_15 = Object.freeze({
-  林雅琪: { title: '皇冠二楼包厢偷闲唠嗑', viewers: 342, likes: '1.8万', rank: '金河人气榜 No.2', rival: '皇冠张少', rivalScore: 188, speech: '“刚把二楼台球桌擦完，哥你进来了咋不说话嘛？刷个跑车我待会儿换套你点的战服给你看～”' },
-  周雨柔: { title: '龙腾下班前吹风闲聊', viewers: 289, likes: '1.2万', rank: '温柔陪伴榜 No.4', rival: '老城李哥', rivalScore: 120, speech: '“刚换下工装歇口气，今晚雨有点凉，谢谢榜上哥哥送的小红心呀。”' },
-  陈梦瑶: { title: '夜巴黎卡座摇骰子现场', viewers: 518, likes: '3.6万', rank: '金河热聊榜 No.1', rival: '滨河王总', rivalScore: 320, speech: '“卡座低消刚凑齐，懂事的大哥直接冲榜一，今晚来夜巴黎报我名字免开台费！”' },
-  唐诗涵: { title: '解放路夜市试新衣', viewers: 264, likes: '9820', rank: '同城穿搭榜 No.5', rival: '江岚小陈', rivalScore: 98, speech: '“帮我挑挑这件黑吊带还是紧身针织好看呀？别光盯着领口看嘛！”' },
-  苏梓萱: { title: '桥北深夜情感电台', viewers: 196, likes: '7410', rank: '深夜声控榜 No.6', rival: '夜听风', rivalScore: 88, speech: '“这么晚还没睡的哥哥在想谁呢？上榜一的话下播我发段专属语音给你听。”' },
-  宋思媛: { title: '夜色清吧驻唱点歌台', viewers: 612, likes: '4.9万', rank: '金河才艺榜 No.1', rival: '云顶周少', rivalScore: 420, speech: '“今晚清吧人不多，刚调完一杯微醺特调。老规矩，榜一大哥直接点歌，下播留位。”' },
-  韩予棠: { title: '金街炫完夜宵唠十块钱的', viewers: 311, likes: '1.4万', rank: '同城话痨榜 No.3', rival: '金街土豪', rivalScore: 138, speech: '“俺跟你们讲今天在金街碰到个贼帅的大哥！哎呀别瞎猜啦，快点点关注！”' },
-  沈秀莲: { title: '居家听老歌聊家常', viewers: 174, likes: '6230', rank: '温婉生活榜 No.8', rival: '城东老刘', rivalScore: 76, speech: '“家里刚收拾完换了身宽松居家裙，开会儿播跟大家聊聊天，年轻人晚上少熬夜。”' },
-  陆曼: { title: '雅韵琴行关门前弹一曲', viewers: 408, likes: '2.7万', rank: '国风乐器榜 No.2', rival: '墨客先生', rivalScore: 220, speech: '“琴行刚送走最后一名学生，拉上帘子给大家弹一首，摘了眼镜是不是不太习惯？”' },
-  任小满: { title: '金河大桥机车夜骑直播', viewers: 445, likes: '2.9万', rank: '同城户外榜 No.2', rival: '鬼火队长', rivalScore: 198, speech: '“桥上风贼带劲！老铁们双击，谁敢坐我后座兜一圈金河环线？”' },
-  许楠: { title: '皇冠晚班看店 · 教架杆', viewers: 472, likes: '3.1万', rank: '金河人气榜 No.3', rival: '洛阳老乡', rivalScore: 240, speech: '“二楼靠窗包厢刚空出来，黑丝刚换的新款。哥你来不来打两杆？俺手把手教你架杆。”' },
-  邓阿桃: { title: '金街奶茶店关灯前自拍', viewers: 388, likes: '2.3万', rank: '同城甜妹榜 No.1', rival: '甜心守护', rivalScore: 168, speech: '“嘻嘻刚下晚班换了短卫衣，哥哥们看我新换的灰丝显不显腿长嘛～”' },
-  赵小弦: { title: '青禾照相馆深夜修图吐槽', viewers: 531, likes: '3.8万', rank: '同城颜值榜 No.1', rival: '镜头大师', rivalScore: 268, speech: '“修完这组私房客片我就收工，想看未修原片花絮的榜一直接私信扣 1。”' },
-  秦若微: { title: '省城盛华高层 · 深夜红酒微醺连线', viewers: 892, likes: '8.6万', rank: '高端名媛榜 No.1', rival: '省城林董', rivalScore: 580, speech: '“刚结束金河的并购晚宴，回云顶套房喝杯红酒透口气。能坐上我榜一的人，眼光应该不会太差吧？”' },
-  顾清岚: { title: '暗夜清吧单间 · 静坐品威士忌', viewers: 764, likes: '6.9万', rank: '冷艳御姐榜 No.1', rival: '黑金会员', rivalScore: 520, speech: '“别刷那些廉价花哨的特效。真有本事，就把榜一拿下来，让我看看你够不够格跟我说话。”' },
+  林雅琪: { title: '皇冠二楼包厢偷闲唠嗑', viewers: 342, likes: '1.8万', rank: '金河人气榜 No.2', rival: '皇冠张少', rivalScore: 188 },
+  周雨柔: { title: '龙腾下班前吹风闲聊', viewers: 289, likes: '1.2万', rank: '温柔陪伴榜 No.4', rival: '老城李哥', rivalScore: 120 },
+  陈梦瑶: { title: '夜巴黎卡座摇骰子现场', viewers: 518, likes: '3.6万', rank: '金河热聊榜 No.1', rival: '滨河王总', rivalScore: 320 },
+  唐诗涵: { title: '解放路夜市试新衣', viewers: 264, likes: '9820', rank: '同城穿搭榜 No.5', rival: '江岚小陈', rivalScore: 98 },
+  苏梓萱: { title: '桥北深夜情感电台', viewers: 196, likes: '7410', rank: '深夜声控榜 No.6', rival: '夜听风', rivalScore: 88 },
+  宋思媛: { title: '夜色清吧驻唱点歌台', viewers: 612, likes: '4.9万', rank: '金河才艺榜 No.1', rival: '云顶周少', rivalScore: 420 },
+  韩予棠: { title: '金街炫完夜宵唠十块钱的', viewers: 311, likes: '1.4万', rank: '同城话痨榜 No.3', rival: '金街土豪', rivalScore: 138 },
+  沈秀莲: { title: '居家听老歌聊家常', viewers: 174, likes: '6230', rank: '温婉生活榜 No.8', rival: '城东老刘', rivalScore: 76 },
+  陆曼: { title: '雅韵琴行关门前弹一曲', viewers: 408, likes: '2.7万', rank: '国风乐器榜 No.2', rival: '墨客先生', rivalScore: 220 },
+  任小满: { title: '金河大桥机车夜骑直播', viewers: 445, likes: '2.9万', rank: '同城户外榜 No.2', rival: '鬼火队长', rivalScore: 198 },
+  许楠: { title: '皇冠晚班看店 · 教架杆', viewers: 472, likes: '3.1万', rank: '金河人气榜 No.3', rival: '洛阳老乡', rivalScore: 240 },
+  邓阿桃: { title: '金街奶茶店关灯前自拍', viewers: 388, likes: '2.3万', rank: '同城甜妹榜 No.1', rival: '甜心守护', rivalScore: 168 },
+  赵小弦: { title: '青禾照相馆深夜修图吐槽', viewers: 531, likes: '3.8万', rank: '同城颜值榜 No.1', rival: '镜头大师', rivalScore: 268 },
+  秦若微: { title: '省城盛华高层 · 深夜红酒微醺连线', viewers: 892, likes: '8.6万', rank: '高端名媛榜 No.1', rival: '省城林董', rivalScore: 580 },
+  顾清岚: { title: '暗夜清吧单间 · 静坐品威士忌', viewers: 764, likes: '6.9万', rank: '冷艳御姐榜 No.1', rival: '黑金会员', rivalScore: 520 },
 });
 
 const DOUYIN_GIFTS = Object.freeze([
@@ -122,91 +128,10 @@ export function createXhsDouyinController({
   const genBusyIds = new Set();
   const customLiveGenUrl = new Map();
 
-  function ensureXhsSeed(model, scopeKey) {
-    const st = loadPhoneSocialState(scopeKey);
-    if (st.xhs.notes.length > 0) return st;
-
-    const place = model?.statusBar?.placeName || '解放路夜市';
-    const girls = getCandidateGirls(model);
-    const ecchiOn = st.prefs?.ecchiFeed !== false;
-    const g0 = girls[0]?.name || '林雅琪';
-    const g1 = girls[1]?.name || g0;
-    const g2 = girls[2]?.name || g1;
-    const g3 = girls[3]?.name || g0;
-
-    const seedNotes = [
-      {
-        id: 'xhs_seed_1',
-        category: '纯欲穿搭',
-        author: g0,
-        title: ecchiOn ? '今晚穿这套黑丝去二楼，大哥视线根本移不开' : `${place}晚班显瘦穿搭分享`,
-        content: ecchiOn
-          ? `刚在镜子前试了新买的超薄黑丝配深 V 短裙，腰身收得贼紧！今晚在${place}附近上班，路过的懂事哥哥可以来找我喝两杯～`
-          : `今晚在${place}附近随便拍了两张 OOTD，灯光拍出来还挺有氛围感的！`,
-        tags: ['金河同城', '纯欲穿搭', '黑丝', place],
-        photos: pickGirlR2Photos(g0, { preferTier: ecchiOn ? 'ecchi' : 'sfw', count: 3 }),
-        likes: 528,
-        collects: 164,
-        location: `金河县 · ${place}`,
-        comments: [
-          { user: '甜妹观察员', text: '姐妹求黑丝链接！这腿也太绝了' },
-          { user: '滨河夜猫', text: '已私信，今晚二楼包厢约一局？' },
-        ],
-      },
-      {
-        id: 'xhs_seed_2',
-        category: '纯欲穿搭',
-        author: g1,
-        title: ecchiOn ? '酒店浴袍微醺对镜拍｜谁懂这种刚洗完澡的氛围' : '下班后终于能舒舒服服泡个澡啦',
-        content: ecchiOn
-          ? '刚洗完澡头发还湿着，系带松松垮垮系了一下，镜子起了层薄雾拍出来氛围感直接拉满。今晚不想一个人待着……'
-          : '忙碌了一晚上回屋放松一下，今晚金河的夜景真好看。',
-        tags: ['氛围感私房', '金河同城', '微醺'],
-        photos: pickGirlR2Photos(g1, { preferTier: ecchiOn ? 'ecchi' : 'sfw', count: 3 }),
-        likes: 416,
-        collects: 129,
-        location: '金河县 · 桥北',
-        comments: [{ user: '江岚摄影师', text: '这种微醺光影太顶了，有空约一套私房不？' }],
-      },
-      {
-        id: 'xhs_seed_3',
-        category: '金河同城',
-        author: g2,
-        title: ecchiOn ? '换上新战服在夜巴黎卡座营业，猜今晚谁买单' : '夜巴黎周末局，氛围拉满',
-        content: '灯光一暗下来整个人都放开了，卡座低消刚凑齐，今天想认识点大方不装的同城朋友。',
-        tags: ['夜巴黎', '夜店战袍', '金河夜生活'],
-        photos: pickGirlR2Photos(g2, { preferTier: ecchiOn ? 'cosplay' : 'sfw', count: 3 }),
-        likes: 642,
-        collects: 210,
-        location: '金河县 · 滨河商业区',
-        comments: [{ user: '解放路老马', text: '这套战服属实杀疯了' }],
-      },
-      {
-        id: 'xhs_seed_4',
-        category: '探店打卡',
-        author: g3,
-        title: '金河县深夜私藏去处清单｜云顶私汤和青禾暗房太出片',
-        content: '别老去街边挤啦，云顶江景和青禾照相馆晚上人少又私密，穿点贴身小裙子怎么拍都像电影剧照。',
-        tags: ['金河探店', '私密去处', '约拍'],
-        photos: pickGirlR2Photos(g3, { preferTier: ecchiOn ? 'ecchi' : 'sfw', count: 2 }),
-        likes: 389,
-        collects: 194,
-        location: '金河县 · 金水湾',
-        comments: [{ user: '金河吃货', text: '码住了，周末带妹去' }],
-      },
-    ];
-
-    return updatePhoneSocialState(scopeKey, (s) => {
-      if (s.xhs.notes.length === 0) s.xhs.notes = seedNotes;
-      return s;
-    });
-  }
-
-  // ==================== 1. 深度「小红书」App ====================
   function renderXhsApp(model, rerender) {
     const doc = getDoc();
     const scopeKey = getScopeKey(model);
-    const st = ensureXhsSeed(model, scopeKey);
+    const st = loadPhoneSocialState(scopeKey);
     const ecchiOn = st.prefs?.ecchiFeed !== false;
     const filter = visibleCast();
     if(model.centerPost){xhsProfileAuthor='';xhsActiveNoteId=model.centerPost;xhsPhotoIdx=0;}
@@ -339,10 +264,20 @@ export function createXhsDouyinController({
       );
       const grid = h(doc, 'div', { className: 'jh-xhs-masonry' });
       for (const n of aNotes) {
-        const cov = n.photos?.[0] || resolveCountyBuiltinPortrait(n.author);
+        const cov = n.photos?.[0] || (isPresetCastAuthor(n.author) ? resolveCountyBuiltinPortrait(n.author) : '');
         grid.appendChild(
           h(doc, 'button', { type: 'button', className: 'jh-xhs-card', onClick: () => { xhsProfileAuthor = ''; xhsActiveNoteId = n.id; xhsPhotoIdx = 0; rerender(); } }, [
-            cov ? h(doc, 'img', { src: cov, alt: n.title, className: 'jh-xhs-cover' }) : null,
+            cov
+              ? h(doc, 'img', { src: cov, alt: n.title, className: 'jh-xhs-cover' })
+              : renderPendingPhotoCard(doc, {
+                  author: n.author,
+                  archetype: n.category || '小红书博主',
+                  caption: n.title || n.content,
+                  imagePrompt: n.imagePrompt || '',
+                  appLabel: '小红书封面',
+                  compact: true,
+                  aspect: 'portrait',
+                }),
             h(doc, 'div', { className: 'jh-xhs-card-body' }, [h(doc, 'strong', { text: n.title })]),
           ]),
         );
@@ -383,6 +318,35 @@ export function createXhsDouyinController({
         );
 
         const scroll = h(doc, 'div', { className: 'jh-app-scroll' });
+        const triggerXhsNoteGen = async () => {
+          if (genBusyIds.has(note.id)) return;
+          genBusyIds.add(note.id);
+          rerender();
+          try {
+            const g = await generatePhoneAppImage({
+              api,
+              scopeKey,
+              appLabel: '小红书纯欲穿搭大片',
+              actorName: note.isMine ? '' : note.author,
+              caption: `${note.title} ${note.content}`,
+              imagePrompt: note.imagePrompt || '',
+              placeName: note.location || model?.statusBar?.placeName || '金河县',
+            });
+            if (!alive()) return;
+            if (!g.ok) return onToast(g.error?.message || '生图失败', 'warning');
+            lockStrangerAvatar(scopeKey, { author: note.author, archetype: note.category, imagePrompt: note.imagePrompt, url: g.data.url });
+            updatePhoneSocialState(scopeKey, (s) => {
+              const target = s.xhs.notes.find((x) => x.id === note.id);
+              if (target) target.photos = [g.data.url, ...(target.photos || [])].slice(0, 5);
+              return s;
+            });
+            xhsPhotoIdx = 0;
+            onToast('已现画小红书配图并置于首图', 'info');
+          } finally {
+            genBusyIds.delete(note.id);
+            rerender();
+          }
+        };
         if (curImg) {
           scroll.appendChild(
             h(doc, 'div', { className: 'jh-xhs-carousel' }, [
@@ -400,6 +364,20 @@ export function createXhsDouyinController({
                   ])
                 : null,
             ]),
+          );
+        } else if (!note.isMine) {
+          scroll.appendChild(
+            renderPendingPhotoCard(doc, {
+              author: note.author,
+              archetype: note.category || '小红书博主',
+              caption: `${note.title} ${note.content}`,
+              imagePrompt: note.imagePrompt || '',
+              appLabel: '小红书实拍图',
+              aspect: 'portrait',
+              busy: genBusyIds.has(note.id),
+              buttonText: '现画这篇笔记配图',
+              onGenerate: triggerXhsNoteGen,
+            }),
           );
         }
 
@@ -462,33 +440,7 @@ export function createXhsDouyinController({
                 className: 'jh-btn jh-btn-xs jh-btn-ghost',
                 disabled: genBusyIds.has(note.id),
                 text: genBusyIds.has(note.id) ? '生图中…' : '现画配图',
-                onClick: async () => {
-                  if (genBusyIds.has(note.id)) return;
-                  genBusyIds.add(note.id);
-                  rerender();
-                  try {
-                    const g = await generatePhoneAppImage({
-                      api,
-                      scopeKey,
-                      appLabel: '小红书纯欲穿搭大片',
-                      actorName: note.isMine ? '' : note.author,
-                      caption: `${note.title} ${note.content}`,
-                      placeName: note.location || model?.statusBar?.placeName || '金河县',
-                    });
-                    if (!alive()) return;
-                    if (!g.ok) return onToast(g.error?.message || '生图失败', 'warning');
-                    updatePhoneSocialState(scopeKey, (s) => {
-                      const target = s.xhs.notes.find((x) => x.id === note.id);
-                      if (target) target.photos = [g.data.url, ...(target.photos || [])].slice(0, 5);
-                      return s;
-                    });
-                    xhsPhotoIdx = 0;
-                    onToast('已现画小红书配图并置于首图', 'info');
-                  } finally {
-                    genBusyIds.delete(note.id);
-                    rerender();
-                  }
-                },
+                onClick: triggerXhsNoteGen,
               }),
             ]),
             h(doc, 'div', { className: 'jh-wb-section-bar', text: `笔记评论 (${(note.comments || []).length+repliesFor(model,'app_xhs',note.id).length})` }),
@@ -594,15 +546,19 @@ export function createXhsDouyinController({
                   updatePhoneSocialState(scopeKey, (s) => {
                     const mapped = list.map((n, i) => {
                       const author = String(n.author || '金河薯友').trim();
+                      const isPreset = isPresetCastAuthor(author);
                       const tierHint = String(n.tierHint || (ecchiOn ? 'ecchi' : 'sfw'));
+                      const imagePrompt = String(n.imagePrompt || '').trim();
+                      if (!isPreset) ensureStrangerProfile(scopeKey, { author, archetype: String(n.category || '纯欲穿搭'), imagePrompt });
                       return {
                         id: `xhs_ai_${Date.now()}_${i}`,
                         category: String(n.category || '纯欲穿搭'),
                         author,
                         title: String(n.title || '金河同城穿搭'),
                         content: String(n.content || ''),
+                        imagePrompt,
                         tags: Array.isArray(n.tags) ? n.tags : ['金河同城'],
-                        photos: pickGirlR2Photos(author, { preferTier: ecchiOn ? tierHint : 'sfw', count: 3 }),
+                        photos: isPreset ? pickGirlR2Photos(author, { preferTier: ecchiOn ? tierHint : 'sfw', count: 3 }) : [],
                         likes: Number(n.likes) || 320,
                         collects: Number(n.collects) || 88,
                         location: String(n.location || '金河县'),
@@ -673,14 +629,24 @@ export function createXhsDouyinController({
 
     const masonry = h(doc, 'div', { className: 'jh-xhs-masonry' });
     for (const n of visibleNotes) {
-      const cov = n.photos?.[0] || resolveCountyBuiltinPortrait(n.author);
+      const cov = n.photos?.[0] || (isPresetCastAuthor(n.author) ? resolveCountyBuiltinPortrait(n.author) : '');
       masonry.appendChild(
         h(doc, 'button', {
           type: 'button',
           className: 'jh-xhs-card',
           onClick: () => { xhsActiveNoteId = n.id; xhsPhotoIdx = 0; rerender(); },
         }, [
-          cov ? h(doc, 'img', { src: cov, alt: n.title, className: 'jh-xhs-cover', loading: 'lazy' }) : null,
+          cov
+            ? h(doc, 'img', { src: cov, alt: n.title, className: 'jh-xhs-cover', loading: 'lazy' })
+            : renderPendingPhotoCard(doc, {
+                author: n.author,
+                archetype: n.category || '小红书博主',
+                caption: n.title || n.content,
+                imagePrompt: n.imagePrompt || '',
+                appLabel: '小红书封面',
+                compact: true,
+                aspect: 'portrait',
+              }),
           n.photos?.length > 1 ? h(doc, 'span', { className: 'jh-xhs-multi-badge', text: `${n.photos.length}图` }) : null,
           h(doc, 'div', { className: 'jh-xhs-card-body' }, [
             h(doc, 'strong', { text: n.title }),
@@ -693,6 +659,7 @@ export function createXhsDouyinController({
       );
     }
     scroll.appendChild(masonry);
+    if(!st.xhs.notes?.length)scroll.prepend(h(doc,'div',{className:'jh-phone-empty',text:'还没有内容。点上方 AI 刷新生成一批，可能使用模型额度。'}));
     wrap.appendChild(scroll);
     return wrap;
   }
@@ -740,17 +707,13 @@ export function createXhsDouyinController({
       topUnlocked: false,
     };
     const isTopOne = rankData.playerScore >= rankData.rivalScore;
-    const currentSpeech = st.douyin.speechByGirl?.[liveGirl] || meta.speech;
+    const currentSpeech = st.douyin.speechByGirl?.[liveGirl] || '发弹幕，等主播用 AI 回应';
     const followedSet = new Set(st.douyin.followed || []);
     const followed = followedSet.has(liveGirl);
 
     const msgs = Array.isArray(st.douyin.barragesByGirl?.[liveGirl]) && st.douyin.barragesByGirl[liveGirl].length > 0
       ? st.douyin.barragesByGirl[liveGirl].slice()
-      : [
-          { user: '解放路老陈', level: 'Lv.16', text: `今天${liveGirl}这身穿搭属实县城天花板！` },
-          { user: rankData.rivalName, level: 'Lv.28', text: '主播把镜头往下压一点，等会儿给你刷跑车' },
-          { user: '同城夜猫', level: 'Lv.11', text: '刚从微博摸过来的，真人比照片还辣' },
-        ];
+      : [];
 
     if (model.countyPhone) {
       const room = model.countyPhone.people.find((g) => g.name === liveGirl);
@@ -785,10 +748,7 @@ export function createXhsDouyinController({
       const clipUrl = clipPhotos[safeVideoIdx % Math.max(1, clipPhotos.length)] || resolveCountyBuiltinPortrait(clipGirl.name);
       const vidKey = `${clipGirl.name}_${safeVideoIdx % 8}`;
       const likedVid = (st.douyin.likedVideos || []).includes(vidKey);
-      const vidComments = st.douyin.videoComments?.[vidKey] || [
-        { user: '金河黑丝鉴赏家', likes: 94, text: `救命，${clipGirl.name}这套穿搭谁顶得住啊` },
-        { user: '解放路老熟客', likes: 41, text: '同城刷到了，今晚去店里捧场！' },
-      ];
+      const vidComments = st.douyin.videoComments?.[vidKey] || [];
 
       let swipeStartY = 0;
       let swipeActive = false;
@@ -896,7 +856,7 @@ export function createXhsDouyinController({
       canvas.appendChild(
         h(doc, 'div', { className: 'jh-dy-video-info' }, [
           h(doc, 'strong', { text: `@${clipGirl.name}` }),
-          h(doc, 'p', { text: `${clipMeta.title}｜今晚这套衣服显不显身材？#金河同城 #纯欲穿搭 #夜生活` }),
+          h(doc, 'p', { text: `${clipMeta.title} · 金河同城` }),
           h(doc, 'span', { className: 'jh-dy-bgm', text: `原声 - ${clipGirl.name} 的金河午夜` }),
         ]),
       );

@@ -182,7 +182,7 @@ export function renderCountyControlConsole(container, { api, scopeKey = 'default
     root.appendChild(el('section', { className: 'jh-card jh-vc-sec' }, [
       el('strong', { text: '本局出场名单' }), status,
       el('p', { className: 'jh-muted', text: '点击姓名切换，保存后仅当前聊天和分支生效。隐藏保留关系、资产与旧记录，恢复不会找回已删除的档案。' }),
-      !visibility.linked && el('p', { className: 'jh-muted', text: '当前卡未声明人物联动。完整过滤请使用 6.1 联动版。' }),
+      !visibility.linked && el('p', { className: 'jh-muted', text: '当前卡未声明人物联动。完整过滤请使用 6.2 版角色卡。' }),
       list,
       el('div', { className: 'jh-vc-tabs' }, [
         el('button', { type: 'button', className: 'jh-btn', text: '全部隐藏', onClick: () => { visibility.people.forEach((p) => hidden.add(p.id)); refresh(); } }),
@@ -1056,7 +1056,7 @@ export function renderCountyControlConsole(container, { api, scopeKey = 'default
             onClick: () => { treeShowReadonly = !treeShowReadonly; renderTreeList(); },
           }),
         ]),
-        el('div', { className: 'jh-muted', text: '自动读取当前楼层全部 stat_data 变量，严格按原类型与 6.1 Zod 范围校验写入；底层手机账本与收据已自动锁定，绝不会把存档改坏。' }),
+        el('div', { className: 'jh-muted', text: '自动读取当前楼层全部 stat_data 变量，严格按原类型与 6.2 Zod 范围校验写入；底层手机账本与收据已自动锁定，绝不会把存档改坏。' }),
         searchInp,
         el('div', { className: 'jh-row-actions' }, [saveBarBtn]),
         listWrap,

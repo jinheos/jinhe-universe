@@ -3386,6 +3386,25 @@ body.jh-immersive-active[data-jh-low-power="on"] .jh-dynamic-island {
   font-weight: 700;
 }
 
+.jh-int-preview {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.jh-int-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 60vh;
+  max-height: 60dvh;
+  object-fit: contain;
+}
+
 .jh-int-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
@@ -3395,8 +3414,12 @@ body.jh-immersive-active[data-jh-low-power="on"] .jh-dynamic-island {
 
 @media (max-width: 920px) {
   .jh-int-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.jh-int-layout > * {
+  min-width: 0;
 }
 
 .jh-int-left {
@@ -3415,6 +3438,14 @@ body.jh-immersive-active[data-jh-low-power="on"] .jh-dynamic-island {
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52);
 }
 
+.jh-int-board.has-photo {
+  box-sizing: content-box;
+  align-self: center;
+  flex: none;
+  width: calc(100% - 4px);
+  max-width: calc(60dvh * var(--jh-floor-ratio, 1.77778));
+}
+
 .jh-int-board.is-placing {
   cursor: crosshair;
 }
@@ -3424,7 +3455,7 @@ body.jh-immersive-active[data-jh-low-power="on"] .jh-dynamic-island {
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   pointer-events: none;
   z-index: 0;
 }

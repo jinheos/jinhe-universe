@@ -80,6 +80,9 @@ export function createCountyInteriorStudio({ api, toast, onDraftPrompt }) {
       uiState.floorId = buildingFloors[0].id;
     }
     const interior = getBuildingInteriorState(scopeKey, building.id, building.preset || '');
+    const showFloor = (f) => openImageLightbox({
+      items: [{ imageUrl: interior.floorImages[f.id], title: `${building.name} · ${f.label} 俯视平面图` }],
+    });
     if (preview) {
       host.appendChild(h('div', { className: 'jh-card' }, [
         h('button', {type:'button', className:'jh-btn', text:'← 返回大地图', onClick:() => onBack?.()}),
@@ -87,7 +90,12 @@ export function createCountyInteriorStudio({ api, toast, onDraftPrompt }) {
         h('p', {text:'当前回答尚未登记产权。买断后才能改造。'}),
         ...buildingFloors.map(f => h('div', {}, [
           h('strong', {text:f.label}),
-          ...(interior.floorImages?.[f.id] ? [h('img', {src:interior.floorImages[f.id], alt:f.label, style:{width:'100%'}})] : []),
+          interior.floorImages?.[f.id] ? h('button', {
+            type: 'button',
+            className: 'jh-int-preview',
+            'aria-label': `放大查看${f.label}户型图`,
+            onClick: () => showFloor(f),
+          }, [h('img', { src: interior.floorImages[f.id], alt: f.label })]) : null,
         ])),
       ]));
       return;
@@ -277,6 +285,13 @@ export function createCountyInteriorStudio({ api, toast, onDraftPrompt }) {
           src: floorImgUrl,
           alt: `${building.name} ${floor.label} 90° 正俯视平面图`,
           className: 'jh-int-photo-bg',
+          onLoad: ({ target }) => {
+            // 图片、房间和人物共用一个坐标系，竖图也按原比例布局。
+            if (!target.naturalWidth || !target.naturalHeight) return;
+            const ratio = target.naturalWidth / target.naturalHeight;
+            board.style.aspectRatio = String(ratio);
+            board.style.setProperty('--jh-floor-ratio', String(ratio));
+          },
         }),
       );
     }
@@ -524,7 +539,7 @@ export function createCountyInteriorStudio({ api, toast, onDraftPrompt }) {
           type: 'button',
           className: 'jh-btn jh-btn-ghost',
           text: '🔍 全屏看 2K 俯视室内图',
-          onClick: () => openImageLightbox(floorImgUrl, `${building.name} · ${floor.label} 90° 俯视平面图`),
+          onClick: () => showFloor(floor),
         }),
       );
     }

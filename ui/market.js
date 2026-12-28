@@ -96,7 +96,7 @@ export function createMarketUI({api,el,toast,navigate,compose}){
       const scopeKey=model?.countyScope?.key||'default';
       const actions=report.feed.filter(e=>who(e.actor)&&(!e.via||who(e.via)));
       const cachedLine=e=>e?.dialogue||getCachedResidentVoice(scopeKey,app.id,eventVoiceKey(e));
-      const pendingAiCount=actions.filter(e=>!cachedLine(e)).length;
+      const pendingAiCount=actions.filter(e=>e.canSpeak&&!cachedLine(e)).length;
       const utterance=e=>{
         const aiLine=cachedLine(e);
         if(aiLine)return box('wm-ai-voice',small('AI 活体对白'),txt('「'+aiLine+'」'));
@@ -110,11 +110,13 @@ export function createMarketUI({api,el,toast,navigate,compose}){
       const headline=row(
         title('县城动态 · '+actions.length),
         pendingAiCount>0&&button(`AI 活化居民对话(${Math.min(8,pendingAiCount)}条/1次请求)`,async()=>{
+          if(!await askConfirm('将最多八条本局公开事件与相关人物设定交给模型，可能计费。'))return;
           const res=await generateBatchResidentVoices({
+            live,
             api,
             scopeKey,
             app,
-            events:actions,
+            events:actions.filter(e=>e.canSpeak),
             people:ph.people,
             valid,
             onToast:toast,
@@ -334,6 +336,8 @@ export function createMarketUI({api,el,toast,navigate,compose}){
             try{
               if(action==='aiComplete'){
                 ensurePerm('ai');
+                const mode76=(await import('../core/phone_ai_hub.js')).loadPhoneAiConfig().routeMode;
+                if(['off','st_main'].includes(mode76))throw Error('当前手机设置不允许调用副模型');
                 if(trial||!await askConfirm('此应用请求调用模型，可能计费。发送内容如下\n'+String(payload.prompt||'').slice(0,4000))||!active())throw Error('未授权此次调用');
                 const host=await api.shell?.getCardManagerHost?.();
                 const r=await host?.completeWithAi?.([{role:'user',content:String(payload.prompt||'').slice(0,4000)}],{maxTokens:payload.opts?.maxTokens||1024,temperature:payload.opts?.temperature??0.75,feature:'free_app'});

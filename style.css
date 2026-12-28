@@ -3164,3 +3164,9 @@ body.jh-immersive-stage:has(.jh-quiet) #chat .mes:not([is_user="true"]) .mes_tex
   background:linear-gradient(90deg, transparent, var(--jh-shell-line) 42%,transparent 42% 58%,var(--jh-shell-line) 58%,transparent) center/100% 1px no-repeat,
     radial-gradient(circle at center, var(--jh-shell-accent) 2px, transparent 3px);
 }
+#jinhe-phone-frame .jh-config76{margin:12px;padding:16px;border-radius:18px;color:#f5f7ff;background:linear-gradient(145deg,#213751,#191f32);line-height:1.55}
+#jinhe-phone-frame .jh-config76>button{float:right;color:#152539;background:#ffce99;border-radius:12px;min-height:44px;margin-top:-8px}
+#jinhe-phone-frame .jh-config76>div{clear:both;padding-top:6px}
+#jinhe-phone-frame .jh-status76{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px;padding:11px 0;border-top:1px solid #ffffff26;font-size:14px}
+#jinhe-phone-frame .jh-status76 strong{color:#ffce99}
+#jinhe-phone-frame .jh-config76 small{grid-column:1/-1;color:#cddbea;font-size:12px}

@@ -6417,6 +6417,7 @@ export function createJinheUniverseAPI({
     },
 
     sound: {
+      isEnabled: () => cachedSoundEnabled,
       async setEnabled(enabled) {
         cachedSoundEnabled = Boolean(enabled);
         await store.updateSettings((s) => {
@@ -7945,6 +7946,11 @@ export function createJinheUniverseAPI({
 
     appStore: {
       async design({idea,base,stamp,signal,provider='assistant',mode='free'}={}) {
+        const {loadPhoneAiConfig}=await import('../core/phone_ai_hub.js');
+        const mode76=loadPhoneAiConfig().routeMode;
+        if(mode76==='off')return errResp(null,'AI_DISABLED','手机 AI 已关闭，可选择本地制作');
+        if(mode76==='assistant_only'&&provider==='main'||mode76==='st_main'&&provider!=='main')
+          return errResp(null,'ROUTE_CONFLICT','所选模型与手机设置不一致，请切换后再生成');
         const isLocalStudio = typeof stamp === 'string' && stamp.startsWith('local:');
         const live=()=>!signal?.aborted && stamp && (
           isLocalStudio || (api.phone.countyScope()?.stamp===stamp && api.phone.countyScope()?.market?.includes('studio'))

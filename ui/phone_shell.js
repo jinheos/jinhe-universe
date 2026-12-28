@@ -2017,6 +2017,40 @@ export function createPhoneShell({
     const scopeKey = getPhoneScopeKey(model);
     const st = loadPhoneSocialState(scopeKey);
     const isCounty = isCountyPhoneModel(model);
+    if(isCounty){
+      const scope=model.countyScope?.stamp;
+      const mode=loadPhoneAiConfig().routeMode;
+      const box=el('section',{className:'jh-config76',dataset:{config76:'1'}});
+      const heading=el('strong',{text:'功能配置中心'});
+      const rows=el('div',{role:'status'});
+      const entry=(title,state,hint)=>el('div',{className:'jh-status76'},[
+        el('b',{text:title}),el('strong',{text:state}),el('small',{text:hint})]);
+      const setup=el('button',{type:'button',className:'jh-btn jh-btn-primary',text:'按需配置',onClick:async()=>{
+        if(api.openQuickSetupWizard)return api.openQuickSetupWizard({force:true});
+        const wizard=await import('./quick_setup_wizard.js');
+        if(box.isConnected)wizard.openQuickSetupWizard({api,scopeKey,onToast:toast,onApplied:()=>renderScreen(model)});
+      }});
+      box.append(heading,setup,rows);
+      body.appendChild(box);
+      rows.textContent='正在检查本局配置…';
+      import('./quick_setup_wizard.js').then(m=>m.probeQuickSetupEnvironment(api)).then(info=>{
+        if(!box.isConnected||scope!==api.phone.countyScope()?.stamp)return;
+        const ph=model.countyPhone;
+        const off=mode==='off',aux=mode==='assistant_only';
+        const route=off?'已关闭':aux?(info.assistantReady?'已配副模型':'待配副模型'):mode==='auto'?'自动选择':'沿用酒馆';
+        const paint=st.prefs?.imageGenMode;
+        rows.replaceChildren(
+          entry('手机与钱包',ph?.money?'本局已接入':ph?.social?'仅社交':'等待本局','好友关系、订单和余额由本局计算。'),
+          entry('AI 聊天',route,off?'只发送或浏览，下方可重新打开。':'首次发送前确认。模型失败可重试，不用固定回复。'),
+          entry('普通评论',off||!ph?.preferences?.commentModel?'已关闭':'可能计费','开关在下方「通知与隐私」。手动生成另算。'),
+          entry('正文往来',ph?.storyShare?Object.values(ph.storyShare).filter(Boolean).length+' 人授权':'未接入','在微信好友菜单里逐人设置，群聊不回传。'),
+          entry('应用工坊',ph?.market?'可试用':'待接入','本地制作不用模型。AI 设计与居民对白可能计费。'),
+          entry('生图',paint==='r2_only'?'只看图库':info.mediaReady?'已读到配置':'待检查渠道','已有立绘仍可看。实际出图要另测，生图单独计费。'),
+          entry('独立副模型',info.assistantReady?'已填配置':'选配','使用酒馆主模型时无需重复填地址。')
+        );
+        rows.appendChild(el('small',{text:'此次只读设置，未发测试请求。网络是否连通以实际调用为准。'}));
+      }).catch(()=>{rows.textContent='未能读取配置，仍可使用下面的原设置。';});
+    }
     const curWp = resolvePhoneWallpaperStyle();
     const curTheme = loadPhoneThemeConfig();
 
@@ -2066,7 +2100,7 @@ export function createPhoneShell({
       el('div', {
         className: 'jh-phone-row-sub',
         style: 'padding:2px 4px 6px;',
-        text: `当前模式：${(PHONE_AI_ROUTE_MODES.find((m) => m.id === curAiCfg.routeMode) || PHONE_AI_ROUTE_MODES[0]).label}。关闭 AI 后全手机所有 App 均绝不偷跑模型。`,
+        text: `当前模式：${(PHONE_AI_ROUTE_MODES.find((m) => m.id === curAiCfg.routeMode) || PHONE_AI_ROUTE_MODES[0]).label}。关闭后停止手机对白和内容生成。生图与主剧情单独设置。`,
       }),
     );
     if (isCounty) {

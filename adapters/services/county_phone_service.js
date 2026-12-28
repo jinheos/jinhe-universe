@@ -155,7 +155,7 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
         return p&&valid(p)?p:null;
       };
       const townVoice=(id,key)=>{
-        if(!residents||core.residentVoiceVersion!==1||!features.includes('publish')||
+        if(!residents||![1,2].includes(core.residentVoiceVersion)||!features.includes('publish')||
             !eligibleCompanies().some(([appId])=>appId===id))return;
         const report=core.marketView(data).companies[id];
         const event=report?.feed?.find(e=>e.key===key&&e.voice&&valid(e));
@@ -432,8 +432,8 @@ export function createCountyPhoneService({writes,scope,filter,declaration,replyM
               if(!visible.has(id))delete model.market.companies[id];
               else {
                 const lines=new Map((state.marketLines||[]).filter(x=>x.app===id&&x.source===b.source&&valid(x)).map(x=>[x.key,x.text]));
-                b.feed=b.feed.filter(valid).map(e=>({...e,dialogue:lines.get(e.key),
-                  canSpeak:e.voice&&!lines.has(e.key)&&!state.preferences.pause&&!state.preferences[e.actor]&&
+                b.feed=b.feed.filter(valid).map(e=>({...e,dialogue:e.dialogue||lines.get(e.key),
+                  canSpeak:e.voice&&!e.dialogue&&!lines.has(e.key)&&!state.preferences.pause&&!state.preferences[e.actor]&&
                     (!e.topic||e.topic===b.topic?.key)&&(!e.job||b.jobs.some(j=>j.id===e.job&&j.state===0))&&
                     (!e.parent||b.feed.some(parent=>parent.key===e.parent&&valid(parent)))}));
                 if(!economy)delete b.scene;

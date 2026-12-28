@@ -57,6 +57,7 @@ export function eventVoiceKey(e) {
  * 一次模型请求，批量为当前应用下尚未活化的居民动态/咨询生成真实活体对白
  */
 export async function generateBatchResidentVoices({
+  live=()=>true,
   api,
   scopeKey,
   app,
@@ -105,6 +106,7 @@ export async function generateBatchResidentVoices({
     userAction: `请为以下 ${pending.length} 条应用内居民事件，逐条写出符合各自人设与星级的真实口吻对白（禁止编造付款/接单，key 必须逐字一致）：\n${lines}`,
   });
 
+  if(!live())return {ok:false,error:'页面或存档已变化'};
   if (!res?.ok) {
     const msg = res?.error?.message || 'AI 批量生成居民对白失败';
     onToast(msg, 'warning');

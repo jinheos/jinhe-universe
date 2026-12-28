@@ -189,6 +189,13 @@ export function createImmersiveStage({
   let savedInputFocus = null;
   let savedOverlayFocus = null;
   let vvCleanup = null;
+  let composerObserver = null;
+  function measureComposer() {
+    const node = rootEl?.querySelector?.('.jh-stage-composer');
+    const height = Math.ceil(node?.getBoundingClientRect?.().height || 0);
+    if (visible && height) document.body.style?.setProperty?.('--jh-composer-height', height + 'px');
+    return node;
+  }
 
   function toast(msg, kind = 'info') {
     if (typeof onToast === 'function') onToast(msg, kind);
@@ -210,6 +217,7 @@ export function createImmersiveStage({
     inputEl.style.height = 'auto';
     const nextH = Math.min(132, Math.max(40, inputEl.scrollHeight || 40));
     inputEl.style.height = `${nextH}px`;
+    if (visible && !composerObserver) measureComposer();
   }
 
   function captureReadingAndFocus() {
@@ -1379,6 +1387,13 @@ export function createImmersiveStage({
   }
 
   function bindVisualViewport() {
+    if (!composerObserver) {
+      const node = measureComposer();
+      if (node && typeof ResizeObserver === 'function') {
+        composerObserver = new ResizeObserver(measureComposer);
+        composerObserver.observe(node, { box: 'border-box' });
+      }
+    }
     if (vvCleanup) return;
     const vv = typeof window !== 'undefined' ? window.visualViewport : null;
     if (!vv || typeof vv.addEventListener !== 'function') return;
@@ -1394,9 +1409,12 @@ export function createImmersiveStage({
   }
 
   function unbindVisualViewport() {
+    composerObserver?.disconnect();
+    composerObserver = null;
     if (vvCleanup) vvCleanup();
     if (typeof document !== 'undefined' && document.body) {
       document.body.classList?.remove('jh-keyboard-open');
+      document.body.style?.removeProperty?.('--jh-composer-height');
       document.body.style?.removeProperty?.('--jh-kb-inset');
     }
   }

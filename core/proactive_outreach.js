@@ -10,7 +10,7 @@
  * 红线：
  * 1. 停用主动 / 全局静音 / 隐私模式 → 严格 0 派发、0 副手调用、0 自动注入；
  * 2. 人物离场不可达 / 身份未明 / 乱红 0 阶段未解锁 → 严格拦截，绝不泄漏真名或内部 ID；
- * 3. 无副手时走 0 Token 本地模板兜底；开启副手时仅发送最小脱敏请求包（绝不携带私密日记、他方秘密或全量聊天）。
+ * 3. 无副手时只返回待办；开启副手时仅发送最小脱敏请求包（绝不携带私密日记、他方秘密或全量聊天）。
  */
 
 import { evaluateLuanhongVisibility, scrubLuanhongLeak } from './luanhong_gate.js';
@@ -64,27 +64,6 @@ export function buildMinimalAssistantRequest({
   });
 }
 
-function buildLocalZeroTokenText({ actorName, triggerKind, triggerSummary, deviceType = 'phone', visibility = null }) {
-  const summary = scrubLuanhongLeak(cleanStr(triggerSummary, 100), visibility);
-  const name = scrubLuanhongLeak(cleanStr(actorName, 24), visibility);
-  if (triggerKind === 'appointment') {
-    if (deviceType === 'ledger') return `（尺牍）${name}托人带话：记挂着「${summary}」之约，望按时赴会。`;
-    if (deviceType === 'terminal') return `[93.7 FM] ${name}呼叫：别忘了「${summary}」，收到请回。`;
-    return `没忘吧，咱们约好的「${summary}」，你忙完记得回我一声。`;
-  }
-  if (triggerKind === 'acquaintance_news') {
-    return `刚听人说起「${summary}」，你那边情况还好吗？`;
-  }
-  return `跟你说一声，我这边「${summary}」，有空聊聊。`;
-}
-
-/**
- * 执行角色主动来信合同：
- * - 汇总到期/临近待办约定、人生线当轮活动节点与熟人圈合法见闻；
- * - 逐条执行权限门禁（停用主动 / 全局静音 / 隐私模式 / 人物离场不可达 / 身份未明 / 乱红 0 阶段）；
- * - 手机关闭时仍可安全写入分桶存储并累计未读（uiWoken 恒为 false）；
- * - 兼容无副手（0 Token 本地）与开启副手（最小请求包 + 超时/失败回退）。
- */
 export async function evaluateAndDispatchProactiveMessages({
   scopeKey = 'default',
   cardId = '',
@@ -101,7 +80,7 @@ export async function evaluateAndDispatchProactiveMessages({
   privacyMode = false,
   assistantEnabled = false,
   assistantClient = null,
-  fallbackToLocalOnError = true,
+  stillCurrent = () => true,
   // 上游输入
   actors = [],
   lifeArcs = [],
@@ -121,7 +100,7 @@ export async function evaluateAndDispatchProactiveMessages({
 
   const sentSet = dispatchedTriggerIds instanceof Set ? dispatchedTriggerIds : new Set();
   const dispatched = [];
-  const blocked = [];
+  const blocked = [], pending = [];
   const recordedRequests = [];
   let modelCalls = 0;
 
@@ -164,7 +143,7 @@ export async function evaluateAndDispatchProactiveMessages({
   for (const a of Array.isArray(actors) ? actors : []) {
     if (!a || typeof a !== 'object') continue;
     const key = cleanStr(a.actorName || a.name || '', 32);
-    if (key) actorMap.set(key, a);
+    if (key) actorMap.set(key,actorMap.has(key)?null:a);
   }
 
   // 2. 收集候选触发源（待办约定 > 人生线当轮活跃节点 > 熟人合法见闻）
@@ -217,10 +196,14 @@ export async function evaluateAndDispatchProactiveMessages({
 
   // 3. 逐条过人物门禁并派发
   for (const cand of candidates) {
-    if (dispatched.length >= maxPerTurn) break;
+    if (!stillCurrent() || dispatched.length + pending.length >= maxPerTurn) break;
     if (sentSet.has(cand.triggerId)) continue;
 
-    const actor = actorMap.get(cand.actorName) || { actorName: cand.actorName };
+    const actor = actorMap.get(cand.actorName);
+    if(!actor||actor.hidden||actor.locked||actor.private||actor.visible===false){
+      blocked.push({triggerId:cand.triggerId,reason:'NO_VISIBLE_ACTOR'});
+      continue;
+    }
 
     // 乱红 0 阶段防剧透硬闸
     if (isLuanhongIdentity(actor) && !visibility.canMentionName) {
@@ -243,7 +226,7 @@ export async function evaluateAndDispatchProactiveMessages({
     }
 
     let finalText = '';
-    let mode = 'local_zero_token';
+    let mode = 'assistant';
     let deliveryStatus = 'delivered';
     let failureReason = null;
 
@@ -264,45 +247,18 @@ export async function evaluateAndDispatchProactiveMessages({
         if (cleanedReply) {
           finalText = cleanedReply;
           mode = 'assistant';
-        } else if (fallbackToLocalOnError) {
-          finalText = buildLocalZeroTokenText({
-            actorName: cand.actorName,
-            triggerKind: cand.triggerKind,
-            triggerSummary: cand.triggerSummary,
-            deviceType,
-            visibility,
-          });
-          mode = 'local_fallback_empty';
-        } else {
-          deliveryStatus = 'failed';
-          failureReason = 'ASSISTANT_EMPTY_REPLY';
-        }
+        } else failureReason = 'ASSISTANT_EMPTY_REPLY';
       } catch (err) {
-        if (fallbackToLocalOnError) {
-          finalText = buildLocalZeroTokenText({
-            actorName: cand.actorName,
-            triggerKind: cand.triggerKind,
-            triggerSummary: cand.triggerSummary,
-            deviceType,
-            visibility,
-          });
-          mode = 'local_fallback_error';
-          failureReason = err?.message || 'ASSISTANT_ERROR';
-        } else {
-          deliveryStatus = 'failed';
-          failureReason = err?.message || 'ASSISTANT_ERROR';
-        }
+        failureReason = err?.message || 'ASSISTANT_ERROR';
       }
-    } else {
-      finalText = buildLocalZeroTokenText({
-        actorName: cand.actorName,
-        triggerKind: cand.triggerKind,
-        triggerSummary: cand.triggerSummary,
-        deviceType,
-        visibility,
-      });
-    }
+    } else failureReason = 'MODEL_REQUIRED';
 
+    if (!stillCurrent()) break;
+    if (!finalText) {
+      pending.push({triggerId:cand.triggerId,actorName:scrubLuanhongLeak(cand.actorName,visibility),
+        summary:scrubLuanhongLeak(cand.triggerSummary,visibility),failureReason});
+      continue;
+    }
     sentSet.add(cand.triggerId);
     const safeSender = scrubLuanhongLeak(cand.actorName, visibility);
     const record = {
@@ -336,7 +292,7 @@ export async function evaluateAndDispatchProactiveMessages({
 
   return {
     ok: true,
-    dispatched,
+    dispatched, pending,
     blocked,
     modelCalls,
     recordedRequests,

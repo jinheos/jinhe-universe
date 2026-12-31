@@ -25,6 +25,7 @@ import {
 import { exploredScopeKey } from '../core/store.js';
 import { createCountyAerialMapView } from './county_aerial_map.js';
 import { fillActiveComposer } from './composer_bridge.js';
+import { resolvePluginAssetUrl as resolveCdnAssetUrl } from '../core/v3_contracts.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -109,11 +110,7 @@ export function createAtlasView({ api, getSession, toast }) {
     if (!s) return '';
     if (/^(?:https?:\/\/|\/(?!\/)|blob:|data:image\/)/i.test(s)) return s;
     if (/^assets\//i.test(s)) {
-      try {
-        return new URL(`../${s}`, import.meta.url).href;
-      } catch {
-        return s;
-      }
+      return resolveCdnAssetUrl(s);
     }
     return '';
   }
@@ -1307,6 +1304,10 @@ export function createAtlasView({ api, getSession, toast }) {
           })
         : '未知迷雾区域';
       const stamps = overlay.stampsByLayer[state.layerId].get(selectedNode.id) || [];
+      if (isVisible && state.layerId==='county' && sess.cardId==='jinhe.ancient.family') {
+        const names=api?.family?.summary?.()?.locations.filter(x=>x.id===selectedNode.id).map(x=>x.text)||[];
+        if(names.length)detailPanel.appendChild(h('div',{className:'jh-muted',text:'本卷 · '+names.join('、')}));
+      }
 
       detailPanel.appendChild(
         h('div', { className: 'jh-card-title', text: displayName }),

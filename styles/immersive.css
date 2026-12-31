@@ -634,14 +634,14 @@ body.jh-immersive-active.jh-immersive-stage #chat .mes:focus-within .jh-floor-sn
 }
 .jh-scroll-cover::before {
   width: max(100%, calc((var(--scene) + 48px) * 1.78)); left: 50%; transform:translateX(-50%);
-  background: url("../assets/scroll/worlds.webp") var(--tile-x) var(--tile-y) / 300% 400% no-repeat;
+  background: url("https://pub-c5b60a181e7842aab0936ffe5839182c.r2.dev/jinhe-os8-assets/scroll/worlds.webp") var(--tile-x) var(--tile-y) / 300% 400% no-repeat;
 }
 .jh-lobby-root[data-cover="1"] .jh-scroll-cover::before,
 .jh-lobby-root[data-cover="0"] .jh-scroll-cover::before {
-  width: 100%; background: url("../assets/scroll/rain.webp") 55% 52% / cover no-repeat;
+  width: 100%; background: url("https://pub-c5b60a181e7842aab0936ffe5839182c.r2.dev/jinhe-os8-assets/scroll/rain.webp") 55% 52% / cover no-repeat;
 }
 .jh-lobby-root[data-cover="0"] .jh-scroll-cover::before {
-  background-image: url("../assets/scroll/river.webp"); background-position: 58% 55%;
+  background-image: url("https://pub-c5b60a181e7842aab0936ffe5839182c.r2.dev/jinhe-os8-assets/scroll/river.webp"); background-position: 58% 55%;
 }
 .jh-hero-cover-backdrop {
   position: absolute;
@@ -742,7 +742,7 @@ body.jh-immersive-active.jh-immersive-stage #chat .mes:focus-within .jh-floor-sn
 }
 .jh-lobby-card.is-selected { border-color:#ffdb99; outline: 1px solid var(--gold); outline-offset:3px; }
 .jh-scroll-tile,.jh-card-cover-img,.jh-lobby-card::after { position:absolute; inset:0; z-index:-1; }
-.jh-scroll-tile { background:url("../assets/scroll/worlds.webp") no-repeat; background-size:300% 400%; transition:transform .35s; }
+.jh-scroll-tile { background:url("https://pub-c5b60a181e7842aab0936ffe5839182c.r2.dev/jinhe-os8-assets/scroll/worlds.webp") no-repeat; background-size:300% 400%; transition:transform .35s; }
 .jh-card-cover-img { width:100%; height:100%; object-fit:cover; object-position:center 20%; display:block; transition:transform .35s; }
 .jh-lobby-card::after { content:""; background:linear-gradient(0deg,#080e17ed,transparent 58%,#080e1777); }
 @media (hover:hover) { .jh-lobby-card:hover .jh-scroll-tile, .jh-lobby-card:hover .jh-card-cover-img { transform:scale(1.055); } }
@@ -1508,7 +1508,8 @@ body.jh-immersive-active.jh-stage-side-atlas .jh-stage-modal-card {
   box-sizing: border-box;
 }
 
-.jh-stage-capsules-bar[hidden] {
+.jh-stage-capsules-bar[hidden],
+.jh-stage-cap-trigger[hidden] {
   display: none !important;
 }
 
@@ -5138,10 +5139,12 @@ body.jh-stage-side-open .jh-galgame-dock {
 
 .jh-sp-stage-img {
   display: block;
-  width: 100%;
-  max-height: 480px;
-  object-fit: cover;
-  object-position: center 16%;
+  width: auto;
+  max-width: 100%;
+  max-height: min(62vh, 520px);
+  height: auto;
+  margin: 0 auto;
+  object-fit: contain;
   transition: opacity 0.22s ease, transform 0.28s ease;
 }
 
@@ -5327,7 +5330,7 @@ body.jh-stage-side-open .jh-galgame-dock {
     margin: 10px 0;
   }
   .jh-sp-stage-img {
-    max-height: 400px;
+    max-height: min(56vh, 420px);
   }
   .jh-sp-nav-zone {
     opacity: 0.72;
@@ -5349,4 +5352,94 @@ body.jh-stage-side-open .jh-galgame-dock {
   body.jh-immersive-active {
     --jh-shell-composer-h: calc(var(--jh-composer-height, 64px) + 10px);
   }
+}
+
+#jinhe-immersive-stage { --jh-stage-build: 8.5.0; }
+body.jh-immersive-stage:not(.jh-stage-scenery):not(.jh-stage-quiet) #jinhe-stage-composer.jh-composer-repaired,
+body.jh-immersive-stage:not(.jh-stage-scenery):not(.jh-stage-quiet) #jinhe-stage-composer.jh-composer-repaired :is(.jh-stage-input-row, .jh-stage-input-actions, #jinhe-stage-input, .jh-stage-input-actions button:last-child) {
+  display: flex !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+#jinhe-stage-composer.jh-composer-repaired #jinhe-stage-input {
+  flex: 1 1 auto !important;
+  min-width: 48px !important;
+  min-height: 36px !important;
+  color: #fff !important;
+  background: #222936 !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+
+/* 酒馆原生直接透出宿主背景，全程不写入 #bg1 或宿主设置。 */
+body.jh-immersive-stage[data-jh-background="native"] .jh-stage-backdrop { background: transparent !important; }
+body.jh-immersive-stage[data-jh-background="solid"] .jh-stage-backdrop { background: #141f20 !important; }
+body.jh-immersive-stage:is([data-jh-background="native"], [data-jh-background="solid"])
+  :is(.jh-stage-backdrop-img, .jh-stage-backdrop-scrim, .jh-stage-reroll-btn) { display: none !important; }
+body.jh-immersive-stage:is([data-jh-background="native"], [data-jh-background="scene"]) .jh-stage-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: rgba(0, 0, 0, var(--jh-reader-dim, 0));
+  backdrop-filter: blur(var(--jh-reader-blur, 0px));
+  -webkit-backdrop-filter: blur(var(--jh-reader-blur, 0px));
+}
+body.jh-immersive-stage[data-jh-low-power="on"] .jh-stage-backdrop::after {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body.jh-immersive-stage[data-jh-eye="ivory"] { --jh-reader-ink: #f6ecd5; }
+body.jh-immersive-stage[data-jh-eye="mint"] { --jh-reader-ink: #d8f1df; }
+body.jh-immersive-stage[data-jh-eye="snow"] { --jh-reader-ink: #fff; }
+body.jh-immersive-stage[data-jh-shadow="on"] { --jh-reader-shadow: 0 1px 3px #000, 0 0 6px #000; }
+body.jh-immersive-active.jh-immersive-stage[data-jh-eye]:not([data-jh-eye="off"]) #sheld {
+  background: rgba(14, 22, 22, var(--jh-reader-paper)) !important;
+}
+body.jh-immersive-active.jh-immersive-stage[data-jh-eye]:not([data-jh-eye="off"]) #sheld #chat .mes .mes_text,
+body.jh-immersive-active.jh-immersive-stage[data-jh-eye]:not([data-jh-eye="off"]) #sheld #chat .mes .mes_text :is(p,em,i,b,q,strong,li,blockquote) {
+  color: var(--jh-reader-ink) !important;
+  text-shadow: var(--jh-reader-shadow, none) !important;
+}
+#jh-reader {
+  color-scheme: dark;
+  color: #f1efdf;
+  background: #182326;
+  border: 1px solid #52615e;
+  border-radius: 18px;
+  padding: 18px;
+  width: min(392px, calc(100vw - 20px));
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  overflow: auto;
+  margin: auto 14px 16px auto;
+  font: 14px/1.5 system-ui, sans-serif;
+  text-shadow: none;
+  box-shadow: 0 12px 48px #0006;
+}
+#jh-reader::backdrop { background: transparent; }
+#jh-reader header, #jh-reader label, #jh-reader .jh-reader-actions, #jh-reader .jh-reader-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+#jh-reader header { justify-content: space-between; font-size: 17px; font-weight: 650; }
+#jh-reader small { font-size: 12px; color: #aabeb8; font-weight: 400; }
+#jh-reader section[hidden] { display: none; }
+#jh-reader input { flex: 1; min-width: 0; width: auto; accent-color: #a1dac3; }
+#jh-reader output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+#jh-reader button {
+  flex: 1; font: inherit; color: inherit; background: #243235; border: 1px solid #405254;
+  border-radius: 10px; cursor: pointer; padding: 6px 2px; min-height: 38px; text-shadow: none;
+}
+#jh-reader button:hover { border-color: #b1dbc6; }
+#jh-reader button[aria-pressed="true"], #jh-reader .jh-reader-actions button:last-child {
+  background: #b1dbc6; color: #112621;
+}
+#jh-reader > button, #jh-reader section > button { width: 100%; margin-bottom: 10px; }
+#jh-reader .jh-reader-actions { border-top: 1px solid #405254; padding-top: 12px; margin-bottom: 0; }
+@media (max-width: 480px) {
+  #jh-reader { margin: auto auto 10px; padding: 12px; }
+  .jh-stage-top-right .jh-stage-reading { padding: 4px; font-size: 12px; white-space: nowrap; }
 }

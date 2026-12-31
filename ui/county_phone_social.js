@@ -23,6 +23,7 @@ import {
   openConfirmSheet,
   openInputSheet,
   openPhotoPickerSheet,
+  mountPhoneHistory,
 } from './phone_sheet.js';
 import { openPhoneCallModal } from './phone_call_modal.js';
 
@@ -104,11 +105,51 @@ function formatClock(at, fallback = '') {
 
 // Reply mode stays in memory for this conversation; the default never calls a model.
 const wxModes=new Map(),pendingWx=new Set(),wxApproval=new Map();
+// OS 8.3 · P3.2：本档微信收藏与多选（按本局 scopeKey 分区，不跨卡/跨分支；只存 localStorage，不触碰钱包与角色卡）
+const WX_FAV_PREFIX = 'jinhe_wx_favorites_v1:';
+const multiSelByScope = new Map();
+function readWxFavorites(scopeKey) {
+  try {
+    const arr = JSON.parse(localStorage.getItem(WX_FAV_PREFIX + scopeKey) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch { return []; }
+}
+function writeWxFavorites(scopeKey, arr) {
+  try { localStorage.setItem(WX_FAV_PREFIX + scopeKey, JSON.stringify(arr.slice(-120))); } catch {}
+}
+function getWxMultiSet(scopeKey) {
+  if (!multiSelByScope.has(scopeKey)) multiSelByScope.set(scopeKey, new Set());
+  return multiSelByScope.get(scopeKey);
+}
 export function renderCountySocial({ el, api, model, app, thread, go, toast, refresh, compose, onExitHome }) {
   const ph = model.countyPhone;
   const stamp = model.countyScope.stamp;
   const scopeKey = model.countyScope.key || 'default';
   const live = () => api.phone.countyScope()?.stamp === stamp;
+  const saveFavorite = (threadId, m) => {
+    const list = readWxFavorites(scopeKey);
+    const fid = `${threadId}:${m.id}`;
+    if (list.some((x) => x.fid === fid)) return false;
+    list.push({ fid, threadId, threadName: name(threadId), messageId: m.id, text: String(m.text || '').slice(0, 300), ts: Date.now() });
+    writeWxFavorites(scopeKey, list);
+    return true;
+  };
+  const listForwardTargets = (excludeId) => [
+    ...ph.people
+      .filter((p) => p.friend && !p.blocked && p.id !== excludeId)
+      .map((p) => ({ id: p.id, label: `转发给 ${name(p.id)}` })),
+    ...Object.entries(ph.groups || {})
+      .filter(([gid, grp]) => grp && grp.active !== false && gid !== excludeId)
+      .map(([gid, grp]) => ({ id: gid, label: `转发到群 ${grp.name || name(gid)}` })),
+  ].slice(0, 16);
+  const forwardTextTo = async (targetId, text) => {
+    if (!live() || !targetId) return false;
+    const r = await api.phone.dispatch({ type: 'send', stamp, threadId: targetId, text: `【转发】${String(text || '').slice(0, 280)}`, replyMode: 'silent' });
+    if (!live()) return false;
+    if (!r.ok) { toast(r.error?.message || '转发失败', 'warning'); return false; }
+    toast(`已转发给 ${name(targetId)}`, 'info');
+    return true;
+  };
 
   const wxTheme = readWxTheme();
   const pinnedSet = readPinnedSet(scopeKey);
@@ -173,14 +214,14 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
 
   function pickGirlSelfieUrl(girlRealName) {
     const st = loadPhoneSocialState(scopeKey);
-    const preferEcchi = st.prefs?.ecchiFeed !== false;
-    const tries = preferEcchi ? ['ecchi', 'cosplay', 'sfw'] : ['sfw', 'ecchi'];
+    const preferEcchi = st.prefs?.ecchiFeed !== false && st.prefs?.imageGenTier !== 'sfw';
+    const tries = preferEcchi ? ['ecchi', 'cosplay', 'sfw'] : ['sfw'];
     for (const tier of tries) {
       const res = api?.media?.queryPack?.({
         cardId: 'jinhe.modern.county',
         character: girlRealName,
         tier,
-        allowNsfw: true,
+        allowNsfw: preferEcchi,
         limit: 40,
       });
       if (res?.ok && Array.isArray(res.data) && res.data.length > 0) {
@@ -349,8 +390,57 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
         el('button', {
           type: 'button',
           className: 'jh-wx-cell',
-          onClick: () => {
-            compose(`（我点开微信「附近的人」刷了刷「${ph.place || '解放路夜市'}」方圆 500 米内刚上线的小妹动态，挑了个头像顺眼的打招呼。）`);
+          onClick: async () => {
+            const place = ph.place || '解放路夜市';
+            const seen = new Set();
+            const nearbyOptions = [];
+            for (const t of (ph.threads || [])) {
+              if (!t || t.isGroup) continue;
+              const name = String(t.name || t.title || '').trim();
+              if (!name || seen.has(name)) continue;
+              seen.add(name);
+              nearbyOptions.push({
+                id: `thread:${t.id}`,
+                label: `${name} · 附近在线`,
+                desc: t.lastText ? `最近动态：${String(t.lastText).slice(0, 26)}` : `当前位于「${place}」附近，点击进入私聊`,
+                threadId: t.id,
+                name,
+              });
+            }
+            for (const c of (ph.contacts || [])) {
+              const name = String(c?.name || c?.title || '').trim();
+              if (!name || seen.has(name)) continue;
+              seen.add(name);
+              nearbyOptions.push({
+                id: `contact:${name}`,
+                label: `${name} · 同城偶遇`,
+                desc: c?.relation ? `关系：${c.relation} · 点击填入打招呼剧情` : `在「${place}」方圆 500 米内，点击打招呼`,
+                name,
+              });
+            }
+            nearbyOptions.push({
+              id: 'roam',
+              label: `在「${place}」随机逛逛`,
+              desc: '将「附近的人」偶遇互动填入主剧情输入框，由模型自然推进',
+            });
+            const picked = await openChoiceSheet({
+              title: `附近的人 · ${place}`,
+              subtitle: `方圆 500 米内共发现 ${Math.max(0, nearbyOptions.length - 1)} 位熟人/同城角色`,
+              options: nearbyOptions.slice(0, 10),
+            });
+            if (!picked || !live()) return;
+            const hit = nearbyOptions.find((o) => o.id === picked);
+            if (hit?.threadId) {
+              await dispatch('read', { threadId: hit.threadId }, false);
+              if (live()) await go('chat', hit.threadId);
+              return;
+            }
+            if (hit?.name) {
+              compose(`（我点开微信「附近的人」，看到「${hit.name}」就在「${place}」附近在线，顺手发了句招呼。）`);
+              toast(`已将与「${hit.name}」的附近打招呼填入主剧情`, 'info');
+              return;
+            }
+            compose(`（我点开微信「附近的人」刷了刷「${place}」方圆 500 米内的在线动态，挑了个顺眼的打了声招呼。）`);
             toast('已将「附近的人」偶遇互动填入主剧情', 'info');
           },
         }, [
@@ -583,11 +673,11 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
                 });
                 if (res && live()) await dispatch('alias', { threadId: id, name: res.alias, tag: res.tag });
               } else if (act === 'delete') {
-                if (await openConfirmSheet(root, { title: `删除好友 ${name(id)}？`, message: '删除后无法直接发微信，需重新添加。', danger: true })) {
+                if (await openConfirmSheet(root, { title: `删除微信好友 ${name(id)}？`, message: '仅从微信通讯录移除好友，不会删除世界中的人物，也不会删除大中枢记忆；后续可重新添加。', danger: true })) {
                   await op('delete');
                 }
               } else if (act === 'block') {
-                if (await openConfirmSheet(root, { title: `拉黑 ${name(id)}？`, message: '拉黑后将解除好友关系。', danger: true })) {
+                if (await openConfirmSheet(root, { title: `拉黑 ${name(id)}？`, message: '仅在微信中屏蔽并解除好友关系，人物不会从世界中消失，也不会影响大中枢档案。', danger: true })) {
                   await op('block');
                 }
               }
@@ -621,6 +711,12 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
     }
     listWrap.appendChild(el('div', { className: 'jh-wx-sec-hd', text: `联系人 (${sortedPeople.length})` }));
     listWrap.appendChild(peopleCard);
+    listWrap.appendChild(el('div', {
+      className: 'jh-wx-row-sub',
+      dataset: { contactBoundaryNote: '1' },
+      style: 'padding:8px 12px;opacity:0.75;',
+      text: '通讯录仅管理微信好友关系；删好友/拉黑不会删除世界人物或记忆，人物档案与关系管理请前往大中枢「人物志」。',
+    }));
 
     search.addEventListener('input', () => {
       const q = search.value.trim().toLowerCase();
@@ -796,13 +892,68 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
     invitations(timeline,false);
     const realPosts = (ph.posts || []).map((p) => ({ kind: 'real', data: p }));
     const aiPosts = (loadPhoneSocialState(scopeKey).moments?.aiPosts || []).map((p) => ({ kind: 'ai', data: p }));
-    const combined = [...realPosts, ...aiPosts];
+    const combinedAll = [...realPosts, ...aiPosts];
 
-    if (!combined.length) {
-      timeline.appendChild(el('div', { className: 'jh-wx-empty', text: '朋友圈暂无动态，点右上角「📷」发表或点「刷新」看好友动态。' }));
-    }
+    const WX_TOPIC_KEYWORDS = {
+      nightlife: ['夜市', '烧烤', '摆摊', '夜宵', '摊', '撸串'],
+      social: ['朋友', '聚', '喝', '聊', '局', '姐妹', '兄弟'],
+      romance: ['心动', '约会', '喜欢', '表白', '暗恋', '牵手'],
+      rumor: ['八卦', '听说', '传言', '瓜', '秘密', '爆料'],
+      money: ['赚钱', '钱', '工资', '发财', '搞钱', '生意', '开销'],
+      selfie: ['穿搭', '自拍', '拍照', '新衣', '妆', '发型'],
+      work: ['打工', '上班', '加班', '老板', '兼职', '排班'],
+      weather: ['天气', '下雨', '冷', '热', '风', '降温', '晚霞'],
+    };
+    const buzzSlot = el('div', { className: 'jh-v85-buzz-slot' });
+    timeline.appendChild(buzzSlot);
+    const postsContainer = el('div', { className: 'jh-wx-moments-list' });
+    timeline.appendChild(postsContainer);
 
-    for (const item of combined) {
+    let activeTopicId = '';
+    const renderPostsByTopic = () => {
+      while (postsContainer.firstChild) postsContainer.removeChild(postsContainer.firstChild);
+      const kws = activeTopicId ? (WX_TOPIC_KEYWORDS[activeTopicId] || []) : [];
+      const filtered = activeTopicId
+        ? combinedAll.filter((item) => {
+            const p = item.data || {};
+            const hay = `${p.text || ''} ${p.body || ''} ${p.topic || ''} ${p.place || ''} ${p.location || ''}`;
+            return kws.some((k) => hay.includes(k));
+          })
+        : combinedAll;
+
+      if (!filtered.length) {
+        postsContainer.appendChild(el('div', { className: 'jh-wx-empty' }, [
+          el('span', { text: activeTopicId ? '当前话题下暂无朋友圈动态。' : '朋友圈暂无动态，点右上角「📷」发表或点「刷新」看好友动态。' }),
+          activeTopicId ? el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs jh-btn-ghost',
+            text: '查看全部动态',
+            onClick: () => { activeTopicId = ''; mountBuzzBar(); renderPostsByTopic(); },
+          }) : null,
+        ]));
+        return;
+      }
+      renderMomentItems(filtered, postsContainer);
+    };
+
+    const mountBuzzBar = () => {
+      import('./phone_v85_views.js').then(({ renderV85BuzzTopicBar }) => {
+        if (!buzzSlot.isConnected) return;
+        while (buzzSlot.firstChild) buzzSlot.removeChild(buzzSlot.firstChild);
+        buzzSlot.appendChild(renderV85BuzzTopicBar({
+          el,
+          activeTopic: activeTopicId,
+          onSelectTopic: (topicId) => {
+            activeTopicId = topicId || '';
+            mountBuzzBar();
+            renderPostsByTopic();
+          },
+        }));
+      }).catch(() => {});
+    };
+
+    function renderMomentItems(list, targetBox) {
+    for (const item of list) {
       const isReal = item.kind === 'real';
       const p = item.data;
       const authorLabel = isReal ? (p.author === 'me' ? '我' : name(p.author)) : (p.author || '好友');
@@ -928,7 +1079,7 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
         ? p.comments.map((c) => ({ who: c.actorId === 'me' ? '我' : name(c.actorId), text: c.text }))
         : (Array.isArray(p.commentsList) ? p.commentsList.map((c) => ({ who: c.user || '好友', text: c.text || '' })) : []);
 
-      timeline.appendChild(
+      targetBox.appendChild(
         el('div', { className: 'jh-wx-post',dataset:{socialPost:p.id} }, [
           av
             ? el('img', { src: av, alt: authorLabel, className: 'jh-wx-av' })
@@ -991,7 +1142,10 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
         ]),
       );
     }
+    }
 
+    mountBuzzBar();
+    renderPostsByTopic();
     scroll.appendChild(timeline);
     root.append(topBar, scroll);
     return root;
@@ -1115,6 +1269,7 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
   const id = thread;
   const g = ph.groups[id];
   const conversation=scopeKey+'|'+id;
+  const multiSel = getWxMultiSet(conversation);
   root.dataset.currentThread=id;
   const defaultReplyMode = g ? 'model' : 'memory';
   const mode=wxModes.get(conversation)||defaultReplyMode;
@@ -1206,147 +1361,264 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
   const msgStream = el('div', { className: 'jh-wx-stream' });
   const pics = readPhotos();
   const sharedCards=loadPhoneSocialState(scopeKey).sharedToWechat?.[id]||[];
-  let lastShownAt = -999;
+  const byId = new Map(rows.map(m => [m.id, m]));
+  mountPhoneHistory(msgStream, rows.length, (batch, start, end) => {
+    let lastShownAt = -999;
 
-  for (const m of rows) {
-    const mine = m.sender === 'me';
-    const ref = rows.find((r) => r.id === m.quote);
-    const av = mine ? '' : avatarOf(m.sender);
+    for (const m of rows.slice(start, end)) {
+      const mine = m.sender === 'me';
+      const ref = byId.get(m.quote);
+      const av = mine ? '' : avatarOf(m.sender);
 
-    if (typeof m.at === 'number' && m.at - lastShownAt >= 10) {
-      lastShownAt = m.at;
-      msgStream.appendChild(el('div', { className: 'jh-wx-time-divider', text: formatClock(m.at) }));
-    }
+      if (typeof m.at === 'number' && m.at - lastShownAt >= 10) {
+        lastShownAt = m.at;
+        batch.appendChild(el('div', { className: 'jh-wx-time-divider', text: formatClock(m.at) }));
+      }
 
-    if (m.recalled) {
-      msgStream.appendChild(el('div', { className: 'jh-wx-sys-tip', text: `${mine ? '你' : name(m.sender)}撤回了一条消息` }));
-      continue;
-    }
+      if (m.recalled) {
+        batch.appendChild(el('div', { className: 'jh-wx-sys-tip', text: `${mine ? '你' : name(m.sender)}撤回了一条消息` }));
+        continue;
+      }
 
-    if(m.payment){
-      const pay=m.payment,amount=pay.amount/100;
-      const label=/gift/i.test(pay.kind)?'红包':'转账';
-      const caption={pending:'待对方领取',accepted:'已被领取',received:'已收款',returned:'已退回',declined:'已忽略',expired:'已过期'}[pay.status];
-      const action=async decline=>{
-        const approved=await openConfirmSheet(root,{
-          title:decline?'忽略这笔款项？':(pay.incoming?'向 '+name(id)+' 收款':'给 '+name(id)+' 付款'),
-          message:decline?'不会改变任何余额。':label+' ¥'+amount+' · '+(pay.incoming?'将从对方钱包扣除，转入你的零钱。':'对方领取后才从你的零钱扣除。'),
-          confirmText:decline?'确认忽略':pay.incoming?'确认收款':'确认发出'
-        });
-        if(approved&&live())await dispatch('storyPayment',{threadId:id,messageId:m.id,id:pay.id,confirm:!decline,decline});
-      };
-      msgStream.appendChild(el('div',{className:'jh-wx-msg-row'+(mine?' is-me':'')},[
-        el('div',{className:'jh-wx-redpacket'+(caption?' is-done':'')},[
-          el('div',{className:'jh-wx-rp-top'},[el('span',{className:'jh-wx-rp-ico',text:'¥'}),
-            el('strong',{text:label+' · ¥'+amount})]),
-          el('div',{className:'jh-wx-rp-foot'},caption?[el('span',{text:caption})]:[
-            el('button',{type:'button',className:'jh-wx-rp-btn',text:pay.incoming?'查看收款':'核对付款',onClick:()=>action(false)}),
-            el('button',{type:'button',className:'jh-wx-rp-btn',text:'忽略',onClick:()=>action(true)})
+      if(m.payment){
+        const pay=m.payment,amount=pay.amount/100;
+        const label=/gift/i.test(pay.kind)?'红包':'转账';
+        const caption={pending:'待对方领取',accepted:'已被领取',received:'已收款',returned:'已退回',declined:'已忽略',expired:'已过期'}[pay.status];
+        const action=async decline=>{
+          const approved=await openConfirmSheet(root,{
+            title:decline?'忽略这笔款项？':(pay.incoming?'向 '+name(id)+' 收款':'给 '+name(id)+' 付款'),
+            message:decline?'不会改变任何余额。':label+' ¥'+amount+' · '+(pay.incoming?'将从对方钱包扣除，转入你的零钱。':'对方领取后才从你的零钱扣除。'),
+            confirmText:decline?'确认忽略':pay.incoming?'确认收款':'确认发出'
+          });
+          if(approved&&live())await dispatch('storyPayment',{threadId:id,messageId:m.id,id:pay.id,confirm:!decline,decline});
+        };
+        batch.appendChild(el('div',{className:'jh-wx-msg-row'+(mine?' is-me':'')},[
+          el('div',{className:'jh-wx-redpacket'+(caption?' is-done':'')},[
+            el('div',{className:'jh-wx-rp-top'},[el('span',{className:'jh-wx-rp-ico',text:'¥'}),
+              el('strong',{text:label+' · ¥'+amount})]),
+            el('div',{className:'jh-wx-rp-foot'},caption?[el('span',{text:caption})]:[
+              el('button',{type:'button',className:'jh-wx-rp-btn',text:pay.incoming?'查看收款':'核对付款',onClick:()=>action(false)}),
+              el('button',{type:'button',className:'jh-wx-rp-btn',text:'忽略',onClick:()=>action(true)})
+            ])
           ])
-        ])
-      ]));
-      continue;
-    }
-    if(m.auto&&m.channel)msgStream.appendChild(el('div',{className:'jh-wx-sys-tip',text:'接着聊 · '+m.channel}));
-    const bubbleChildren = [];
-    if (ref) bubbleChildren.push(el('div', { className: 'jh-wx-quote-box', text: `${ref.sender === 'me' ? '我' : name(ref.sender)}：${ref.text}` }));
-    let voiceTranscript = '';
-    const sc=mine&&sharedCards.find(c=>c.messageId===m.id&&c.shareText===m.text);
-    if(sc){
-      bubbleChildren.push(el('div', { className: 'jh-wx-share-card' }, [
-            el('div', { className: 'jh-wx-share-hd', text: `${sc.platform} · ${sc.author}` }),
-            el('div', { className: 'jh-wx-share-body' }, [
-              el('div', { className: 'jh-wx-share-txt' }, [
-                el('strong', { text: sc.title }),
-                sc.note ? el('span', { text: `附言：${sc.note}` }) : null,
+        ]));
+        continue;
+      }
+      if(m.auto&&m.channel)batch.appendChild(el('div',{className:'jh-wx-sys-tip',text:'接着聊 · '+m.channel}));
+      const bubbleChildren = [];
+      if (ref) bubbleChildren.push(el('div', { className: 'jh-wx-quote-box', text: `${ref.sender === 'me' ? '我' : name(ref.sender)}：${ref.text}` }));
+      let voiceTranscript = '';
+      const sc=mine&&sharedCards.find(c=>c.messageId===m.id&&c.shareText===m.text);
+      if(sc){
+        bubbleChildren.push(el('div', { className: 'jh-wx-share-card' }, [
+              el('div', { className: 'jh-wx-share-hd', text: `${sc.platform} · ${sc.author}` }),
+              el('div', { className: 'jh-wx-share-body' }, [
+                el('div', { className: 'jh-wx-share-txt' }, [
+                  el('strong', { text: sc.title }),
+                  sc.note ? el('span', { text: `附言：${sc.note}` }) : null,
+                ]),
+                sc.imageUrl
+                  ? el('img', {
+                      src: sc.imageUrl,
+                      alt: sc.title,
+                      className: 'jh-wx-share-thumb',
+                      onClick: () => openImageLightbox(sc.imageUrl, `${sc.platform} · ${sc.title}`),
+                    })
+                  : null,
               ]),
-              sc.imageUrl
-                ? el('img', {
-                    src: sc.imageUrl,
-                    alt: sc.title,
-                    className: 'jh-wx-share-thumb',
-                    onClick: () => openImageLightbox(sc.imageUrl, `${sc.platform} · ${sc.title}`),
-                  })
-                : null,
-            ]),
-          ]));
-    }else if (m.text) {
-      const vm = String(m.text).match(/^\[语音\s*(\d+)"\]\s*(.*)$/s);
-      if (vm) {
-        const secs = vm[1];
-        voiceTranscript = (vm[2] || '').trim();
-        bubbleChildren.push(
-          el('div', { className: 'jh-wx-voice-msg' }, [
-            el('span', { className: 'jh-wx-voice-waves', text: mine ? '(((' : ')))' }),
+            ]));
+      }else if (m.text) {
+        const vm = String(m.text).match(/^\[语音\s*(\d+)"\]\s*(.*)$/s);
+        if (vm) {
+          const secs = vm[1];
+          voiceTranscript = (vm[2] || '').trim();
+          const waveNode = el('span', { className: 'jh-wx-voice-waves', text: mine ? '(((' : ')))' });
+          const voiceNode = el('div', {
+            className: 'jh-wx-voice-msg',
+            title: '点击播放/停止语音朗读',
+            onClick: async (ev) => {
+              ev.stopPropagation();
+              const spokenText = voiceTranscript || m.text;
+              try {
+                const tts = await import('../core/phone_tts.js');
+                const r = await tts.toggleSpeakText(`wx_voice_${m.id}`, spokenText, {
+                  actorName: mine ? '' : name(m.sender),
+                  force: true,
+                  onStart: () => {
+                    voiceNode.classList.add('is-playing');
+                    waveNode.textContent = '⏹ 播音中';
+                  },
+                  onEnd: () => {
+                    voiceNode.classList.remove('is-playing');
+                    waveNode.textContent = mine ? '(((' : ')))';
+                  },
+                  onError: () => {
+                    voiceNode.classList.remove('is-playing');
+                    waveNode.textContent = mine ? '(((' : ')))';
+                  },
+                });
+                if (r?.stopped) {
+                  voiceNode.classList.remove('is-playing');
+                  waveNode.textContent = mine ? '(((' : ')))';
+                } else if (!r?.ok && r?.error) {
+                  toast(r.error, 'warning');
+                }
+              } catch {
+                toast('语音模块加载失败', 'warning');
+              }
+            },
+          }, [
+            waveNode,
             el('span', { className: 'jh-wx-voice-sec', text: `${secs}"` }),
-          ]),
-        );
-      } else {
-        bubbleChildren.push(el('div', { className: 'jh-wx-btext', text: m.text }));
-      }
-    }
-    if (m.photo) {
-      const pic = pics.find((x) => x.id === m.photo);
-      if (pic) {
-        bubbleChildren.push(
-          el('img', {
-            src: pic.url,
-            alt: pic.title,
-            className: 'jh-wx-bimg',
-            onClick: () => openImageLightbox(pic.url, pic.title),
-          }),
-        );
-      }
-    }
-
-    const bubble = el('div', {
-      className: `jh-wx-bubble${mine ? ' is-me' : ' is-peer'}`,
-      onClick: async () => {
-        const opts = [];
-        if (!m.attachment) opts.push({ id: 'quote', label: '引用回复' });
-        if (mine) opts.push({ id: 'recall', label: '撤回消息', danger: true });
-        if (!mine && !g && !m.source) opts.push({ id: 'polish', label: '副手润色试读语气' });
-        if (!opts.length) return;
-        const act = await openChoiceSheet(root, { title: '消息操作', subtitle: (m.text || '').slice(0, 36), options: opts });
-        if (!act || !live()) return;
-        if (act === 'quote') {
-          quoteId = m.id;
-          quoteBar.hidden = false;
-          quoteBar.textContent = `引用 ${mine ? '我' : name(m.sender)}：${(m.text || '').slice(0, 40)}`;
-          input.focus();
-        } else if (act === 'recall') {
-          await dispatch('recall', { threadId: id, id: m.id });
-        } else if (act === 'polish') {
-          const result = await api.phone.polishLine({ threadId: id, id: m.id, stamp });
-          if (live()) toast(result.data?.text || m.text, 'info');
+          ]);
+          bubbleChildren.push(voiceNode);
+        } else {
+          bubbleChildren.push(el('div', { className: 'jh-wx-btext', text: m.text }));
         }
-      },
-    }, bubbleChildren);
+      }
+      if (m.photo) {
+        const pic = pics.find((x) => x.id === m.photo);
+        if (pic) {
+          bubbleChildren.push(
+            el('img', {
+              src: pic.url,
+              alt: pic.title,
+              className: 'jh-wx-bimg',
+              onClick: () => openImageLightbox(pic.url, pic.title),
+            }),
+          );
+        }
+      }
 
-    const peerAvNode = av
-      ? el('img', {
-          src: av,
-          alt: name(m.sender),
-          className: 'jh-wx-msg-av',
-          title: '双击头像拍一拍',
-          onDblclick: () => {
-            const tip = `你拍了拍「${name(m.sender)}」并说今晚一起出去逛逛`;
-            msgStream.appendChild(el('div', { className: 'jh-wx-sys-tip', text: tip }));
-            msgStream.scrollTop = msgStream.scrollHeight;
-            toast(tip, 'info');
-          },
-        })
-      : el('span', { className: 'jh-wx-msg-av is-fallback', text: name(m.sender).slice(0, 1) });
+      const bubble = el('div', {
+        className: `jh-wx-bubble${mine ? ' is-me' : ' is-peer'}`,
+        onClick: async () => {
+          if (multiSel.size > 0) {
+            if (multiSel.has(m.id)) multiSel.delete(m.id); else multiSel.add(m.id);
+            refresh();
+            return;
+          }
+          const opts = [];
+          if (m.text) opts.push({ id: 'speak', label: '🔊 朗读这条消息' });
+          if (!m.attachment) opts.push({ id: 'quote', label: '引用回复' });
+          if (m.text) opts.push({ id: 'copy', label: '复制文字' });
+          if (m.text) opts.push({ id: 'favorite', label: '收藏这条消息' });
+          if (m.text) opts.push({ id: 'forward', label: '转发给其他好友' });
+          if (m.text) opts.push({ id: 'multi', label: '多选消息' });
+          if (mine) opts.push({ id: 'recall', label: '撤回消息', danger: true });
+          if (!mine && !g && !m.source) opts.push({ id: 'polish', label: '副手润色试读语气' });
+          if (!opts.length) return;
+          const act = await openChoiceSheet(root, { title: '消息操作', subtitle: (m.text || '').slice(0, 36), options: opts });
+          if (!act || !live()) return;
+          if (act === 'speak') {
+            try {
+              const tts = await import('../core/phone_tts.js');
+              const r = await tts.toggleSpeakText(`wx_msg_${m.id}`, voiceTranscript || m.text || '', {
+                actorName: mine ? '' : name(m.sender),
+                force: true,
+              });
+              if (!r?.ok && r?.error) toast(r.error, 'warning');
+            } catch {
+              toast('语音模块加载失败', 'warning');
+            }
+          } else if (act === 'quote') {
+            quoteId = m.id;
+            quoteBar.hidden = false;
+            quoteBar.textContent = `引用 ${mine ? '我' : name(m.sender)}：${(m.text || '').slice(0, 40)}`;
+            input.focus();
+          } else if (act === 'recall') {
+            await dispatch('recall', { threadId: id, id: m.id });
+          } else if (act === 'polish') {
+            const result = await api.phone.polishLine({ threadId: id, id: m.id, stamp });
+            if (live()) toast(result.data?.text || m.text, 'info');
+          } else if (act === 'copy') {
+            try {
+              await navigator.clipboard.writeText(String(m.text || ''));
+              toast('已复制消息文字', 'info');
+            } catch {
+              toast('当前环境不允许读剪贴板，请长按文字手动复制', 'warning');
+            }
+          } else if (act === 'favorite') {
+            toast(saveFavorite(id, m) ? '已收藏到本档微信收藏' : '这条消息已收藏过', 'info');
+          } else if (act === 'multi') {
+            multiSel.add(m.id);
+            refresh();
+          } else if (act === 'forward') {
+            const targets = listForwardTargets(id);
+            if (!targets.length) { toast('还没有其他可转发的好友或群聊', 'info'); }
+            else {
+              const target = await openChoiceSheet(root, { title: '转发消息', subtitle: (m.text || '').slice(0, 36), options: targets });
+              if (target && live()) await forwardTextTo(target, m.text || '');
+            }
+          }
+        },
+      }, bubbleChildren);
 
-    msgStream.appendChild(
-      el('div', { className: `jh-wx-msg-row${mine ? ' is-me' : ''}` }, [
-        !mine ? peerAvNode : null,
-        el('div', { className: 'jh-wx-msg-col' }, [
-          g && !mine ? el('span', { className: 'jh-wx-msg-sender', text: name(m.sender) }) : null,
-          bubble,
-          voiceTranscript ? el('div', { className: 'jh-wx-voice-stt', text: voiceTranscript }) : null,
+      const peerAvNode = av
+        ? el('img', {
+            src: av,
+            alt: name(m.sender),
+            className: 'jh-wx-msg-av',
+            title: '双击头像拍一拍',
+            onDblclick: () => {
+              const tip = `你拍了拍「${name(m.sender)}」并说今晚一起出去逛逛`;
+              msgStream.appendChild(el('div', { className: 'jh-wx-sys-tip', text: tip }));
+              msgStream.scrollTop = msgStream.scrollHeight;
+              toast(tip, 'info');
+            },
+          })
+        : el('span', { className: 'jh-wx-msg-av is-fallback', text: name(m.sender).slice(0, 1) });
+
+      batch.appendChild(
+        el('div', { className: `jh-wx-msg-row${mine ? ' is-me' : ''}` }, [
+          !mine ? peerAvNode : null,
+          el('div', { className: 'jh-wx-msg-col' }, [
+            g && !mine ? el('span', { className: 'jh-wx-msg-sender', text: name(m.sender) }) : null,
+            bubble,
+            voiceTranscript ? el('div', { className: 'jh-wx-voice-stt', text: voiceTranscript }) : null,
+          ]),
+          mine ? el('span', { className: 'jh-wx-msg-av is-me-av', text: '我' }) : null,
         ]),
-        mine ? el('span', { className: 'jh-wx-msg-av is-me-av', text: '我' }) : null,
+      );
+    }
+  });
+
+  // OS 8.3 · P3.2：多选操作条（只作用于本局已选消息；点击任意气泡继续增减选择）
+  if (multiSel.size > 0) {
+    const picked = rows.filter((m) => multiSel.has(m.id));
+    msgStream.appendChild(
+      el('div', { className: 'jh-wx-multi-bar jh-wx-sys-tip' }, [
+        el('span', { text: `已选 ${multiSel.size} 条` }),
+        el('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-xs',
+          text: '合并转发',
+          onClick: async () => {
+            if (!picked.length) return;
+            const targets = listForwardTargets(id);
+            if (!targets.length) { toast('还没有其他可转发的好友或群聊', 'info'); return; }
+            const target = await openChoiceSheet(root, { title: `合并转发 ${picked.length} 条`, options: targets });
+            if (!target || !live()) return;
+            const merged = picked.map((m) => `${m.sender === 'me' ? '我' : name(m.sender)}：${m.text || ''}`).join('\n').slice(0, 500);
+            if (await forwardTextTo(target, merged)) { multiSel.clear(); refresh(); }
+          },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-xs',
+          text: '收藏所选',
+          onClick: () => {
+            let added = 0;
+            for (const m of picked) if (m.text && saveFavorite(id, m)) added += 1;
+            toast(added ? `已收藏 ${added} 条消息` : '所选消息都已在收藏中', 'info');
+          },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'jh-btn jh-btn-xs jh-btn-ghost',
+          text: '取消多选',
+          onClick: () => { multiSel.clear(); refresh(); },
+        }),
       ]),
     );
   }
@@ -1525,12 +1797,13 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
             plusDrawerOpen = false;
             plusDrawer.hidden = true;
             openPhoneCallModal(root, {
+              county: true,
               api,
               actorId: id,
               actorName: realName(id),
               displayName: name(id),
               mode: 'voice',
-              avatarUrl: avatarFor(realName(id)),
+              avatarUrl: avatarOf(id),
               placeName: ph?.place || '金河县',
               onSaveToChat: async (chatLine) => {
                 if (live()) await send(undefined, undefined, chatLine);
@@ -1545,12 +1818,13 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
             plusDrawerOpen = false;
             plusDrawer.hidden = true;
             openPhoneCallModal(root, {
+              county: true,
               api,
               actorId: id,
               actorName: realName(id),
               displayName: name(id),
               mode: 'video',
-              avatarUrl: avatarFor(realName(id)),
+              avatarUrl: avatarOf(id),
               placeName: ph?.place || '金河县',
               onSaveToChat: async (chatLine) => {
                 if (live()) await send(undefined, undefined, chatLine);
@@ -1561,6 +1835,40 @@ export function renderCountySocial({ el, api, model, app, thread, go, toast, ref
           })
         : null,
       plusCell('📍', '位置', () => send('location')),
+      !g
+        ? plusCell('🎁', '送礼提案', async () => {
+            const inp = await openInputSheet(root, {
+              title: `给 ${name(id)} 送礼（生成待剧情结算的提案）`,
+              fields: [
+                { key: 'name', label: '礼物内容', placeholder: '例如：一束向日葵' },
+                { key: 'note', label: '卡片附言（可留空）', placeholder: '例如：今天辛苦了' },
+              ],
+              confirmText: '生成送礼提案',
+            });
+            if (!inp?.name || !live()) return;
+            compose(`（我在微信里给${name(id)}送了一份礼物：${inp.name}${inp.note ? `，附言：「${inp.note}」` : ''}。这份礼物是否花费与交付，以原卡剧情结算为准。）`);
+          })
+        : null,
+      plusCell('👤', '名片', async () => {
+        const candidates = ph.people.filter((p) => p.id !== id && !p.blocked).slice(0, 12).map((p) => ({ id: p.id, label: `推荐 ${name(p.id)}` }));
+        if (!candidates.length) { toast('当前没有可推荐的其他联系人', 'info'); return; }
+        const target = await openChoiceSheet(root, { title: '发送名片', options: candidates });
+        if (target && live()) await send(undefined, undefined, `[名片：${name(target)}]`);
+      }),
+      plusCell('⭐', '收藏', async () => {
+        const favs = readWxFavorites(scopeKey);
+        if (!favs.length) { toast('还没有收藏消息。点击任意消息文字 →「收藏这条消息」即可加入本档收藏。', 'info'); return; }
+        const pick = await openChoiceSheet(root, {
+          title: `本档微信收藏 (${favs.length})`,
+          options: favs.slice(-20).reverse().map((f) => ({ id: f.fid, label: `${f.threadName}：${String(f.text || '').slice(0, 24)}` })),
+        });
+        if (!pick) return;
+        const item = favs.find((f) => f.fid === pick);
+        if (item && live()) {
+          try { await navigator.clipboard.writeText(item.text || ''); toast('已复制收藏消息', 'info'); }
+          catch { toast(item.text || '收藏内容为空', 'info'); }
+        }
+      }),
       !g
         ? plusCell('📋', '暂存队列', async () => {
             if (!input.value.trim()) return toast('请先输入内容', 'info');

@@ -1,6 +1,9 @@
+import { createAppearancePanel } from './reading_appearance.js';
+import { watchStageComposer } from './composer_guard.js';
 import { inkIcon, resolveCardCoverUrl, volumeArt } from './scroll_art.js';
 import { getCountyFallbackBackdropUrl } from '../core/county_scene_pool.js';
 import { resolveCountyBuiltinPortrait } from '../core/county_portrait_pool.js';
+import { resolveAncientBuiltinPortrait } from '../core/card_profiles.js';
 /**
  * 金河宇宙 OS 7.0 · 电影级场景沉浸对话舞台 & 壳层总控器（纯 DOM，零 innerHTML）
  *
@@ -40,6 +43,8 @@ import { createImmersiveLobby } from './immersive_lobby.js';
 import { createGlobalHudBar } from './global_hud_bar.js';
 import { createPhoneShell } from './phone_shell.js';
 import { createStoryPortraitDirector } from './story_portrait_director.js';
+import { renderUniversalApp } from './phone_universal_apps.js';
+import { renderUniversalMapView } from './universal_map_view.js';
 import {
   fillActiveComposer,
   isSyncingComposerFromBridge,
@@ -152,6 +157,7 @@ export function createImmersiveStage({
   let islandCompactStatusEl = null;
   let islandGenTextEl = null;
   let islandTakeoverBtn = null;
+  let islandActionIdeasBtn = null;
   let islandExpanded = false;
   let isWideMode = false;
   let isSceneryMode = false;
@@ -170,6 +176,8 @@ export function createImmersiveStage({
   let capsulesWrapEl = null;
   let capsulesListEl = null;
   let capsulesToggleBtn = null;
+  const appearance = createAppearancePanel({ el, getSession, toast, refresh: syncHeaderAndReadingMode });
+  let composerGuard = null;
   let inputEl = null;
   let sendStopBtn = null;
   let mobileSheetEl = null;
@@ -179,6 +187,7 @@ export function createImmersiveStage({
   let capsuleSeed = 0;
   let sceneSeed = Math.floor(Math.random() * 97);
   let lastSceneLocationKey = '';
+  let lastStageSessionKey = '';
   let sideRenderSeq = 0;
   let mobileRenderSeq = 0;
   let atlasViewInstance = null;
@@ -287,6 +296,19 @@ export function createImmersiveStage({
   function renderCapsules() {
     if (!capsulesListEl || !capsulesWrapEl) return;
     const st = api?.shell?.getState?.()?.data || {};
+    const showIdeas = Boolean(st.showActionIdeas);
+    if (!showIdeas) {
+      if (capsulesToggleBtn) {
+        capsulesToggleBtn.hidden = true;
+        capsulesToggleBtn.classList.remove('is-active');
+        capsulesToggleBtn.setAttribute('aria-expanded', 'false');
+      }
+      capsulesWrapEl.classList.add('is-collapsed');
+      capsulesWrapEl.hidden = true;
+      capsulesListEl.hidden = true;
+      return;
+    }
+    if (capsulesToggleBtn) capsulesToggleBtn.hidden = false;
     const collapsed = Boolean(st.capsulesCollapsed);
     capsulesWrapEl.classList.toggle('is-collapsed', collapsed);
     if (capsulesToggleBtn) {
@@ -324,10 +346,19 @@ export function createImmersiveStage({
 
   async function renderPaneContent(container, paneId, seqGetter, isCurrentSeq) {
     const stage = el('div', { className: 'jh-stage-pane-inner' });
+    const sess = typeof getSession === 'function' ? getSession() : {};
+    const isThirdParty = !sess?.cardId;
+    const vis = resolveStageFeatureVisibility(sess);
+    if (isThirdParty && !({ actors: vis.showActors, atlas: vis.showAtlas, more: vis.showMore })[paneId]) {
+      container.replaceChildren();
+      return;
+    }
     if (paneId === 'actors') {
       await renderWanxiangView(stage, {
         api,
         compact: true,
+        getSession,
+        onOpenPhone: (appId) => openPhoneDevice(appId || 'home'),
         onNavigate: (target) => {
           if (target === 'tingfeng' || target === 'wind') openPanel('wind');
           else if (target === 'journal') openPanel('journal');
@@ -341,23 +372,27 @@ export function createImmersiveStage({
         onToast: toast,
       });
     } else if (paneId === 'atlas') {
-      const av = getAtlasView();
-      if (typeof av?.renderInto === 'function') {
-        await av.renderInto(stage);
-      } else if (typeof av?.render === 'function') {
-        await av.render(stage);
+      if (isThirdParty) {
+        renderUniversalMapView(stage, { api, getSession, toast });
       } else {
-        stage.appendChild(
-          el('div', { className: 'jh-stage-pane-fallback' }, [
-            el('p', { text: '点击下方按钮展开完整 2.5D / 全球万世舆图。' }),
-            el('button', {
-              type: 'button',
-              className: 'jh-btn jh-btn-primary',
-              text: '打开万世舆图',
-              onClick: () => onOpenHub?.('atlas'),
-            }),
-          ]),
-        );
+        const av = getAtlasView();
+        if (typeof av?.renderInto === 'function') {
+          await av.renderInto(stage);
+        } else if (typeof av?.render === 'function') {
+          await av.render(stage);
+        } else {
+          stage.appendChild(
+            el('div', { className: 'jh-stage-pane-fallback' }, [
+              el('p', { text: '点击下方按钮展开完整 2.5D / 全球万世舆图。' }),
+              el('button', {
+                type: 'button',
+                className: 'jh-btn jh-btn-primary',
+                text: '打开万世舆图',
+                onClick: () => onOpenHub?.('atlas'),
+              }),
+            ]),
+          );
+        }
       }
     } else if (paneId === 'journal') {
       await renderJournalView(stage, {
@@ -382,39 +417,61 @@ export function createImmersiveStage({
         onToast: toast,
       });
     } else if (paneId === 'more') {
-      // OS 7.0 第 4 阶段：四殿视觉 RPG 典藏馆（由 stage 注入 OS 7.0 四层 DLC 状态读写适配器）
-      const dlcBridge = {
-        async loadLifecycle() {
-          if (!api?.os7Runtime?.getDlcLifecycleState) return null;
-          try {
-            const lcRes = await api.os7Runtime.getDlcLifecycleState();
-            return lcRes?.ok && lcRes.data?.lifecycleState ? lcRes.data.lifecycleState : null;
-          } catch {
-            return null;
-          }
-        },
-        async toggleSessionDlc({ lifecycleState, cardId, saveId, dlcId, enabled }) {
-          if (lifecycleState && api?.dlc?.setSessionEnabled && api?.os7Runtime?.saveDlcLifecycleState) {
-            const res = api.dlc.setSessionEnabled({ lifecycleState, cardId, saveId, dlcId, enabled });
-            if (!res?.ok) return res;
-            await api.os7Runtime.saveDlcLifecycleState({ lifecycleState: res.data.lifecycleState });
-            return res;
-          }
-          return api?.dlc?.setEnabled?.({ cardId, dlcId, enabled }) || { ok: false };
-        },
-      };
-      // 保留 livingWorldToggle / dlcToggle 契约标记
-      await renderCollectionHallView(stage, {
-        api,
-        dlcBridge,
-        getSession,
-        toast,
-        openPanel,
-        onOpenHub,
-        syncSidePane,
-        syncMobileSheet,
-        isAlive: () => isCurrentSeq(seqGetter()) && typeof document !== 'undefined',
-      });
+      if (isThirdParty) {
+        const rerenderMore = () => {
+          syncSidePane();
+          syncMobileSheet();
+        };
+        const notesRes = renderUniversalApp('u8_notes', { session: sess }, { api, rerender: rerenderMore, toast });
+        const placesRes = renderUniversalApp('u8_places', { session: sess }, { api, rerender: rerenderMore, toast });
+        const quickRow = el('div', { className: 'jh-row-actions', style: 'display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;' }, [
+          el('button', { type: 'button', className: 'jh-btn jh-btn-xs jh-btn-primary', text: '立绘画廊', onClick: () => openPhoneDevice('u8_portrait') }),
+          el('button', { type: 'button', className: 'jh-btn jh-btn-xs', text: '居所布置', onClick: () => openPhoneDevice('u8_home') }),
+          el('button', { type: 'button', className: 'jh-btn jh-btn-xs', text: '增强副本', onClick: () => openPhoneDevice('u8_copy') }),
+          el('button', { type: 'button', className: 'jh-btn jh-btn-xs', text: '适配工坊', onClick: () => openPhoneDevice('u8_workshop') }),
+        ]);
+        const shortcuts = ['portrait','home','apps','apps'];
+        Array.from(quickRow.children).forEach((node, i) => {
+          if (!vis.showPhone || !sess.universalFeatures?.includes(shortcuts[i])) node.remove();
+        });
+        stage.appendChild(quickRow);
+        if (notesRes?.node) stage.appendChild(notesRes.node);
+        if (placesRes?.node) stage.appendChild(placesRes.node);
+      } else {
+        // OS 7.0 第 4 阶段：四殿视觉 RPG 典藏馆（由 stage 注入 OS 7.0 四层 DLC 状态读写适配器）
+        const dlcBridge = {
+          async loadLifecycle() {
+            if (!api?.os7Runtime?.getDlcLifecycleState) return null;
+            try {
+              const lcRes = await api.os7Runtime.getDlcLifecycleState();
+              return lcRes?.ok && lcRes.data?.lifecycleState ? lcRes.data.lifecycleState : null;
+            } catch {
+              return null;
+            }
+          },
+          async toggleSessionDlc({ lifecycleState, cardId, saveId, dlcId, enabled }) {
+            if (lifecycleState && api?.dlc?.setSessionEnabled && api?.os7Runtime?.saveDlcLifecycleState) {
+              const res = api.dlc.setSessionEnabled({ lifecycleState, cardId, saveId, dlcId, enabled });
+              if (!res?.ok) return res;
+              await api.os7Runtime.saveDlcLifecycleState({ lifecycleState: res.data.lifecycleState });
+              return res;
+            }
+            return api?.dlc?.setEnabled?.({ cardId, dlcId, enabled }) || { ok: false };
+          },
+        };
+        // 保留 livingWorldToggle / dlcToggle 契约标记
+        await renderCollectionHallView(stage, {
+          api,
+          dlcBridge,
+          getSession,
+          toast,
+          openPanel,
+          onOpenHub,
+          syncSidePane,
+          syncMobileSheet,
+          isAlive: () => isCurrentSeq(seqGetter()) && typeof document !== 'undefined',
+        });
+      }
     }
 
     if (!isCurrentSeq(seqGetter())) return;
@@ -443,7 +500,17 @@ export function createImmersiveStage({
       return;
     }
 
-    const titles = { actors: '人物志 · 档案与生理', atlas: '大世界 · 万世舆图', journal: '随身留痕', wind: '世间听风', more: '典藏与剧本扩展' };
+    const curSess = typeof getSession === 'function' ? getSession() : {};
+    const curVis = resolveStageFeatureVisibility(curSess);
+    const titles = curSess?.cardId
+      ? { actors: '人物志 · 档案与生理', atlas: '大世界 · 万世舆图', journal: '随身留痕', wind: '世间听风', more: '典藏与剧本扩展' }
+      : {
+          actors: `${curVis.actorsLabel} · 此刻状态`,
+          atlas: `${curVis.atlasLabel || '大地图'} · 交互舆图`,
+          journal: '本档手记',
+          wind: '动态',
+          more: `${curVis.moreLabel} · 本档手账`,
+        };
     if (sidePaneTitleEl) sidePaneTitleEl.textContent = titles[pane] || '金河侧栏';
     const mySeq = ++sideRenderSeq;
     await renderPaneContent(sidePaneBodyEl, pane, () => mySeq, (s) => s === sideRenderSeq && visible);
@@ -468,7 +535,11 @@ export function createImmersiveStage({
       return;
     }
 
-    const titles = { actors: '人物与此刻', atlas: '万世舆图', more: '金河宇宙功能' };
+    const curSess = typeof getSession === 'function' ? getSession() : {};
+    const curVis = resolveStageFeatureVisibility(curSess);
+    const titles = curSess?.cardId
+      ? { actors: '人物与此刻', atlas: '万世舆图', more: '金河宇宙功能' }
+      : { actors: `${curVis.actorsLabel} · 此刻状态`, atlas: `${curVis.atlasLabel || '大地图'} · 交互舆图`, more: `${curVis.moreLabel} · 本档手账` };
     if (mobileSheetTitleEl) mobileSheetTitleEl.textContent = titles[tab] || '金河宇宙';
     const mySeq = ++mobileRenderSeq;
     await renderPaneContent(mobileSheetBodyEl, tab, () => mySeq, (s) => s === mobileRenderSeq && visible);
@@ -490,9 +561,13 @@ export function createImmersiveStage({
     return phoneShell;
   }
 
-  function openPhoneDevice(appId = 'home') {
+  function openPhoneDevice(appId = 'home', { force = false } = {}) {
+    const sess = typeof getSession === 'function' ? getSession() : {};
+    const vis = resolveStageFeatureVisibility(sess);
+    if (!force && !sess?.cardId && !vis.showPhone) return;
+    const resolvedApp = appId === 'home' && vis.defaultToolApp ? vis.defaultToolApp : appId;
     const shell = ensurePhoneShell();
-    shell.show({ appId });
+    shell.show({ appId: resolvedApp });
   }
 
   // 共用选单和状态栏须按当前视口分发。窄屏不挂载桌面侧栏。
@@ -555,6 +630,7 @@ export function createImmersiveStage({
   }
 
   function syncGeneratingUi() {
+    composerGuard?.schedule();
     const generating = Boolean(api?.shell?.isGenerating?.());
     if (sendStopBtn) {
       sendStopBtn.textContent = generating ? '■ 停止' : '发送';
@@ -572,10 +648,10 @@ export function createImmersiveStage({
     if (!railEl) return;
     const vis = resolveStageFeatureVisibility(sess);
     const items = [];
-    if (vis.showActors) items.push({ id: 'actors', icon: 'people', label: '人物志', action: () => openPanel('actors', true) });
-    if (vis.showAtlas) items.push({ id: 'atlas', icon: 'map', label: '大世界', action: () => openPanel('atlas', true) });
-    if (vis.showPhone) items.push({ id: 'phone', icon: 'phone', label: vis.phoneLabel, action: () => openPhoneDevice('home') });
-    items.push({ id: 'more', icon: 'more', label: '典藏', action: () => openPanel('more', true) });
+    if (vis.showActors) items.push({ id: 'actors', icon: 'people', label: vis.actorsLabel || '人物志', action: () => openPanel('actors', true) });
+    if (vis.showAtlas) items.push({ id: 'atlas', icon: 'map', label: vis.atlasLabel || '大世界', action: () => openPanel('atlas', true) });
+    if (vis.showPhone || vis.showFamilyHub) items.push({ id: 'phone', icon: vis.showFamilyHub ? 'journal' : 'phone', label: vis.phoneLabel, action: () => openPhoneDevice('home') });
+    if (sess?.cardId || vis.showMore) items.push({ id: 'more', icon: 'more', label: vis.moreLabel || '典藏', action: () => openPanel('more', true) });
 
     railEl.textContent = '';
     for (const item of items) {
@@ -591,6 +667,18 @@ export function createImmersiveStage({
       ]);
       railEl.appendChild(btn);
     }
+
+    // 同步手机端底部 5 Tab 文本（第三方卡自动按题材变形）
+    const mobileLabels = sess?.cardId
+      ? { story: '剧情', actors: vis.actorsLabel || '人物', atlas: vis.atlasLabel || '地图', phone: vis.phoneLabel || '手机', more: vis.moreLabel || '更多' }
+      : { story: '剧情', actors: (vis.actorsLabel || '人物').slice(0, 3), atlas: (vis.atlasLabel || '地图').slice(0, 3), phone: (vis.phoneLabel || '随身').slice(0, 3), more: (vis.moreLabel || '手账').slice(0, 3) };
+    rootEl?.querySelectorAll?.('.jh-stage-mobile-tab')?.forEach((tabBtn) => {
+      const id = tabBtn.dataset.mobileTab;
+      const shown = sess?.cardId || ({ actors: vis.showActors, atlas: vis.showAtlas, phone: vis.showPhone, more: vis.showMore, story: true })[id];
+      tabBtn.style.display = shown ? '' : 'none';
+      const lblNode = tabBtn.querySelector?.('.jh-stage-mobile-lbl');
+      if (lblNode && mobileLabels[id]) lblNode.textContent = mobileLabels[id];
+    });
   }
 
   function renderCastDock(snap) {
@@ -609,7 +697,11 @@ export function createImmersiveStage({
     const sess = typeof getSession === 'function' ? getSession() : {};
     for (const actor of cast.slice(0, 6)) {
       const packPicked = api?.media?.pickPortrait?.({ character: actor?.name, kind: 'sfw' })?.data?.url || '';
-      const builtinPortrait = sess?.cardId === 'jinhe.modern.county' ? resolveCountyBuiltinPortrait(actor?.name) : '';
+      const builtinPortrait = sess?.cardId === 'jinhe.modern.county'
+        ? resolveCountyBuiltinPortrait(actor?.name)
+        : sess?.cardId === 'jinhe.ancient.family'
+          ? resolveAncientBuiltinPortrait(actor?.name)
+          : '';
       const avatarSrc = actor?.avatarUrl || actor?.portraitUrl || actor?.profile?.avatarUrl || builtinPortrait || packPicked || '';
       const avatarNode = el('span', { className: 'jh-cast-avatar' }, [
         avatarSrc
@@ -684,23 +776,33 @@ export function createImmersiveStage({
     if (!rootEl || !visible) return;
     const st = api?.shell?.getState?.()?.data || {};
     const sess = typeof getSession === 'function' ? getSession() : {};
-    const snap = sess?.cardId ? api?.wanxiang?.buildSnapshot?.()?.data || null : null;
+    const snap = api?.wanxiang?.buildSnapshot?.()?.data || null;
     const summary = extractSessionSummary(sess, snap);
     const vis = resolveStageFeatureVisibility(sess);
+    if (!sess?.cardId && !vis.showPhone) phoneShell?.hide?.();
+    const curStageSessKey = `${sess?.instanceId || ''}::${sess?.cardId || ''}::${sess?.rawChatId || sess?.chatKey || ''}`;
+    if (lastStageSessionKey && curStageSessKey !== lastStageSessionKey) {
+      phoneShell?.hide?.();
+    }
+    lastStageSessionKey = curStageSessKey;
     if (sess?.cardId) {
       api?.shell?.recordCurrentSnapshot?.();
     }
     if (dialectBtn) {
-      const dMode = api?.countyControl?.getDialogueLanguage?.()?.data?.mode || 'bilingual';
-      const dMap = {
-        mandarin: { label: '语:普通话', title: '当前：全员说标准普通话（点击切换：普通话 → 方言+意译 → 纯方言）' },
-        dialect: { label: '语:纯方言', title: '当前：人物方言原声（点击切换：纯方言 → 全员普通话）' },
-        bilingual: { label: '语:方言双语', title: '当前：方言原声＋普通话意译（点击切换：方言双语 → 全员普通话）' },
-      };
-      const curD = dMap[dMode] || dMap.bilingual;
-      dialectBtn.textContent = curD.label;
-      dialectBtn.title = curD.title;
-      dialectBtn.classList.toggle('is-active', dMode === 'mandarin');
+      const isCounty = sess?.cardId === 'jinhe.modern.county';
+      dialectBtn.hidden = !isCounty;
+      if (isCounty) {
+        const dMode = api?.countyControl?.getDialogueLanguage?.()?.data?.mode || 'bilingual';
+        const dMap = {
+          mandarin: { label: '语:普通话', title: '当前：全员说标准普通话（点击切换：普通话 → 方言+意译 → 纯方言）' },
+          dialect: { label: '语:纯方言', title: '当前：人物方言原声（点击切换：纯方言 → 全员普通话）' },
+          bilingual: { label: '语:方言双语', title: '当前：方言原声＋普通话意译（点击切换：方言双语 → 全员普通话）' },
+        };
+        const curD = dMap[dMode] || dMap.bilingual;
+        dialectBtn.textContent = curD.label;
+        dialectBtn.title = curD.title;
+        dialectBtn.classList.toggle('is-active', dMode === 'mandarin');
+      }
     }
 
     const title = sess?.meta?.title || sess?.cardName || '未选择角色卡';
@@ -723,7 +825,10 @@ export function createImmersiveStage({
       topEraEl.textContent = vis.stageThemeHint;
     }
 
-    if (backdropImgEl) {
+    const background = appearance.sync(sess);
+    if (backdropImgEl && background !== 'scene') {
+      backdropImgEl.removeAttribute?.('src');
+    } else if (backdropImgEl) {
       const cardCoverUrl = resolveCardCoverUrl({ avatar: sess?.avatar || '' });
       const curSceneKey = `${sess?.cardId || ''}::${summary.placeName || ''}::${sess?.chatKey || ''}`;
       if (curSceneKey && curSceneKey !== lastSceneLocationKey) {
@@ -737,6 +842,7 @@ export function createImmersiveStage({
         cardCoverUrl,
         sceneSeed,
       });
+      if (!nextBg) backdropImgEl.removeAttribute?.('src');
       if (nextBg && backdropImgEl.getAttribute('src') !== nextBg) {
         backdropImgEl.dataset.fallbackUsed = '';
         if (backdropImgEl.style) backdropImgEl.style.opacity = '1';
@@ -745,7 +851,7 @@ export function createImmersiveStage({
     }
 
     renderAdaptiveNav(sess, st.sidePane || 'none');
-    renderCastDock(snap);
+    renderCastDock(vis.showActors ? snap : null);
 
     const readMode = st.readingMode === 'chat' ? 'chat' : 'novel';
     document.body?.classList?.toggle('jh-read-novel', readMode === 'novel');
@@ -754,6 +860,9 @@ export function createImmersiveStage({
     readChatBtn?.classList?.toggle('is-active', readMode === 'chat');
     if (islandTakeoverBtn) {
       islandTakeoverBtn.textContent = st.globalHudTakeover === false ? '底栏状态：关' : '底栏状态：开';
+    }
+    if (islandActionIdeasBtn) {
+      islandActionIdeasBtn.textContent = st.showActionIdeas ? '行动灵感：开' : '行动灵感：关';
     }
     globalHudBar?.sync?.();
     syncGeneratingUi();
@@ -893,6 +1002,20 @@ export function createImmersiveStage({
             api?.shell?.setGlobalHudTakeover?.(!cur);
             globalHudBar?.sync?.({ force: true });
             syncHeaderAndReadingMode();
+          },
+        })),
+        (islandActionIdeasBtn = el('button', {
+          type: 'button',
+          className: 'jh-island-pill-btn',
+          text: '行动灵感：关',
+          title: '显示或隐藏底部输入栏与留痕中的「行动灵感」建议',
+          onClick: (e) => {
+            e.stopPropagation();
+            const cur = Boolean(api?.shell?.getState?.()?.data?.showActionIdeas);
+            api?.shell?.setShowActionIdeas?.(!cur);
+            syncHeaderAndReadingMode();
+            renderCapsules();
+            toast(!cur ? '已开启底部「行动灵感」建议' : '已关闭并隐藏「行动灵感」', 'info');
           },
         })),
         el('button', {
@@ -1082,6 +1205,10 @@ export function createImmersiveStage({
         el('div', { className: 'jh-stage-seg', role: 'group', 'aria-label': '阅读排版模式' }, [readNovelBtn, readChatBtn]),
         dialectBtn,
         portraitModeBtn,
+        el('button', {
+          type: 'button', className: 'jh-btn jh-btn-xs jh-stage-reading', text: '阅读',
+          title: '酒馆原生背景与护眼阅读', onClick: appearance.open,
+        }),
         aaBtn,
         wideBtn,
         rerollSceneBtn,
@@ -1099,7 +1226,7 @@ export function createImmersiveStage({
       decoding: 'async',
       onError: (ev) => {
         const img = ev?.target;
-        if (!img) return;
+        if (!img || !visible || !img.getAttribute('src') || document.body.dataset.jhBackground !== 'scene') return;
         const fallback = getCountyFallbackBackdropUrl();
         if (img.dataset?.fallbackUsed !== '1' && fallback && img.getAttribute('src') !== fallback) {
           img.dataset.fallbackUsed = '1';
@@ -1186,6 +1313,7 @@ export function createImmersiveStage({
       type: 'button',
       className: 'jh-stage-cap-trigger',
       text: '✦ 灵感',
+      hidden: true,
       title: '展开或收起本地行动灵感建议（0 模型消耗）',
       onClick: () => {
         const cur = Boolean(api?.shell?.getState?.()?.data?.capsulesCollapsed);
@@ -1429,6 +1557,7 @@ export function createImmersiveStage({
     root.hidden = false;
     autoResizeInput();
     bindVisualViewport();
+    composerGuard ??= watchStageComposer({ root, input: inputEl, send: sendStopBtn, exit: onExitImmersive, toast });
     const curSess = typeof getSession === 'function' ? getSession() : {};
     if (curSess?.cardId) {
       api?.media?.ensureCardPacks?.({ cardId: curSess.cardId })?.then?.(() => {
@@ -1499,6 +1628,9 @@ export function createImmersiveStage({
     wideBtn?.classList?.remove('is-active');
     visible = false;
     islandExpanded = false;
+    appearance.clear();
+    composerGuard?.stop();
+    composerGuard = null;
     unbindVisualViewport();
     globalHudBar?.hide?.();
     phoneShell?.hide?.();
@@ -1595,6 +1727,7 @@ export function createImmersiveStage({
     globalHudBar?.destroy?.();
     globalHudBar = null;
     islandTakeoverBtn = null;
+    islandActionIdeasBtn = null;
     atlasViewInstance = null;
     if (rootEl && rootEl.parentNode) rootEl.parentNode.removeChild(rootEl);
     rootEl = null;
@@ -1638,6 +1771,8 @@ export function createImmersiveStage({
     },
     show,
     hide,
+    openPhone: openPhoneDevice,
+    hidePhone: () => phoneShell?.hide?.(),
     refresh,
     setQuiet,
     syncGeneratingUi,
@@ -1754,6 +1889,30 @@ export function createImmersiveShellController({
     ? api.shell.subscribe(() => applyBodyState())
     : () => {};
 
+  const onStorage = e => {
+    if (!e.key?.startsWith('jh8.[')) return;
+    const session = getSession?.();
+    if (session?.cardId) return;
+    try {
+      const [user, card, chat] = JSON.parse(e.key.slice(4));
+      if (user !== session?.userSpace || card !== session?.instanceId || (chat !== 'card' && chat !== session.rawChatId)) return;
+      const prev = JSON.parse(e.oldValue || '{}'), next = JSON.parse(e.newValue || '{}');
+      if (chat === 'card' || JSON.stringify(prev.paused) !== JSON.stringify(next.paused)) onUniversalPrefsChanged();
+    } catch { /* 非本卡存档 */ }
+  };
+  const onUniversalPrefsChanged = () => {
+    if (destroyed) return;
+    const st = api?.shell?.getState?.()?.data;
+    if (st?.mode === 'immersive') {
+      applyBodyState();
+      if (st.view === 'stage') stage.refresh();
+    }
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('jinhe:universal-prefs-changed', onUniversalPrefsChanged);
+  }
+
   function enterImmersive(view = 'lobby') {
     if (destroyed) return;
     api?.shell?.setMode?.('immersive', { view });
@@ -1771,6 +1930,7 @@ export function createImmersiveShellController({
   function onSessionChanged() {
     if (destroyed) return;
     stage.resetDraft();
+    stage.hidePhone?.();
     api?.shell?.resetForChatChange?.();
     const st = api?.shell?.getState?.()?.data;
     if (st?.mode === 'immersive') {
@@ -1822,6 +1982,10 @@ export function createImmersiveShellController({
   function destroy() {
     destroyed = true;
     unsubscribe();
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('jinhe:universal-prefs-changed', onUniversalPrefsChanged);
+    }
     lobby.destroy();
     stage.destroy();
     clearAllBodyShellClasses();
@@ -1830,6 +1994,7 @@ export function createImmersiveShellController({
   return {
     enterImmersive,
     exitImmersive,
+    openPhone: (appId = 'home', opts = {}) => stage.openPhone(appId, opts),
     onSessionChanged,
     onMessageUpdated,
     setGenerating,

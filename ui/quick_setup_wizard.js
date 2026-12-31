@@ -342,6 +342,11 @@ export async function applyQuickSetupState({
   if (typeof api?.countyControl?.setDialogueLanguage === 'function') {
     await api.countyControl.setDialogueLanguage({ mode: next.dialogueLanguage }).catch(() => {});
   }
+  if (api?.family?.enabled?.()) {
+    import('../adapters/services/family_news.js')
+      .then((m) => m.applyAncientProseStyle(next.ancientProseStyle || (next.dialogueLanguage === 'bilingual' ? 'semi_classical' : 'vernacular')))
+      .catch(() => {});
+  }
 
   setStoryPortraitMode(next.portraitMode);
   api?.countyControl?.syncScenePortraitPrompt?.({ enabled: next.portraitMode !== 'off' });
@@ -492,6 +497,10 @@ export function openQuickSetupWizard({
     api?.openDrawer?.(tabId);
   }
 
+  const activeCardId = String(api?.shell?.getSession?.()?.cardId || (api?.family?.enabled?.() ? 'jinhe.ancient.family' : '') || '');
+  const isCountyCard = activeCardId === 'jinhe.modern.county';
+  const isAncientCard = activeCardId === 'jinhe.ancient.family' || Boolean(api?.family?.enabled?.());
+
   const visualRows = [
     {
       key: 'shellMode',
@@ -515,18 +524,36 @@ export function openQuickSetupWizard({
         { id: 'chat', label: '角色气泡对话' },
       ],
     },
-    {
-      key: 'dialogueLanguage',
-      title: '角色说话口音',
-      costText: '0 额外请求',
-      isModelCost: false,
-      desc: '管正文和微信聊天里人物的口音，下一轮对话立即生效。',
-      options: [
-        { id: 'mandarin', label: '全员说普通话（默认）' },
-        { id: 'bilingual', label: '方言+普通话意译' },
-        { id: 'dialect', label: '纯方言原声' },
-      ],
-    },
+    ...(isCountyCard
+      ? [
+          {
+            key: 'dialogueLanguage',
+            title: '角色说话口音',
+            costText: '0 额外请求',
+            isModelCost: false,
+            desc: '仅作用于当前县城卡的正文和微信口音，下一轮对话立即生效。',
+            options: [
+              { id: 'mandarin', label: '全员说普通话（默认）' },
+              { id: 'bilingual', label: '方言+普通话意译' },
+              { id: 'dialect', label: '纯方言原声' },
+            ],
+          },
+        ]
+      : isAncientCard
+        ? [
+            {
+              key: 'ancientProseStyle',
+              title: '古代叙事文风',
+              costText: '0 额外请求',
+              isModelCost: false,
+              desc: '仅作用于《祖宗在上》的正文与书信口吻，随时可切。',
+              options: [
+                { id: 'vernacular', label: '顺口古风白话（推荐）' },
+                { id: 'semi_classical', label: '雅致半文言' },
+              ],
+            },
+          ]
+        : []),
     {
       key: 'portraitMode',
       title: '正文场景立绘',
@@ -540,21 +567,25 @@ export function openQuickSetupWizard({
         { id: 'off', label: '关闭立绘' },
       ],
     },
-    {
-      key: 'contentTier',
-      title: '默认图库与氛围尺度',
-      costText: '0 额度',
-      isModelCost: false,
-      desc: '决定日常立绘、九号机社交与生图默认的画面氛围尺度。',
-      options: [
-        { id: 'sfw', label: '日常写实' },
-        { id: 'ecchi', label: '擦边氛围（默认）' },
-        { id: 'nsfw', label: '私密高辣' },
-      ],
-    },
+    ...(isCountyCard
+      ? [
+          {
+            key: 'contentTier',
+            title: '默认图库与氛围尺度',
+            costText: '0 额度',
+            isModelCost: false,
+            desc: '决定日常立绘、九号机社交与生图默认的画面氛围尺度。',
+            options: [
+              { id: 'sfw', label: '日常写实' },
+              { id: 'ecchi', label: '擦边氛围（默认）' },
+              { id: 'nsfw', label: '私密高辣' },
+            ],
+          },
+        ]
+      : []),
     {
       key: 'phoneSurface',
-      title: '九号机窗口形态',
+      title: isCountyCard ? '九号机窗口形态' : isAncientCard ? '族务锦匣窗口形态' : '随身工具窗口形态',
       costText: '随时可换',
       isModelCost: false,
       desc: '手机端为全屏/半屏抽屉，电脑端为专注窗口/悬浮穿透边看正文。',
@@ -568,7 +599,7 @@ export function openQuickSetupWizard({
   const aiRows = [
     {
       key: 'phoneAiRoute',
-      title: '九号机 AI 走哪个模型',
+      title: isCountyCard ? '九号机 AI 走哪个模型' : '扩展 AI 走哪个模型',
       costText: '核心额度总闸',
       isModelCost: true,
       fullWidth: true,
@@ -577,33 +608,39 @@ export function openQuickSetupWizard({
         { id: 'auto', label: '自动(没配副API就用主模型)' },
         { id: 'st_main', label: '固定只用酒馆主模型' },
         { id: 'assistant_only', label: '仅用独立副API' },
-        { id: 'off', label: '关闭手机AI(0消耗)' },
+        { id: 'off', label: '关闭扩展AI(0消耗)' },
       ],
     },
     {
       key: 'imageGenMode',
-      title: '社交配图策略（防串脸）',
-      costText: '15姝免费看',
+      title: isCountyCard ? '社交配图策略（防串脸）' : '本卡配图与现画策略',
+      costText: isCountyCard ? '15姝免费看' : '按需现画',
       isModelCost: false,
       fullWidth: true,
-      desc: '15 姝本人直出云端 R2；陌生精神小妹先出毛玻璃待显影卡，想「现画」直接在下方配好生图渠道（或走酒馆 /sd）。',
+      desc: isCountyCard
+        ? '15 姝本人直出云端 R2；陌生精神小妹先出毛玻璃待显影卡，想「现画」直接在下方配好生图渠道（或走酒馆 /sd）。'
+        : '优先使用当前角色卡自带图库；想用 AI 现画立绘或场景，可在下方配置生图渠道或走酒馆自带 /sd。',
       options: [
         { id: 'manual_r2', label: '图库+按需现画（推荐）' },
         { id: 'r2_only', label: '仅用图库（关生图）' },
-        { id: 'auto_ai', label: '刷帖自动现画' },
+        { id: 'auto_ai', label: '自动现画' },
       ],
     },
-    {
-      key: 'commentModel',
-      title: '公开平台评论调模型',
-      costText: '可单独关省额',
-      isModelCost: true,
-      desc: '想微信私聊用 AI、但微博/Ins/影院评论别扣额度时，单独关掉这项即可。',
-      options: [
-        { id: true, label: '开启（真实AI互动）' },
-        { id: false, label: '关闭（仅微信用AI）' },
-      ],
-    },
+    ...(isCountyCard
+      ? [
+          {
+            key: 'commentModel',
+            title: '公开平台评论调模型',
+            costText: '可单独关省额',
+            isModelCost: true,
+            desc: '想微信私聊用 AI、但微博/Ins/影院评论别扣额度时，单独关掉这项即可。',
+            options: [
+              { id: true, label: '开启（真实AI互动）' },
+              { id: false, label: '关闭（仅微信用AI）' },
+            ],
+          },
+        ]
+      : []),
     {
       key: 'phoneProactive',
       title: '人物主动给你发微信',
@@ -1095,15 +1132,23 @@ export function openQuickSetupWizard({
           h(document, 'div', { className: 'jh-qs-seg' }, [
             h(document, 'button', { type: 'button', className: 'jh-qs-opt', text: '完整副手与提示词预算中心 →', onClick: () => jumpToDrawerTab('assistants') }),
             h(document, 'button', { type: 'button', className: 'jh-qs-opt', text: '完整立绘与五渠道生图工坊 →', onClick: () => jumpToDrawerTab('media') }),
-            h(document, 'button', { type: 'button', className: 'jh-qs-opt', text: '6.2 人物显隐 / 万象角色档案 →', onClick: () => jumpToDrawerTab('wanxiang') }),
+            ...(isCountyCard ? [h(document, 'button', { type: 'button', className: 'jh-qs-opt', text: '6.2 人物显隐 / 万象角色档案 →', onClick: () => jumpToDrawerTab('wanxiang') })] : []),
             h(document, 'button', { type: 'button', className: 'jh-qs-opt', text: '打开金河完整高级控制台 →', onClick: () => jumpToDrawerTab('overview') }),
           ]),
         ]),
 
         h(document, 'div', { className: 'jh-qs-cheatsheet' }, [
           h(document, 'strong', { text: '3 句话看懂怎么玩：' }),
-          h(document, 'span', { text: '① 看人看地图看手机：沉浸模式顶栏/底栏直接点「人物志 / 大世界 / 随身机」；原生模式点屏幕悬浮球。' }),
-          h(document, 'span', { text: '② 刷全城动态省额度：打开九号机首页点「刷全城7平台(1次AI)」一次刷新 7 个平台；微信点「+」可打实时语音/视频通话。' }),
+          h(document, 'span', {
+            text: isCountyCard
+              ? '① 看人看地图看手机：沉浸模式顶栏/底栏直接点「人物志 / 大世界 / 随身机」；原生模式点屏幕悬浮球。'
+              : '① 看状态看立绘看随身工具：沉浸模式顶栏直接点「人物志 / 随身设备 / 手账」；原生模式点屏幕悬浮球。',
+          }),
+          h(document, 'span', {
+            text: isCountyCard
+              ? '② 刷全城动态省额度：打开九号机首页点「刷全城7平台(1次AI)」一次刷新 7 个平台；微信点「+」可打实时语音/视频通话。'
+              : '② 自动立绘与状态同步：进入沉浸舞台自动识别当前角色卡自带立绘与状态栏，随时可在随身设备的「人物立绘」中切换或隐藏。',
+          }),
           h(document, 'span', { text: '③ 随时切回酒馆原生：沉浸模式右上角点「原生」1 秒恢复酒馆原界面；在任意 App 左边缘向右滑可返回上一级。' }),
         ]),
       ]),
@@ -1111,7 +1156,7 @@ export function openQuickSetupWizard({
       h(document, 'div', { className: 'jh-qs-footer' }, [
         h(document, 'span', {
           className: `jh-qs-foot-tip${footerWarnMsg ? ' is-warn' : ''}`,
-          text: footerWarnMsg || '以后随时可在扩展菜单 / 沉浸顶栏「向导」 / 九号机「设置」里重新打开',
+          text: footerWarnMsg || (isCountyCard ? '以后随时可在扩展菜单 / 沉浸顶栏「向导」 / 九号机「设置」里重新打开' : '以后随时可在扩展菜单 / 沉浸顶栏「向导」里重新打开'),
         }),
         h(document, 'div', { className: 'jh-qs-foot-btns' }, [
           h(document, 'button', {

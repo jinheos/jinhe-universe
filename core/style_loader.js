@@ -18,6 +18,7 @@ export const STYLE_DOMAINS = Object.freeze({
   social_cards: '../styles/social_cards.css',
   tianjige: '../styles/tianjige.css',
   quick_setup: '../styles/quick_setup.css',
+  control_apps: '../styles/control_apps.css',
 });
 
 export function createStyleLoader(domainMap = STYLE_DOMAINS, { baseUrl = import.meta.url, doc = null } = {}) {
@@ -36,7 +37,9 @@ export function createStyleLoader(domainMap = STYLE_DOMAINS, { baseUrl = import.
     const rel = domains[key];
     if (!rel) return null;
     try {
-      return new URL(rel, baseUrl).href;
+      const url = new URL(rel, baseUrl);
+      if ((key === 'immersive' || key === 'phone') && rel === STYLE_DOMAINS[key]) url.searchParams.set('v', '8.5.0');
+      return url.href;
     } catch {
       return rel;
     }

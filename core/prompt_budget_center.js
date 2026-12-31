@@ -2,7 +2,7 @@
  * 金河宇宙 OS v5.3 · 全插件预算上限自定义与多套提示词预设中枢
  *
  * 设计原则：
- * 1. 全插件预算透明可调：每日副模型调用额度、记忆注入条数/字数预算、以及全插件 12 条 AI 通道的
+ * 1. 全插件预算透明可调：每日副模型调用额度、记忆注入条数/字数预算、以及各 AI 通道的
  *    maxTokens 全部开放玩家自定义，支持填 0 表示「不限制」且不设硬上限（原生适配 DeepSeek 4.1 1M 等长上下文模型）。
  * 2. 全功能提示词多预设管理：覆盖细察密档、人物心声/私记、暗室私访、世间听风、行动灵感、外貌提炼、
  *    封存此生、岁月推演全部 8 大提示词功能，每个功能均可创建/编辑/复制/切换/删除多套自定义预设。
@@ -10,6 +10,41 @@
  */
 
 export const MAX_PROMPT_PRESETS_TOTAL = 200;
+
+// 只保存数值偏好。范围、正文、人物和提取结果不进全局设置。
+export const INPUT_SPECS = [
+  ['recent','星探 · 最近楼数',15], ['perFloor','星探 · 每楼字数',1800],
+  ['maxChars','星探 · 正文总字数',14000], ['maxPeople','星探 · 每批人数',24],
+  ['single','单人草案 · 选段字数',600],
+  ['dossierFloors','细察密档 · 近期楼数',4], ['dossierText','细察密档 · 正文字数',900],
+  ['dossierBook','细察密档 · 人设字数',1100], ['creativeBook','发散密档 · 人设字数',1600],
+  ['dossierMemory','细察密档 · 记忆字数',1000],
+  ['chatRows','通用私聊 · 历史条数',8], ['chatLine','通用私聊 · 每条字数',260],
+  ['chatText','通用私聊 · 消息字数',1400], ['chatPlot','通用私聊 · 剧情字数',320],
+  ['chatBubbles','通用私聊 · 回复气泡数',4], ['topic','公开发帖 · 话题字数',180],
+  ['letter','家书 · 材料字数',2600], ['news','风声 · 材料字数',2200],
+  ['instant','即时通信 · 消息字数',300], ['instantRows','即时通信 · 历史条数',6],
+  ['instantReply','即时通信 · 回复字数',280], ['commentReply','评论 · 回复字数',180],
+  ['probeFloors','窥心 · 楼数',2], ['probeText','窥心 · 正文字数',420],
+  ['diaryFloors','私记 · 楼数',4], ['diaryText','私记 · 正文字数',900], ['diaryBook','私记 · 人设字数',700],
+  ['visitFloors','私访 · 楼数',2], ['visitText','私访 · 正文字数',460], ['visitScene','私访 · 场景字数',160],
+  ['assistantText','调卡与设计 · 需求字数',500], ['assistantReply','调卡助手 · 建议字数',1000],
+  ['mapFloors','地图探查 · 楼数',6], ['mapText','地图探查 · 每楼字数',260], ['mapSummary','地图探查 · 摘要字数',320],
+  ['cardDesc','卡片概览与开场 · 设定字数',1200], ['cardTrait','卡片概览与开场 · 性格字数',400],
+  ['cardScene','卡片概览与开场 · 场景字数',400], ['cardFirst','卡片概览与开场 · 开场字数',600],
+  ['overview','卡片概览 · 摘要字数',260], ['translate','翻译 · 每字段字数',6000], ['polish','润色 · 原文字数',5000],
+  ['appPrompt','应用内 AI · 请求字数',4000],
+];
+export function inputLimits(center) {
+  const limits = center?.budgets?.inputLimits;
+  return Object.fromEntries(INPUT_SPECS.map(([key,,def]) => {
+    const n = limits?.[key];
+    return [key, Number.isSafeInteger(n) && n >= 0 ? n : def];
+  }));
+}
+export function responseOptions(n) {
+  return n > 0 ? {responseLength:n} : {};
+}
 
 export const BUDGET_FEATURE_SPECS = Object.freeze([
   { key: 'vaultSupplement', label: '5+1 结构化记忆补记', defaultMaxTokens: 900, desc: '后台/手动补记对话细节与伏笔' },
@@ -24,6 +59,21 @@ export const BUDGET_FEATURE_SPECS = Object.freeze([
   { key: 'portraitDiff', label: '外貌穿搭提炼', defaultMaxTokens: 900, desc: '从近期楼层提炼外貌与穿搭变动' },
   { key: 'chronicleSeal', label: '封存此生（史志编纂）', defaultMaxTokens: 0, desc: '岁末封存润色与史志编纂（0=不限）' },
   { key: 'eraEvolution', label: '岁月推演（跨世演化）', defaultMaxTokens: 0, desc: '跨世家族/器物/地标推演（0=不限）' },
+  ...[
+    ['scout','星探 · 批量人物档案',0], ['single','单楼人物草案',0],
+    ['assistant','调卡助手',550], ['studio','离线应用设计',700],
+    ['countyChat','九号机 · 私聊',360], ['countyComment','九号机 · 社交回复',240],
+    ['instant','即时通信',240], ['comment','评论',240], ['townFeed','县城动态',6144],
+    ['readPage','只读应用设计',220], ['review','字段复核',280], ['adapter','自动适配',900],
+    ['publicPost','公开发帖',280], ['allSocial','同时刷新多平台',1500],
+    ['shop','商城内容',1350], ['feed','单平台内容',1050],
+    ['butler','随身管家',420], ['chat','通用私聊',380], ['peek','人物动态窥探',1200],
+    ['reminder','约定提醒',160], ['market','应用工坊',16384], ['free_app','应用内 AI',1024],
+    ['card_overview','角色卡简介',360], ['card_translate','角色卡翻译',2048],
+    ['card_polish','角色卡润色',1800], ['card_greeting','生成开场白',1200],
+    ['card_find','选卡推荐',520], ['atlas','地图',600],
+    ['letter','家书',500], ['news','风声',650],
+  ].map(([key,label,defaultMaxTokens]) => ({key,label,defaultMaxTokens,desc:label})),
 ]);
 
 export const PROMPT_FEATURE_SPECS = Object.freeze([
@@ -126,6 +176,7 @@ export function defaultPromptBudgetCenterConfig() {
         vaultBudgetChars: 1400,
       },
       featureMaxTokens,
+      inputLimits: inputLimits(),
     },
     promptPresets: [],
     activePresetByFeature,
@@ -211,6 +262,7 @@ export function normalizePromptBudgetCenterConfig(raw) {
         vaultBudgetChars: normalizeBudgetInt(srcMem.vaultBudgetChars, base.budgets.memoryInjection.vaultBudgetChars),
       },
       featureMaxTokens,
+      inputLimits: inputLimits(src),
     },
     promptPresets,
     activePresetByFeature,

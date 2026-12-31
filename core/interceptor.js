@@ -1,3 +1,4 @@
+import {scanFields} from './universal_var_bridge.js';
 /**
  * 金河宇宙 OS · SillyTavern 1.19.1 生成拦截器与只读状态嗅探核
  *
@@ -601,6 +602,10 @@ export function sniffSessionStateFromChat(cardId, messages = []) {
   if (stat.scene && typeof stat.scene === 'object') {
     result.placeId = String(stat.scene.placeId || stat.scene.location_id || '').trim();
     result.placeName = String(stat.scene.placeName || stat.scene.location_name || '').trim();
+  }
+  if (!cardId || !String(cardId).startsWith('jinhe.')) {
+    const place=scanFields(stat).selected.place?.[0];
+    result.placeName=String(place?.value??'');
   }
   extractGenericPresentActors(result, cardId, stat);
   if (stat.jinhe && stat.jinhe.luanhongUnlocked === true) {

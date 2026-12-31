@@ -15,12 +15,10 @@ import {
   resolveBuildingTopdownFloorplan,
 } from './county_purchasable_properties.js';
 
+import { resolvePluginAssetUrl } from './v3_contracts.js';
+
 function relInteriorAsset(p) {
-  try {
-    return new URL(p, import.meta.url).href;
-  } catch {
-    return p;
-  }
+  return resolvePluginAssetUrl(p);
 }
 
 export const INTERIOR_GRID_COLS = 12;

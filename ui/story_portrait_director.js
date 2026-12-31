@@ -1,3 +1,4 @@
+import { readUniversalState, activeFeatures } from '../core/chat_scope.js';
 /**
  * 金河宇宙 OS 7.5 · 正文场景标签无框插画 + 侧边 Galgame 双模式导演（纯 DOM，零 innerHTML）
  *
@@ -22,8 +23,11 @@ import {
 import { countyFilter } from '../core/county_visibility.js';
 import { openImageLightbox } from './image_lightbox.js';
 import { enhanceImageEl } from './modal_a11y.js';
+import { discoverCardPortraits } from '../core/universal_portrait_discoverer.js';
 
 const MODE_STORAGE_KEY = 'jinhe_story_portrait_mode_v2';
+const QUICK_SETUP_PREFS_KEY = 'jinhe_os_quick_setup_prefs_v1';
+const PHONE_SOCIAL_PREFIX = 'jinhe_phone_os75_state_v1:';
 const VALID_MODES = Object.freeze(['inline', 'both', 'galgame', 'off']);
 const MODE_LABELS = Object.freeze({
   inline: '立绘:正文无框',
@@ -82,6 +86,9 @@ export function setStoryPortraitMode(mode) {
   const next = VALID_MODES.includes(mode) ? mode : 'inline';
   try {
     globalThis.localStorage?.setItem?.(MODE_STORAGE_KEY, next);
+    if (typeof globalThis.window?.dispatchEvent === 'function' && typeof globalThis.CustomEvent === 'function') {
+      globalThis.window.dispatchEvent(new globalThis.CustomEvent('jinhe:story-portrait-prefs-changed', { detail: { mode: next } }));
+    }
   } catch {}
   return next;
 }
@@ -229,14 +236,151 @@ export function createStoryPortraitDirector({
   const onBlacklistChanged = () => {
     sync(lastHostParent);
   };
+  const onPrefsChanged = (ev) => {
+    const nextMode = ev?.detail?.mode;
+    if (nextMode && VALID_MODES.includes(nextMode)) mode = nextMode;
+    sync(lastHostParent);
+  };
   try {
     globalThis.window?.addEventListener?.(PORTRAIT_BLACKLIST_EVENT, onBlacklistChanged);
+    globalThis.window?.addEventListener?.('jinhe:story-portrait-prefs-changed', onPrefsChanged);
+    globalThis.window?.addEventListener?.('jinhe:universal-prefs-changed', onBlacklistChanged);
   } catch {}
 
   function isCountyCard() {
     const sess = typeof getSession === 'function' ? getSession() : {};
     const cid = String(sess?.cardId || '').toLowerCase();
     return cid === 'jinhe.modern.county' || cid === 'jinhe_nightmarket';
+  }
+
+  function readUniversalPortraitBindings() {
+    try {
+      const ls = globalThis.localStorage;
+      if (!ls) return null;
+      const sess = typeof getSession === 'function' ? getSession() : {};
+      // 严守按卡隔离：有金河官方 cardId 的卡不走第三方通用立绘发现通道
+      if (sess?.cardId) return null;
+      if (!sess?.instanceId || !sess?.rawChatId) return null;
+      const stCtx = globalThis.SillyTavern?.getContext?.() || null;
+      const state = readUniversalState(sess, sess.integrity ?? stCtx?.chatMetadata?.integrity, ls);
+      if (!activeFeatures(state).includes('portrait')) return null;
+      const { prefs: cardPrefs, local } = state;
+      const inImmersiveStage = Boolean(getDoc()?.body?.classList?.contains?.('jh-immersive-stage'));
+      const featureExplicit = Boolean(
+        cardPrefs?.enabled && Array.isArray(cardPrefs.features) && cardPrefs.features.includes('portrait'),
+      );
+      // 零入侵守则：原生酒馆未开沉浸舞台且未主动开启本卡「立绘」功能时，不静默往原生聊天里塞插画
+      if (!featureExplicit && !inImmersiveStage) return null;
+      const charObj = Array.isArray(stCtx?.characters) ? stCtx.characters[stCtx.characterId] : null;
+      const discovered = discoverCardPortraits({
+        cardData: charObj?.data || null,
+        cardName: sess.cardName || charObj?.name || '',
+        avatar: sess.avatar || charObj?.avatar || '',
+        messages: Array.isArray(stCtx?.chat) ? stCtx.chat : [],
+        manualImages: local.images || {},
+        hiddenUrls: local.hiddenPortraits || [],
+        allowAutoDiscover: cardPrefs.autoDiscoverPortrait !== false,
+        allowCoverFallback: cardPrefs.allowCoverFallback !== false,
+      });
+      return discovered.items.length > 0 ? discovered : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function resolveUniversalFloorMatch(floorId, floorText, discovered, existingFloorUrls = new Set()) {
+    if (!discovered || !Array.isArray(discovered.items) || discovered.items.length === 0) return null;
+    const text = String(floorText || '');
+    const globalTier = getGlobalContentTier();
+    const rawUsable = discovered.items.filter((it) => !existingFloorUrls.has(it.url));
+    const usable = globalTier === 'sfw'
+      ? rawUsable.filter((it) => !it.isNsfwVariant || it.source === 'manual')
+      : rawUsable;
+    if (usable.length === 0) return null;
+
+    // 按角色名分组，优先命中本楼正文中实际提到的人物名或别名
+    const groups = new Map();
+    for (const it of usable) {
+      const grpName = it.name || '主角';
+      if (!groups.has(grpName)) groups.set(grpName, { name: grpName, isCoverOnly: true, items: [], aliases: new Set() });
+      const g = groups.get(grpName);
+      g.items.push(it);
+      if (!it.isCover) g.isCoverOnly = false;
+      g.aliases.add(grpName);
+      for (const al of it.aliases || []) g.aliases.add(al);
+    }
+
+    const matchedGroups = [];
+    for (const g of groups.values()) {
+      if (g.items.every((it) => it.key === 'card' && it.isCover)) continue;
+      let hit = false;
+      for (const nm of g.aliases) {
+        if (nm && nm.length >= 2 && text.includes(nm)) {
+          hit = true;
+          break;
+        }
+      }
+      if (hit) matchedGroups.push(g);
+    }
+
+    const fallbackGroups = matchedGroups.length > 0
+      ? matchedGroups
+      : Array.from(groups.values()).slice(0, 4);
+    if (fallbackGroups.length === 0) return null;
+
+    const textSig = text.replace(/\s+/g, ' ').slice(0, 80);
+    const savedPref = floorPrefs.get(floorId);
+    const pref = savedPref && savedPref.textSig === textSig
+      ? savedPref
+      : { textSig, clipIdx: 0, tierOverride: 'auto', idx: 0, collapsed: false, forceExpanded: false };
+    if (savedPref && savedPref.textSig !== textSig) floorPrefs.set(floorId, pref);
+
+    const clips = fallbackGroups.map((g, i) => ({
+      clipId: `u8_${i}`,
+      fromTag: false,
+      rawTag: '',
+      offset: -1,
+      character: g.name,
+      detectedTier: 'sfw',
+      detectedVenues: [],
+      detectedActions: [],
+      sceneHint: g.items[0]?.sourceLabel || '卡内立绘',
+      priority: 10 - i,
+    }));
+    const safeClipIdx = ((Number.isInteger(pref.clipIdx) ? pref.clipIdx : 0) % clips.length + clips.length) % clips.length;
+    const activeGroup = fallbackGroups[safeClipIdx];
+    const strictSfw = pref.tierOverride === 'sfw' || (pref.tierOverride === 'auto' && globalTier === 'sfw');
+    const filteredGroupItems = strictSfw
+      ? activeGroup.items.filter((it) => !it.isNsfwVariant || it.source === 'manual')
+      : activeGroup.items;
+    if (filteredGroupItems.length === 0) return null;
+    const candidates = filteredGroupItems.map((it, idx) => ({
+      item: { id: it.id, url: it.url, title: `${it.name} · ${it.sourceLabel}` },
+      source: it.source || 'auto',
+      score: it.priority - idx,
+      reason: it.sourceLabel || '卡内立绘',
+      tier: it.isNsfwVariant ? 'nsfw' : 'sfw',
+    }));
+    const safeIdx = ((Number.isInteger(pref.idx) ? pref.idx : 0) % candidates.length + candidates.length) % candidates.length;
+    return {
+      isUniversal: true,
+      built: { hasExplicitTags: false, clips, primaryIndex: 0 },
+      signals: {
+        characters: fallbackGroups.map((g) => g.name),
+        primaryChar: fallbackGroups[0].name,
+        detectedTier: 'sfw',
+        detectedVenues: [],
+        detectedActions: [],
+      },
+      clips,
+      safeClipIdx,
+      activeClip: clips[safeClipIdx],
+      pref,
+      chosenChar: activeGroup.name,
+      candidates,
+      picked: candidates[safeIdx],
+      safeIdx,
+    };
   }
 
   function getVisibilityFilter() {
@@ -265,12 +409,44 @@ export function createStoryPortraitDirector({
     return { locationName: '', spaceLevel: '', contentMode: '', activeGirls: [] };
   }
 
-  function queryPackItemsForChar(charName) {
+  function getGlobalContentTier() {
+    try {
+      const ls = globalThis.localStorage;
+      if (!ls) return 'auto';
+      const sess = typeof getSession === 'function' ? getSession() : {};
+      const scopeCandidates = [
+        `${sess?.cardId || 'jinhe.modern.county'}::${sess?.chatKey || 'default'}::${sess?.branchKey || 'main'}`,
+        `${sess?.cardId || 'jinhe.modern.county'}::${sess?.chatKey || 'default'}`,
+        'default',
+      ];
+      for (const sk of scopeCandidates) {
+        const raw = ls.getItem?.(PHONE_SOCIAL_PREFIX + sk);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        const p = parsed?.prefs;
+        if (p && typeof p === 'object') {
+          if (p.ecchiFeed === false || p.imageGenTier === 'sfw') return 'sfw';
+          if (['ecchi', 'cosplay', 'nsfw'].includes(String(p.imageGenTier || '').toLowerCase())) {
+            return String(p.imageGenTier).toLowerCase();
+          }
+        }
+      }
+      const qRaw = ls.getItem?.(QUICK_SETUP_PREFS_KEY);
+      if (qRaw) {
+        const q = JSON.parse(qRaw);
+        const ct = String(q?.contentTier || '').toLowerCase();
+        if (['sfw', 'ecchi', 'cosplay', 'nsfw'].includes(ct)) return ct;
+      }
+    } catch {}
+    return 'auto';
+  }
+
+  function queryPackItemsForChar(charName, { allowNsfw = true } = {}) {
     try {
       const res = api?.media?.queryPack?.({
         cardId: 'jinhe.modern.county',
         character: charName,
-        allowNsfw: true,
+        allowNsfw,
         limit: 400,
       });
       if (res?.ok && Array.isArray(res.data) && res.data.length > 0) {
@@ -311,12 +487,16 @@ export function createStoryPortraitDirector({
     const safeClipIdx = ((Number.isInteger(pref.clipIdx) ? pref.clipIdx : built.primaryIndex) % built.clips.length + built.clips.length) % built.clips.length;
     const activeClip = built.clips[safeClipIdx];
 
-    const packItems = queryPackItemsForChar(activeClip.character);
+    const globalTier = getGlobalContentTier();
+    const effectiveOverride = pref.tierOverride || 'auto';
+    const allowNsfw = !(effectiveOverride === 'sfw' || (effectiveOverride === 'auto' && globalTier === 'sfw'));
+    const packItems = queryPackItemsForChar(activeClip.character, { allowNsfw });
     const candidates = scorePortraitCandidates({
       items: packItems,
       characterName: activeClip.character,
       detectedTier: activeClip.detectedTier,
-      tierOverride: pref.tierOverride || 'auto',
+      tierOverride: effectiveOverride,
+      defaultTier: globalTier,
       detectedVenues: activeClip.detectedVenues,
       detectedActions: activeClip.detectedActions,
       recentUrls,
@@ -492,18 +672,20 @@ export function createStoryPortraitDirector({
             el(doc, 'span', { className: 'jh-sp-stage-scene', text: `${sceneLabel} (${match.safeIdx + 1}/${candidates.length})` }),
           ]),
           el(doc, 'div', { className: 'jh-sp-stage-ops' }, [
-            el(doc, 'button', {
-              type: 'button',
-              className: 'jh-sp-op-pill',
-              text: `尺度:${TIER_SHORT[curTier] || '自动'}`,
-              title: '切换尺度：自动 → 日常 → 擦边 → 战服 → 私密',
-              onClick: (e) => {
-                e.stopPropagation();
-                const nextT = TIER_ORDER[(TIER_ORDER.indexOf(curTier) + 1) % TIER_ORDER.length];
-                floorPrefs.set(floorId, { ...pref, tierOverride: nextT, idx: 0, forceExpanded: true });
-                onRerender();
-              },
-            }),
+            match.isUniversal
+              ? null
+              : el(doc, 'button', {
+                  type: 'button',
+                  className: 'jh-sp-op-pill',
+                  text: `尺度:${TIER_SHORT[curTier] || '自动'}`,
+                  title: '切换尺度：自动 → 日常 → 擦边 → 战服 → 私密',
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    const nextT = TIER_ORDER[(TIER_ORDER.indexOf(curTier) + 1) % TIER_ORDER.length];
+                    floorPrefs.set(floorId, { ...pref, tierOverride: nextT, idx: 0, forceExpanded: true });
+                    onRerender();
+                  },
+                }),
             el(doc, 'button', {
               type: 'button',
               className: 'jh-sp-op-pill',
@@ -523,27 +705,29 @@ export function createStoryPortraitDirector({
                 onRerender();
               },
             }),
-            el(doc, 'button', {
-              type: 'button',
-              className: 'jh-sp-op-pill is-danger is-del',
-              text: '×',
-              'aria-label': '标废图并删除',
-              title: '标废图：永久拉黑这张废图并自动切下一张',
-              onClick: (e) => {
-                e.stopPropagation();
-                const res = blockPortrait({
-                  url: picked.item.url,
-                  file: picked.item.file || '',
-                  id: picked.item.id || '',
-                  character: chosenChar,
-                  title: picked.item.title || sceneLabel,
-                  tier: picked.tier || '',
-                });
-                floorPrefs.set(floorId, { ...pref, idx: 0, forceExpanded: true });
-                onToast(`已永久拉黑该废图并切下一张（废图箱共 ${res.count} 张）`, 'info');
-                onRerender();
-              },
-            }),
+            match.isUniversal
+              ? null
+              : el(doc, 'button', {
+                  type: 'button',
+                  className: 'jh-sp-op-pill is-danger is-del',
+                  text: '×',
+                  'aria-label': '标废图并删除',
+                  title: '标废图：永久拉黑这张废图并自动切下一张',
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    const res = blockPortrait({
+                      url: picked.item.url,
+                      file: picked.item.file || '',
+                      id: picked.item.id || '',
+                      character: chosenChar,
+                      title: picked.item.title || sceneLabel,
+                      tier: picked.tier || '',
+                    });
+                    floorPrefs.set(floorId, { ...pref, idx: 0, forceExpanded: true });
+                    onToast(`已永久拉黑该废图并切下一张（废图箱共 ${res.count} 张）`, 'info');
+                    onRerender();
+                  },
+                }),
           ]),
         ]),
       ]),
@@ -562,16 +746,24 @@ export function createStoryPortraitDirector({
     const chosenChar = galgameCharOverride && signals.characters.includes(galgameCharOverride)
       ? galgameCharOverride
       : (activeClip?.character || signals.primaryChar);
-    const packItems = queryPackItemsForChar(chosenChar);
-    const candidates = scorePortraitCandidates({
-      items: packItems,
-      characterName: chosenChar,
-      detectedTier: activeClip?.detectedTier || signals.detectedTier,
-      tierOverride: galgameTierOverride,
-      detectedVenues: activeClip?.detectedVenues || signals.detectedVenues,
-      detectedActions: activeClip?.detectedActions || signals.detectedActions,
-      limit: 24,
-    });
+    let candidates = [];
+    if (latestMatch.isUniversal) {
+      candidates = Array.isArray(latestMatch.candidates) ? latestMatch.candidates : [];
+    } else {
+      const globalTier = getGlobalContentTier();
+      const allowNsfw = !(galgameTierOverride === 'sfw' || (galgameTierOverride === 'auto' && globalTier === 'sfw'));
+      const packItems = queryPackItemsForChar(chosenChar, { allowNsfw });
+      candidates = scorePortraitCandidates({
+        items: packItems,
+        characterName: chosenChar,
+        detectedTier: activeClip?.detectedTier || signals.detectedTier,
+        tierOverride: galgameTierOverride,
+        defaultTier: globalTier,
+        detectedVenues: activeClip?.detectedVenues || signals.detectedVenues,
+        detectedActions: activeClip?.detectedActions || signals.detectedActions,
+        limit: 24,
+      });
+    }
     if (candidates.length === 0) {
       removeGalgameDock();
       return;
@@ -704,9 +896,12 @@ export function createStoryPortraitDirector({
       galgameCandidateIdx = 0;
     }
 
-    const enabled = mode !== 'off' && isCountyCard();
+    const countyMode = isCountyCard();
+    const universalBindings = countyMode ? null : readUniversalPortraitBindings();
+    const enabled = mode !== 'off' && (countyMode || Boolean(universalBindings));
     try {
-      api?.countyControl?.syncScenePortraitPrompt?.({ enabled });
+      // 严守按卡隔离：仅县城卡才同步县城专属的场景立绘提示词，绝不向第三方卡注入县城提示词
+      api?.countyControl?.syncScenePortraitPrompt?.({ enabled: mode !== 'off' && countyMode });
     } catch {}
 
     if (!enabled) {
@@ -745,14 +940,36 @@ export function createStoryPortraitDirector({
       const floorId = Number(floorNode.getAttribute('mesid'));
       const mesText = floorNode.querySelector?.('.mes_text');
       const rawText = extractPureStoryText(mesText);
-      const anchors = wantInline ? hideSceneTagsInMesText(doc, mesText) : [];
-      const match = resolveFloorMatch(floorId, rawText, recentUrls.slice(-5));
+      const anchors = wantInline && countyMode ? hideSceneTagsInMesText(doc, mesText) : [];
+      const existingFloorUrls = new Set();
+      let hasCardNativeIllust = false;
+      if (!countyMode && mesText) {
+        for (const imgEl of Array.from(mesText.querySelectorAll?.('img') || [])) {
+          if (imgEl.closest?.(`.${INLINE_CARD_CLASS}`)) continue;
+          const srcAttr = String(imgEl.getAttribute?.('src') || imgEl.src || '').trim();
+          if (srcAttr) existingFloorUrls.add(srcAttr);
+          const nw = Number(imgEl.naturalWidth || 0);
+          const nh = Number(imgEl.naturalHeight || 0);
+          const rw = Number(imgEl.clientWidth || imgEl.width || 0);
+          const rh = Number(imgEl.clientHeight || imgEl.height || 0);
+          const isTiny = (nw > 0 && nw < 72 && nh > 0 && nh < 72) || (nw === 0 && rw > 0 && rw < 72 && rh > 0 && rh < 72);
+          const looksIcon = /(?:^|\/|_|-)(?:icon|emoji|sticker|badge|favicon|btn|button)(?:\.|\/|_|-|$)/i.test(srcAttr);
+          if (srcAttr && !isTiny && !looksIcon) hasCardNativeIllust = true;
+        }
+      }
+      const match = countyMode
+        ? resolveFloorMatch(floorId, rawText, recentUrls.slice(-5))
+        : resolveUniversalFloorMatch(floorId, rawText, universalBindings, existingFloorUrls);
       if (!match) continue;
 
       if (i === allMes.length - 1) latestMatch = match;
       recentUrls.push(match.picked.item.url);
 
-      if (wantInline) {
+      // 第三方卡原楼层自带插图时，不重复再塞第二张正文插画（仅玩家手动覆盖时才强插），侧边立绘仍可正常联动
+      const skipInlineForNativeIllust = !countyMode && hasCardNativeIllust && match.picked?.source !== 'manual';
+      if (skipInlineForNativeIllust) {
+        floorNode.querySelectorAll?.(`.${INLINE_CARD_CLASS}, .${INLINE_EXPAND_CLASS}`)?.forEach((n) => n.remove());
+      } else if (wantInline) {
         const isRecent = i >= autoOpenCutoff;
         const pref = match.pref;
         if (!isRecent && !pref.forceExpanded) {
@@ -783,6 +1000,8 @@ export function createStoryPortraitDirector({
   function destroy() {
     try {
       globalThis.window?.removeEventListener?.(PORTRAIT_BLACKLIST_EVENT, onBlacklistChanged);
+      globalThis.window?.removeEventListener?.('jinhe:story-portrait-prefs-changed', onPrefsChanged);
+      globalThis.window?.removeEventListener?.('jinhe:universal-prefs-changed', onBlacklistChanged);
     } catch {}
     hide();
     floorPrefs.clear();

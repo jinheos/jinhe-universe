@@ -300,6 +300,7 @@ export function openCardDetailModal({
                 const r = await runAiOverviewAndTagging({
                   card,
                   existingTagNames: tagNames,
+                  lim: await host.getInputLimits?.(),
                   completeFn: (msgs, opts) => host.completeWithAi(msgs, opts),
                 });
                 if (!r.ok) {
@@ -474,6 +475,7 @@ export function openCardDetailModal({
                 const res = await runAiGenerateGreeting({
                   card,
                   instruction: greetingPrompt,
+                  lim: await host.getInputLimits?.(),
                   completeFn: (msgs, opts) => host.completeWithAi(msgs, opts),
                 });
                 if (!res.ok) return toast(res.error || 'AI 生成开场白失败', 'error');
@@ -615,6 +617,7 @@ export function openCardDetailModal({
                     card,
                     fieldKey: f.key,
                     fieldValue: draftFields[f.key],
+                    lim: await host.getInputLimits?.(),
                     completeFn: (msgs, opts) => host.completeWithAi(msgs, opts),
                   });
                   if (!r.ok) return toast(r.error || 'AI 精修失败', 'error');

@@ -130,11 +130,13 @@ export async function renderJournalView(
   const floorIllusts = illustRes?.ok && Array.isArray(illustRes.data?.history) ? illustRes.data.history : [];
   const commitments = memoRes?.ok && Array.isArray(memoRes.data?.commitments) ? memoRes.data.commitments : [];
   const dueList = detectDueCommitments(commitments, currentDate);
+  const showActionIdeas = Boolean(api?.shell?.getState?.()?.data?.showActionIdeas);
+  const memoTabName = showActionIdeas ? '约定灵感' : '约定锦囊';
 
-  // 顶部轻量三合一切换条（手账画册 | 约定灵感 | 岁时历）
+  // 顶部轻量三合一切换条（手账画册 | 约定锦囊/灵感 | 岁时历）
   const subBar = el('div', { className: 'jh-journal-subtabs', role: 'tablist' }, [
     { id: 'moments', label: `手账画册 (${items.length})` },
-    { id: 'memo', label: dueList.length ? `约定灵感 · ${dueList.length}待履` : `约定灵感 (${commitments.filter((c) => !c.done).length})` },
+    { id: 'memo', label: dueList.length ? `${memoTabName} · ${dueList.length}待履` : `${memoTabName} (${commitments.filter((c) => !c.done).length})` },
     { id: 'calendar', label: '岁时历' },
   ].map((tab) =>
     el('button', {
@@ -270,7 +272,9 @@ export async function renderJournalView(
     }
     container.appendChild(memoCard);
 
-    // 卡剧情行动灵感规划器
+    if (!showActionIdeas) return;
+
+    // 卡剧情行动灵感规划器（仅在设置中开启「行动灵感」后显示）
     const ideaCard = el('div', { className: 'jh-card' }, [
       el('div', { className: 'jh-card-head-row' }, [
         el('div', { className: 'jh-card-title', text: '💡 卡剧情？讨 3 条下一步灵感' }),

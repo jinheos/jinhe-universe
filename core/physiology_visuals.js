@@ -30,12 +30,10 @@ export const PHYSIOLOGY_VISUAL_SLOTS = Object.freeze([
 
 const SAFE_LOCAL_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp|gif|avif);base64,[a-z0-9+/=\s]+$/i;
 
+import { resolvePluginAssetUrl } from './v3_contracts.js';
+
 function resolveLocalAssetUrl(relPath) {
-  try {
-    return new URL(`../${relPath}`, import.meta.url).href;
-  } catch {
-    return `/${relPath}`;
-  }
+  return resolvePluginAssetUrl(relPath);
 }
 
 export const PHYSIOLOGY_BUILTIN_VISUALS = Object.freeze({

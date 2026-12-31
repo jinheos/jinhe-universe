@@ -42,9 +42,20 @@ function mountSheet(anchorEl, { title = '', subtitle = '', bodyNodes = [], foote
   const doc = host.ownerDocument || document;
   host.querySelectorAll?.('.jh-psheet-backdrop')?.forEach((n) => n.remove());
 
+  let closed = false;
+  const onKeyDown = (e) => {
+    if (e.key !== 'Escape' || closed) return;
+    e.stopPropagation();
+    close();
+    onCancel?.();
+  };
   const close = () => {
+    if (closed) return;
+    closed = true;
+    try { doc.removeEventListener('keydown', onKeyDown, true); } catch {}
     try { backdrop.remove(); } catch {}
   };
+  try { doc.addEventListener('keydown', onKeyDown, true); } catch {}
 
   const sheet = node(doc, 'div', {
     className: 'jh-psheet-card',
@@ -286,4 +297,29 @@ export function openChoiceSheet(anchorEl, {
       onCancel: () => finish(null),
     });
   });
+}
+
+
+// 只分批挂载气泡，不裁剪存档。锚定第一条可见旧消息，图片加载和新消息仍由原会话处理。
+export function mountPhoneHistory(stream, count, renderRange) {
+  const pageSize = 40;
+  let end = count;
+  const earlier = stream.ownerDocument.createElement('button');
+  earlier.type = 'button';
+  earlier.className = 'jh-phone-earlier';
+  function prepend() {
+    const anchor = earlier.nextElementSibling;
+    const before = anchor?.getBoundingClientRect().top;
+    const start = Math.max(0, end - pageSize);
+    const batch = stream.ownerDocument.createDocumentFragment();
+    renderRange(batch, start, end);
+    stream.insertBefore(batch, anchor || null);
+    end = start;
+    if (end) earlier.textContent = `加载更早的 ${Math.min(end, pageSize)} 条消息`;
+    else earlier.remove();
+    if (anchor) stream.scrollTop += anchor.getBoundingClientRect().top - before;
+  }
+  earlier.addEventListener('click', prepend);
+  stream.appendChild(earlier);
+  prepend();
 }

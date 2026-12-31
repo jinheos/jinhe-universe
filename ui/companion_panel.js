@@ -12,6 +12,7 @@ import { FLOOR_VAR_STATES, resolveEraArtifact } from '../core/v3_contracts.js';
 import { renderWanxiangView } from './wanxiang_view.js';
 import { renderTingfengView } from './tingfeng_view.js';
 import { renderJournalView } from './journal_view.js';
+import { renderUniversalApp } from './phone_universal_apps.js';
 import { createAiActivityBar } from './ai_activity_bar.js';
 import { bindFloatingDrag, bindFloatingResize, resetAllFloatingPositions } from './floating_drag.js';
 import { closeDossierModal } from './dossier_modal.js';
@@ -324,31 +325,46 @@ export function createCompanionPanel({
     const panel = ensurePanel();
     const mySeq = ++renderSeq;
     const sess = typeof getSession === 'function' ? getSession() : {};
+    const isThirdParty = !sess?.cardId && Boolean(sess?.cardName || sess?.avatar);
     const artifact = resolveEraArtifact(sess?.cardId, sess?.meta?.era);
     panel.dataset.artifact = artifact.id;
 
     if (titleEl) {
-      titleEl.textContent = sess?.meta?.title ? `金河 · ${sess.meta.title}` : '金河随身伴侣';
+      titleEl.textContent = sess?.meta?.title
+        ? `金河 · ${sess.meta.title}`
+        : isThirdParty
+          ? `${sess.cardName || '当前角色卡'} · 此刻`
+          : '金河随身伴侣';
     }
     if (subEl) {
-      subEl.textContent = sess?.placeName
-        ? `${sess.placeName} · ${artifact.label}`
-        : sess?.cardId
-          ? artifact.label
-          : '点击「大中枢」可挑金河卡带';
+      subEl.textContent = isThirdParty
+        ? [sess?.placeName || '', '实时状态 · 立绘 · 本档手记'].filter(Boolean).join(' · ')
+        : sess?.placeName
+          ? `${sess.placeName} · ${artifact.label}`
+          : sess?.cardId
+            ? artifact.label
+            : '点击「大中枢」可挑金河卡带';
     }
 
+    const allowed = id => !isThirdParty || (id !== 'wind' && (!sess.universalFeatures ||
+      sess.universalFeatures.includes(id === 'journal' ? 'notes' : 'actors')));
+    if (!allowed(activeTab)) activeTab = ['now','journal'].find(allowed) || '';
     panel.querySelectorAll('.jh-comp-tab').forEach((btn) => {
+      const hideTab = !allowed(btn.dataset.compTab);
+      btn.hidden = hideTab;
       const selected = btn.dataset.compTab === activeTab;
       btn.classList.toggle('is-active', selected);
       btn.setAttribute('aria-selected', String(selected));
     });
 
     const stage = el('div', { className: 'jh-comp-stage' });
-    if (activeTab === 'now') {
+    if (!activeTab) {
+      stage.appendChild(el('p', {text:'这张卡未开启人物或手记。可在「本卡功能」中选择。'}));
+    } else if (activeTab === 'now') {
       await renderWanxiangView(stage, {
         api,
         compact: true,
+        getSession,
         onNavigate: handleNavigateFromInside,
         onOpenMediaForActor: (actor) => {
           closeDossierModal();
@@ -369,23 +385,28 @@ export function createCompanionPanel({
         onToast,
       });
     } else if (activeTab === 'journal') {
-      await renderJournalView(stage, {
-        api,
-        compact: true,
-        getSession,
-        onNavigate: handleNavigateFromInside,
-        onToggleFloorIllust,
-        onOpenMediaForMoment: (moment) => {
-          closeDossierModal();
-          closePrivateVisitModal();
-          closeRelationGraphModal();
-          close();
-          if (typeof onOpenMediaForMoment === 'function') onOpenMediaForMoment(moment);
-          else if (typeof onOpenHub === 'function') onOpenHub('media');
-        },
-        onRefresh: () => render(),
-        onToast,
-      });
+      if (isThirdParty) {
+        const uRes = renderUniversalApp('u8_notes', { session: sess }, { api, rerender: () => render(), toast: onToast });
+        if (uRes?.node) stage.appendChild(uRes.node);
+      } else {
+        await renderJournalView(stage, {
+          api,
+          compact: true,
+          getSession,
+          onNavigate: handleNavigateFromInside,
+          onToggleFloorIllust,
+          onOpenMediaForMoment: (moment) => {
+            closeDossierModal();
+            closePrivateVisitModal();
+            closeRelationGraphModal();
+            close();
+            if (typeof onOpenMediaForMoment === 'function') onOpenMediaForMoment(moment);
+            else if (typeof onOpenHub === 'function') onOpenHub('media');
+          },
+          onRefresh: () => render(),
+          onToast,
+        });
+      }
     }
 
     if (mySeq !== renderSeq || !isOpen) return;
@@ -449,7 +470,9 @@ export function createCompanionPanel({
     return false;
   }
 
+  globalThis.window?.addEventListener?.('jinhe:universal-prefs-changed', refreshIfOpen);
   function destroy() {
+    globalThis.window?.removeEventListener?.('jinhe:universal-prefs-changed', refreshIfOpen);
     close();
     if (typeof unbindPanelDrag === 'function') unbindPanelDrag();
     unbindPanelDrag = null;

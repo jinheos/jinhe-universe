@@ -934,6 +934,14 @@ export function createXhsDouyinController({
       return canvas;
     }
 
+    let activeVideoEl = null;
+    const pauseLiveVideo = () => {
+      try {
+        if (activeVideoEl && typeof activeVideoEl.pause === 'function') activeVideoEl.pause();
+        canvas.querySelectorAll?.('video').forEach((v) => { try { v.pause?.(); } catch {} });
+      } catch {}
+    };
+
     // ===== 真实 9:16 直播间画面 =====
     if (coverUrl) {
       if (useMotionClip && liveMedia.kind === 'video') {
@@ -957,6 +965,7 @@ export function createXhsDouyinController({
         videoEl.loop = true;
         videoEl.autoplay = true;
         videoEl.playsInline = true;
+        activeVideoEl = videoEl;
         canvas.appendChild(videoEl);
       } else {
         canvas.appendChild(
@@ -1008,8 +1017,8 @@ export function createXhsDouyinController({
           }),
         ]),
         h(doc, 'div', { className: 'jh-dy-top-right' }, [
-          h(doc, 'span', { className: 'jh-dy-viewers-pill', text: `${meta.viewers}人` }),
-          h(doc, 'button', { type: 'button', className: 'jh-dy-close-x', text: '×', 'aria-label': '退出直播间', onClick: () => onCloseApp?.() }),
+          h(doc, 'span', { className: 'jh-dy-viewers-pill', title: '世界设定人气基线（非实时在线人数）', text: `设定热度 ${meta.viewers}` }),
+          h(doc, 'button', { type: 'button', className: 'jh-dy-close-x', text: '×', 'aria-label': '退出直播间', onClick: () => { pauseLiveVideo(); onCloseApp?.(); } }),
         ]),
       ]),
     );
@@ -1026,6 +1035,7 @@ export function createXhsDouyinController({
           className: 'jh-dy-mini-pill',
           text: `换主播(${girlIdx + 1}/${Math.max(1, girls.length)})`,
           onClick: () => {
+            pauseLiveVideo();
             const next = girls[(girlIdx + 1) % Math.max(1, girls.length)];
             if (next) liveGirl = next.name;
             liveStyleIdx = 0;
@@ -1038,7 +1048,7 @@ export function createXhsDouyinController({
           type: 'button',
           className: 'jh-dy-mini-pill',
           text: '换机位',
-          onClick: () => { customLiveGenUrl.delete(liveGirl); liveStyleIdx = (liveStyleIdx + 1) % Math.max(2, r2Gallery.length + 1); rerender(); },
+          onClick: () => { pauseLiveVideo(); customLiveGenUrl.delete(liveGirl); liveStyleIdx = (liveStyleIdx + 1) % Math.max(2, r2Gallery.length + 1); rerender(); },
         }),
         h(doc, 'button', {
           type: 'button',
@@ -1113,10 +1123,38 @@ export function createXhsDouyinController({
       );
     }
 
+    const dyTtsBtn = h(doc, 'button', {
+      type: 'button',
+      className: 'jh-dy-tts-btn',
+      title: '朗读主播口播',
+      text: '🔊 朗读',
+      onClick: async (ev) => {
+        ev.stopPropagation();
+        try {
+          const tts = await import('../core/phone_tts.js');
+          const r = await tts.toggleSpeakText(`dy_live_${liveGirl}`, currentSpeech, {
+            actorName: liveGirl,
+            force: true,
+            onStart: () => { dyTtsBtn.classList.add('is-playing'); dyTtsBtn.textContent = '⏹ 停止'; },
+            onEnd: () => { dyTtsBtn.classList.remove('is-playing'); dyTtsBtn.textContent = '🔊 朗读'; },
+            onError: () => { dyTtsBtn.classList.remove('is-playing'); dyTtsBtn.textContent = '🔊 朗读'; },
+          });
+          if (r?.stopped) {
+            dyTtsBtn.classList.remove('is-playing');
+            dyTtsBtn.textContent = '🔊 朗读';
+          } else if (!r?.ok && r?.error) {
+            onToast?.(r.error, 'warning');
+          }
+        } catch {
+          onToast?.('语音模块加载失败', 'warning');
+        }
+      },
+    });
     bottomOverlay.appendChild(
       h(doc, 'div', { className: 'jh-dy-speech-bubble' }, [
         h(doc, 'span', { className: 'jh-dy-speech-tag', text: liveAiBusy ? '主播回应中…' : '主播口播' }),
         h(doc, 'span', { text: currentSpeech }),
+        dyTtsBtn,
       ]),
     );
 

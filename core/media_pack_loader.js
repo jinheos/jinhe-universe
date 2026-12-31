@@ -61,9 +61,17 @@ export function normalizeMediaPackItem(raw, baseUrl = '') {
   const title = cleanStr(raw.title || slot || file.split('/').pop(), 120);
   const id = cleanStr(raw.id || `${character}:${slot}:${file}`, 160);
   const rawTier = cleanStr(raw.tier || '', 24).toLowerCase();
+  const hayForTier = `${file} ${title} ${slot} ${tags.join(' ')}`;
+  const inferredTier = kind === 'nsfw'
+    ? 'nsfw'
+    : /(?:洛丽塔|JK制服|jk制服|战服|修女|女仆|护士|兔女郎|乳牛|旗袍|婚纱|巫女|忍者|空姐|警服|水手服|制服|cosplay)/i.test(hayForTier)
+      ? 'cosplay'
+      : /(?:夜店辣妹|纯欲|居家睡衣|睡衣|睡袍|比基尼|泳装|内衣|文胸|丁字裤|黑丝|白丝|灰丝|渔网袜|吊带袜|湿身|透肉|私房|擦边|ecchi)/i.test(hayForTier)
+        ? 'ecchi'
+        : 'sfw';
   const tier = ['sfw', 'ecchi', 'cosplay', 'nsfw'].includes(rawTier)
     ? rawTier
-    : (kind === 'nsfw' ? 'nsfw' : 'sfw');
+    : inferredTier;
   const qualityTier = cleanStr(raw.qualityTier || 'v1_r2', 24).toLowerCase();
   const venueTags = Array.isArray(raw.venueTags)
     ? [...new Set(raw.venueTags.map((t) => cleanStr(t, 40)).filter(Boolean))]

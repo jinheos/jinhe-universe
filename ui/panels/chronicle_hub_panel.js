@@ -1012,8 +1012,8 @@ export async function renderChronicleHubPanel({
             el('label', { className: 'jh-field' }, [el('span', { text: '单条记忆最大字数' }), memInputs.itemMaxChars]),
           ]),
         ]),
-        el('details', { className: 'jh-char-subdetails' }, [
-          el('summary', { text: '⚡ 全部 12 项 AI 功能 Max Tokens 独立上限（填 0 = 不限）' }),
+        el('details', { className: 'jh-char-subdetails', open: true }, [
+          el('summary', { text: 'AI 输出上限 · 填 0 跟随酒馆或接口' }),
           el('div', { className: 'jh-row-actions' }, [
             el('button', { type: 'button', className: 'jh-btn jh-btn-xs', text: '全部设为不限 (0)', onClick: () => saveAllBudgets(0) }),
             el('button', { type: 'button', className: 'jh-btn jh-btn-xs', text: '全部设为 4096', onClick: () => saveAllBudgets(4096) }),

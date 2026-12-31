@@ -54,16 +54,34 @@ export const SOCIAL_PLATFORMS = Object.freeze([
 ]);
 
 const PLATFORM_BY_ID = new Map(SOCIAL_PLATFORMS.map((p) => [p.id, p]));
+
+function normalizePlatformKey(rawKey) {
+  return String(rawKey ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+// 查找表从平台清单统一派生：id > 显示名 label > 兼容别名 aliases。
 const ALIAS_LOOKUP = new Map();
-for (const platform of SOCIAL_PLATFORMS) {
-  ALIAS_LOOKUP.set(platform.id.toLowerCase(), platform);
-  for (const alias of platform.aliases) {
-    ALIAS_LOOKUP.set(alias.toLowerCase(), platform);
+export const PLATFORM_NAME_CONFLICTS = [];
+
+function registerPlatformKey(rawKey, platform, kind) {
+  const key = normalizePlatformKey(rawKey);
+  if (!key) return;
+  const prev = ALIAS_LOOKUP.get(key);
+  if (prev && prev.id !== platform.id) {
+    PLATFORM_NAME_CONFLICTS.push({ key, kind, platformId: platform.id, keptId: prev.id });
+    return;
   }
+  ALIAS_LOOKUP.set(key, platform);
+}
+
+for (const platform of SOCIAL_PLATFORMS) registerPlatformKey(platform.id, platform, 'id');
+for (const platform of SOCIAL_PLATFORMS) registerPlatformKey(platform.label, platform, 'label');
+for (const platform of SOCIAL_PLATFORMS) {
+  for (const alias of platform.aliases) registerPlatformKey(alias, platform, 'alias');
 }
 
 export function resolvePlatformMeta(rawName) {
-  const key = String(rawName || '').trim().toLowerCase();
+  const key = normalizePlatformKey(rawName);
   if (!key) return null;
   return ALIAS_LOOKUP.get(key) || null;
 }
@@ -128,6 +146,8 @@ function parseHeaderLine(line) {
   if (!m) return null;
   const inner = m[1].trim();
   if (!inner) return null;
+  // 普通方括号正文（无平台分隔符，如 `[X]` / `[今天安排]`）不当作社交媒体卡片头。
+  if (!/[｜|：:\-—]/.test(inner)) return null;
 
   // 分隔符优先级：｜ / | / ： / : / - / —
   const parts = inner.split(/\s*[｜|]\s*/).map((s) => s.trim()).filter(Boolean);

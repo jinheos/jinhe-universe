@@ -272,6 +272,7 @@ export function buildUnifiedPhoneInbox(
     paused = false,
     maxFirstPaintThreads = 50,
     maxWindowMessagesPerThread = 120,
+    maxScanFloors = 120,
   } = {},
 ) {
   const visibility = evaluateLuanhongVisibility({
@@ -338,7 +339,8 @@ export function buildUnifiedPhoneInbox(
     }
   };
 
-  for (let i = 0; i < list.length; i += 1) {
+  const scanStart = Math.max(0, list.length - Math.max(1, Number(maxScanFloors) || 120));
+  for (let i = scanStart; i < list.length; i += 1) {
     const msg = list[i];
     if (!msg || typeof msg !== 'object') continue;
     const raw = String(msg.mes ?? msg.text ?? msg.content ?? '');

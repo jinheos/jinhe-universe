@@ -11,6 +11,8 @@
 
 const WB_CFG_PREFIX = 'jinhe_phone_wb_cfg_v1:';
 const memCfgStore = new Map();
+export function clearPhoneBookCache(){ wbFetchCache.clear(); bookEpoch++; }
+let bookEpoch=0;
 const wbFetchCache = new Map(); // bookName -> { ts, entries }
 const WB_CACHE_TTL_MS = 30000;
 
@@ -209,6 +211,7 @@ function getStAuthHeaders(stCtx) {
 async function fetchSingleWorldbookFromSt(stCtx, bookName) {
   const cleanName = String(bookName || '').trim();
   if (!cleanName) return [];
+  const epoch=bookEpoch;
   const cached = wbFetchCache.get(cleanName);
   if (cached && (Date.now() - cached.ts) < WB_CACHE_TTL_MS) {
     return cached.entries;
@@ -232,6 +235,7 @@ async function fetchSingleWorldbookFromSt(stCtx, bookName) {
   const classified = rawEntries
     .map((e) => classifyWorldbookEntry(e, cleanName))
     .filter(Boolean);
+  if(epoch!==bookEpoch)return [];
   wbFetchCache.set(cleanName, { ts: Date.now(), entries: classified });
   return classified;
 }
@@ -298,7 +302,7 @@ export function resolveCardWbScope(stCtx, ctx) {
     ? stCtx.characters[stCtx.characterId]
     : null;
   return {
-    cardScopeKey: ctx?.cardId || charObj?.avatar || charObj?.name || 'default_card',
+    cardScopeKey: ctx?.instanceId || charObj?.avatar || ctx?.cardId || '',
     cardName: charObj?.name || ctx?.cardId || '当前角色卡',
   };
 }

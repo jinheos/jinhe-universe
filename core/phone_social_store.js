@@ -9,6 +9,14 @@
 
 const STORAGE_PREFIX = 'jinhe_phone_os75_state_v1:';
 const memBuckets = new Map();
+const parsedCache = new Map(); // scopeKey -> { raw: string, state: object }
+
+function cloneState(obj) {
+  if (typeof structuredClone === 'function') {
+    try { return structuredClone(obj); } catch {}
+  }
+  return JSON.parse(JSON.stringify(obj));
+}
 
 function defaultState() {
   return {
@@ -84,9 +92,16 @@ function defaultState() {
   };
 }
 
+export function isValidPhoneScopeKey(scopeKey) {
+  const clean = String(scopeKey || '').trim();
+  if (!clean || clean === 'default_scope') return false;
+  if (/^jinhe\.modern\.county::default::main$/.test(clean)) return false;
+  return true;
+}
+
 function normalizeScopeKey(scopeKey) {
   const clean = String(scopeKey || '').trim();
-  return clean || 'default_scope';
+  return isValidPhoneScopeKey(clean) ? clean : '';
 }
 
 function deepMergeDefault(raw) {
@@ -178,21 +193,34 @@ function deepMergeDefault(raw) {
 
 export function loadPhoneSocialState(scopeKey) {
   const key = normalizeScopeKey(scopeKey);
+  if (!key) return defaultState();
   try {
     const raw = globalThis.localStorage?.getItem?.(STORAGE_PREFIX + key);
-    if (raw) return deepMergeDefault(JSON.parse(raw));
+    if (raw) {
+      const hit = parsedCache.get(key);
+      if (hit && hit.raw === raw) return hit.state;
+      const parsed = deepMergeDefault(JSON.parse(raw));
+      parsedCache.set(key, { raw, state: parsed });
+      memBuckets.set(key, parsed);
+      return parsed;
+    }
   } catch {}
-  if (memBuckets.has(key)) return deepMergeDefault(memBuckets.get(key));
-  return defaultState();
+  if (memBuckets.has(key)) return memBuckets.get(key);
+  const fresh = defaultState();
+  memBuckets.set(key, fresh);
+  return fresh;
 }
 
 export function savePhoneSocialState(scopeKey, state) {
   const key = normalizeScopeKey(scopeKey);
   const clean = deepMergeDefault(state);
+  if (!key) return clean;
   clean.updatedAt = Date.now();
   memBuckets.set(key, clean);
   try {
-    globalThis.localStorage?.setItem?.(STORAGE_PREFIX + key, JSON.stringify(clean));
+    const serialized = JSON.stringify(clean);
+    globalThis.localStorage?.setItem?.(STORAGE_PREFIX + key, serialized);
+    parsedCache.set(key, { raw: serialized, state: clean });
   } catch {
     // 若单局空间接近上限，自动裁剪旧帖保底落盘
     clean.weibo.posts = clean.weibo.posts.slice(0, 12);
@@ -200,14 +228,18 @@ export function savePhoneSocialState(scopeKey, state) {
     clean.xhs.notes = clean.xhs.notes.slice(0, 12);
     clean.moments.aiPosts = clean.moments.aiPosts.slice(0, 8);
     try {
-      globalThis.localStorage?.setItem?.(STORAGE_PREFIX + key, JSON.stringify(clean));
-    } catch {}
+      const serialized = JSON.stringify(clean);
+      globalThis.localStorage?.setItem?.(STORAGE_PREFIX + key, serialized);
+      parsedCache.set(key, { raw: serialized, state: clean });
+    } catch {
+      parsedCache.delete(key);
+    }
   }
   return clean;
 }
 
 export function updatePhoneSocialState(scopeKey, mutator) {
-  const cur = loadPhoneSocialState(scopeKey);
+  const cur = cloneState(loadPhoneSocialState(scopeKey));
   const next = typeof mutator === 'function' ? (mutator(cur) || cur) : cur;
   return savePhoneSocialState(scopeKey, next);
 }
@@ -244,7 +276,9 @@ export function markAllPhoneNotificationsRead(scopeKey) {
 
 export function clearPhoneSocialState(scopeKey) {
   const key = normalizeScopeKey(scopeKey);
+  if (!key) return;
   memBuckets.delete(key);
+  parsedCache.delete(key);
   try {
     globalThis.localStorage?.removeItem?.(STORAGE_PREFIX + key);
   } catch {}

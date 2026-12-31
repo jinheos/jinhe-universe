@@ -47,10 +47,15 @@ export function visibilityScope(ctx) {
   return JSON.stringify([ctx.chatKey, ctx.branchKey || 'b.main']);
 }
 
-export function scopedCountyFilter(ctx, metadata) {
+export function scopedCountyFilter(ctx, metadata, book) {
   if (!ctx?.chatKey || ctx.isGroup) return countyFilter();
   const ids = ctx.cardId==='jinhe.modern.county' && metadata?.[VISIBILITY_KEY]?.[visibilityScope(ctx)];
-  return countyFilter(Array.isArray(ids) ? ids : [],metadata?.[PEOPLE_KEY]?.[peopleScope(ctx)]?.rows||{});
+  const rows=metadata?.[PEOPLE_KEY]?.[peopleScope(ctx)]?.rows||{};
+  if(ctx.cardId==='jinhe.ancient.family' && book){
+    const names=[...(Array.isArray(book.隐去)?book.隐去:[]),...(Array.isArray(book.回收)?book.回收.map(x=>x?.name):[])];
+    return countyFilter([],{...rows,...Object.fromEntries(names.filter(n=>typeof n==='string'&&n).map(n=>['family:'+n,{name:n}]))});
+  }
+  return countyFilter(Array.isArray(ids) ? ids : [],rows);
 }
 
 // 酒馆生成的是独立请求数组，只替换请求内的文本副本，不操作 ctx.chat。

@@ -10,6 +10,7 @@
 
 import { resolveCountyBuiltinPortrait } from '../core/county_portrait_pool.js';
 import { filterBlockedPortraits } from '../core/portrait_blacklist.js';
+const loadTts = () => import('../core/phone_tts.js');
 
 function el(doc, tag, attrs = {}, children = []) {
   const node = doc.createElement(tag);
@@ -46,7 +47,7 @@ function pickCallPortrait(api, name) {
   const clean = String(name || '').trim();
   if (!clean) return '';
   try {
-    const res = api?.media?.queryPack?.({ cardId: 'jinhe.modern.county', character: clean, allowNsfw: true, limit: 80 });
+    const res = api?.media?.queryPack?.({ cardId: 'jinhe.modern.county', character: clean, allowNsfw: false, limit: 80 });
     const raw = res?.ok && Array.isArray(res.data) ? filterBlockedPortraits(res.data) : [];
     const prio = raw.filter((x) => (x.tier || x.kind) === 'ecchi' || (x.tier || x.kind) === 'sfw');
     const pool = prio.length > 0 ? prio : raw;
@@ -67,15 +68,18 @@ export function openPhoneCallModal(hostRoot, {
   displayName = '',
   mode = 'voice', // 'voice' | 'video'
   avatarUrl = '',
-  placeName = '金河县',
+  county = false,
+  placeName = '',
   onSaveToChat = null,
   onSendToStory = null,
   onToast = () => {},
+  generateReply = null,
 } = {}) {
   const mountTarget = hostRoot || document.body;
   const doc = mountTarget.ownerDocument || document;
   const old = mountTarget.querySelector?.('.jh-call-overlay');
-  if (old) old.remove();
+  if (old?.dismissCall) old.dismissCall();
+  else old?.remove();
 
   const shownName = String(displayName || actorName || '对方').trim();
   const realActor = String(actorName || displayName || '').trim();
@@ -89,7 +93,7 @@ export function openPhoneCallModal(hostRoot, {
   let timerId = null;
   let closed = false;
 
-  const portraitUrl = pickCallPortrait(api, realActor) || avatarUrl || resolveCountyBuiltinPortrait(realActor) || '';
+  const portraitUrl = (county && api?.phone?.countyScope?.()?.stamp ? pickCallPortrait(api, realActor) : '') || avatarUrl || '';
   const transcript = []; // [{ role: 'me'|'npc'|'sys', text }]
 
   const overlay = el(doc, 'div', {
@@ -98,6 +102,8 @@ export function openPhoneCallModal(hostRoot, {
     'aria-modal': 'true',
     'aria-label': `与${shownName}的微信通话`,
   });
+
+  overlay.dismissCall = closeModal;
 
   function stopTimer() {
     if (timerId) {
@@ -109,12 +115,18 @@ export function openPhoneCallModal(hostRoot, {
   function closeModal() {
     closed = true;
     stopTimer();
+    void loadTts().then((m) => m.stopSpeaking()).catch(() => {});
     overlay.remove();
   }
 
   async function requestNpcLine(playerSaid = '', isOpening = false) {
     if (closed || busy) return;
-    if (typeof api?.phone?.generateNpcCommentReply !== 'function') {
+    const replyFn = typeof generateReply === 'function'
+      ? generateReply
+      : (typeof api?.phone?.generateNpcCommentReply === 'function'
+        ? (payload) => api.phone.generateNpcCommentReply(payload)
+        : null);
+    if (!replyFn) {
       statusNotice = '当前环境未挂载实时通话模型接口，请检查插件状态';
       render();
       return;
@@ -131,7 +143,7 @@ export function openPhoneCallModal(hostRoot, {
       const userPrompt = isOpening
         ? `玩家刚给你打来一通${modeDesc}，你接通电话后的第一句真实自然开场白（带一点此刻在${placeName}附近或手头在忙的生活细节，20~60字，不要写旁白说明）。`
         : `【${modeDesc}中，玩家刚在电话里对你说】：「${playerSaid}」。请用你本人真实口吻实时接话回应（可自然夹带简短语气词或画面反应，25~80字）。`;
-      const res = await api.phone.generateNpcCommentReply({
+      const res = await replyFn({
         actorId,
         actorName: realActor,
         postAuthor: realActor,
@@ -140,14 +152,28 @@ export function openPhoneCallModal(hostRoot, {
         existingComments: historyLines,
         platformName: callMode === 'video' ? '微信视频通话' : '微信语音通话',
         isPublicPlatform: false,
+        history: historyLines,
+        playerSaid,
+        isOpening,
+        mode: callMode,
       });
-      if (closed) return;
+      if (closed || !overlay.isConnected || phase !== 'connected') return;
       if (!res?.ok || !res.data?.reply) {
         statusNotice = res?.error?.message || '模型未回应，请检查九号机 AI 路由设置或点击重试';
         return;
       }
       statusNotice = '';
-      transcript.push({ role: 'npc', text: String(res.data.reply).trim() });
+      const replyText = String(res.data.reply).trim();
+      transcript.push({ role: 'npc', text: replyText });
+      if (speaker && replyText) {
+        void loadTts().then((m) => {
+          if (closed || !overlay.isConnected || phase !== 'connected') return;
+          const ttsCfg = m.getTtsConfig();
+          if (ttsCfg.enabled && ttsCfg.autoPlayCall) {
+            void m.speakText(replyText, { id: `call_${Date.now()}`, actorName: realActor, onError: (msg) => onToast?.(msg, 'warning') });
+          }
+        }).catch(() => {});
+      }
     } catch (err) {
       if (!closed) statusNotice = err?.message || '通话模型连接异常';
     } finally {
@@ -172,6 +198,7 @@ export function openPhoneCallModal(hostRoot, {
 
   function hangUp() {
     stopTimer();
+    void loadTts().then((m) => m.stopSpeaking()).catch(() => {});
     phase = 'ended';
     render();
   }
@@ -241,11 +268,20 @@ export function openPhoneCallModal(hostRoot, {
     if (transcript.length === 0 && phase === 'connected' && !statusNotice) {
       logBox.appendChild(el(doc, 'div', { className: 'jh-call-sys-tip', text: '通话已接通，可以直接输入你想对她说的话' }));
     }
-    for (const item of transcript) {
+    for (const [ti, item] of transcript.entries()) {
       logBox.appendChild(
         el(doc, 'div', { className: `jh-call-line is-${item.role}` }, [
           el(doc, 'span', { className: 'jh-call-line-who', text: item.role === 'me' ? '我' : shownName }),
           el(doc, 'p', { className: 'jh-call-line-txt', text: item.text }),
+          item.role === 'npc'
+            ? el(doc, 'button', {
+                type: 'button',
+                className: 'jh-call-tts-replay',
+                title: '重新朗读这句',
+                text: '🔊',
+                onClick: () => void loadTts().then((m) => m.speakText(item.text, { id: `call_line_${ti}`, actorName: realActor, force: true, onError: (msg) => onToast?.(msg, 'warning') })).catch(() => {}),
+              })
+            : null,
         ]),
       );
     }
@@ -360,8 +396,12 @@ export function openPhoneCallModal(hostRoot, {
             el(doc, 'button', {
               type: 'button',
               className: `jh-call-ctrl-btn${speaker ? ' is-active' : ''}`,
-              text: speaker ? '免提开' : '听筒',
-              onClick: () => { speaker = !speaker; render(); },
+              text: speaker ? '🔊 语音开' : '🔇 静音听筒',
+              onClick: () => {
+                speaker = !speaker;
+                if (!speaker) void loadTts().then((m) => m.stopSpeaking()).catch(() => {});
+                render();
+              },
             }),
             el(doc, 'button', {
               type: 'button',
@@ -383,10 +423,10 @@ export function openPhoneCallModal(hostRoot, {
 
   // 模拟真实响铃 900ms 后自动接通并触发对方接听开场白
   setTimeout(() => {
-    if (closed || phase !== 'ringing') return;
+    if (closed || !overlay.isConnected || phase !== 'ringing') return;
     phase = 'connected';
     timerId = setInterval(() => {
-      if (closed || phase !== 'connected') return;
+      if (closed || !overlay.isConnected || phase !== 'connected') { stopTimer(); return; }
       seconds += 1;
       const tNode = overlay.querySelector?.('.jh-call-timer');
       if (tNode) tNode.textContent = formatDuration(seconds);

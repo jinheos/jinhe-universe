@@ -1,3 +1,4 @@
+import {openFamilySection} from '../family_link.js';
 import {peopleManager} from '../people_manager.js';
 /**
  * 金河宇宙 OS · 人物管理与多形态立绘独立面板（v4.0.7 一期，纯 DOM，零 innerHTML）
@@ -229,7 +230,7 @@ async function compressUploadedPortrait(blob) {
   }
 }
 
-export async function renderCharacterHubPanel(container, { api, sess, styles = [], mediaConfig = null, onRefresh, onToast } = {}) {
+export async function renderCharacterHubPanel(container, { api, sess, onReturnToBook, styles = [], mediaConfig = null, onRefresh, onToast } = {}) {
   const toast = (msg, kind = 'info') => onToast?.(msg, kind);
   const rawCardId = sess?.cardId || 'global';
   const scope = captureChatScope(sess);
@@ -411,7 +412,17 @@ export async function renderCharacterHubPanel(container, { api, sess, styles = [
   const controls = api.characterStudio.manageRoster &&
     rosterActions({ characters, hiddenActors, active, run: runRosterAction });
   if (controls) rosterCard.appendChild(controls.menu);
-  if(api.people)wrap.appendChild(peopleManager(api,onRefresh,toast));
+  if(api.family?.enabled?.()){
+    const roster=document.createElement('button');
+    roster.type='button';
+    roster.className='jh-btn';
+    roster.textContent='展卷管理宗亲 · 隐藏、删除与恢复';
+    roster.onclick=()=>{
+      if(openFamilySection(api,'宗亲'))onReturnToBook?.();
+      else toast('请先在最新楼层完成开族或处理待确认的家事。');
+    };
+    wrap.appendChild(roster);
+  }else if(api.people)wrap.appendChild(peopleManager(api,onRefresh,toast));
   wrap.appendChild(rosterCard);
 
   if (!active) {

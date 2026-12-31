@@ -12,6 +12,45 @@
 export const V3_CONTRACT_VERSION = '3.0.1';
 
 /**
+ * 金河宇宙 OS 8.0 · 公共美术图床统一解析器（Cloudflare R2 优先，支持 localStorage 自定义镜像基底覆盖）
+ */
+export const PLUGIN_ASSET_CDN_BASE = 'https://pub-c5b60a181e7842aab0936ffe5839182c.r2.dev/jinhe-os8-assets';
+const PLUGIN_ASSET_CDN_KEY = 'jinhe_plugin_asset_cdn_base_v1';
+let memoryPluginAssetCdnBase = '';
+
+export function getPluginAssetBaseUrl() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const v = String(localStorage.getItem(PLUGIN_ASSET_CDN_KEY) || '').trim();
+      if (v) return v.replace(/\/+$/, '');
+    }
+  } catch {}
+  return memoryPluginAssetCdnBase || PLUGIN_ASSET_CDN_BASE;
+}
+
+export function setPluginAssetBaseUrl(url = '') {
+  const clean = String(url || '').trim().replace(/\/+$/, '');
+  memoryPluginAssetCdnBase = clean;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (clean) localStorage.setItem(PLUGIN_ASSET_CDN_KEY, clean);
+      else localStorage.removeItem(PLUGIN_ASSET_CDN_KEY);
+    }
+  } catch {}
+  return clean || PLUGIN_ASSET_CDN_BASE;
+}
+
+export function resolvePluginAssetUrl(relPath = '') {
+  const raw = String(relPath || '').trim();
+  if (!raw) return '';
+  if (/^(?:https?:\/\/|blob:|data:)/i.test(raw)) return raw;
+  const clean = raw.replace(/^(?:\.\.\/|\.\/|\/)+/, '').replace(/^assets\//i, '');
+  if (!clean) return '';
+  const encoded = clean.split('/').map((seg) => encodeURIComponent(seg)).join('/');
+  return `${getPluginAssetBaseUrl()}/${encoded}`;
+}
+
+/**
  * 7 组标准化数据契约（万相 70% 底座共享）
  */
 export const V3_DATA_CONTRACT_KEYS = Object.freeze([

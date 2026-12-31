@@ -138,6 +138,7 @@ export function openAiFactoryModal({
                     cards: queueCards,
                     existingTagNames: tagNames,
                     concurrency: 2,
+                    lim: await host.getInputLimits?.(),
                     completeFn: (msgs, opts) => host.completeWithAi(msgs, opts),
                     onProgress: ({ completed, total, latest }) => {
                       progressText = `${completed} / ${total}`;
@@ -227,6 +228,7 @@ export function openAiFactoryModal({
                   const res = await runAiTranslateCard({
                     card: target,
                     fieldsToTranslate: ['description', 'personality', 'scenario', 'first_mes'],
+                    lim: await host.getInputLimits?.(),
                     completeFn: (msgs, opts) => host.completeWithAi(msgs, opts),
                     onFieldDone: ({ fieldKey }) => {
                       progressText = `已完成 ${fieldKey}…`;
@@ -373,6 +375,7 @@ export function openAiFindModal({ mountParent, cards = [], managerState, host, o
           prompt: promptText,
           cards,
           tagsList: managerState?.tags || [],
+          lim: await host.getInputLimits?.(),
           completeFn: (msgs, opts) => host.completeWithAi(msgs, opts),
         });
         if (!res.ok) return onToast?.(res.error || 'AI 找卡失败', 'error');

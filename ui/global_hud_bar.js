@@ -395,13 +395,12 @@ export function createGlobalHudBar({
       let htmlHint = String(frame.getAttribute('srcdoc') || '');
       if (!htmlHint) {
         try {
-          const doc = frame.contentDocument;
-          if (doc?.getElementById?.('csg-hud-root') || doc?.querySelector?.('.csg-hud, .jh-card-floor-hud, [data-jh-floor-hud], .mvu-status-bar')) {
-            htmlHint = 'csg-hud-root';
-          }
-        } catch {
-          // 跨域 iframe 忽略
-        }
+          const doc = frame.contentDocument, jc = doc?.getElementById?.('jc-shell');
+          if (jc) {
+            if (String(doc?.getElementById?.('summary')?.textContent || '').includes('开族待定')) continue;
+            if (jc.getAttribute('data-jh-family-v2') === 'true') htmlHint = 'jh-card-floor-hud';
+          } else if (doc?.getElementById?.('csg-hud-root') || doc?.querySelector?.('.csg-hud,.jh-card-floor-hud,[data-jh-floor-hud],.mvu-status-bar')) htmlHint = 'csg-hud-root';
+        } catch {}
       }
       if (!htmlHint) {
         if (frame.dataset && frame.dataset.jhHudWatch !== '1' && typeof frame.addEventListener === 'function') {
@@ -411,7 +410,7 @@ export function createGlobalHudBar({
         continue;
       }
       if (htmlHint.includes('jinhe-opening')) continue;
-      if (/(?:csg-hud-root|csg-hud|jh-card-floor-hud|data-jh-floor-hud|mvu-status-bar)/i.test(htmlHint)) {
+      if (/(?:csg-hud-root|csg-hud|jh-card-floor-hud|data-jh-floor-hud|data-jh-family-v2|mvu-status-bar)/i.test(htmlHint)) {
         frame.setAttribute('data-jh-floor-hud-iframe', 'true');
       }
     }
@@ -518,6 +517,14 @@ export function createGlobalHudBar({
     }
     if (slotSet.has('metrics')) {
       patchMetrics(nextModel, diff);
+      const family=api?.family?.summary?.();
+      if(metricsWrapEl){
+        let badge=metricsWrapEl.querySelector?.('[data-family-summary]');
+        if(family){
+          if(!badge){badge=el('span',{className:'jh-ghud-metric','data-family-summary':'1'});metricsWrapEl.appendChild(badge)}
+          badge.textContent=family.clan+' · 急件 '+family.urgent+' · 待复 '+family.pending;
+        }else badge?.remove();
+      }
       slotPatchCounts.metrics += 1;
     }
     if (slotSet.has('cast')) {

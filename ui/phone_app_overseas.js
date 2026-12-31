@@ -682,7 +682,7 @@ export function createOverseasAppsController({
     }
 
     // 真实 Instagram 顶栏
-    const myInsHandle = String(st.ins?.myHandle || 'jinhe_boss').trim() || 'jinhe_boss';
+    const myInsHandle = String(st.ins?.myHandle || '我').trim() || '我';
     const triggerInsModelReplies = async (postObj, { userComment = '', isNewPost = false } = {}) => {
       if (!postObj || !alive()) return;
       if (model?.countyPhone?.preferences?.commentModel === false) {
@@ -1022,12 +1022,12 @@ export function createOverseasAppsController({
             av ? h(doc, 'img', { src: av, alt: p.author, className: 'jh-ins-hd-av' }) : h(doc, 'span', { className: 'jh-ins-hd-av is-fallback', text: p.author.slice(0, 1) }),
             h(doc, 'div', { className: 'jh-ins-hd-meta' }, [
               h(doc, 'strong', {
-                text: p.isMine ? (myInsHandle || p.handle || p.author) : (p.handle || p.author),
+                text: p.isMine ? (myInsHandle || p.author || '我') : (p.author || p.handle || '博主'),
                 title: p.isMine ? '点击自定义我的 Instagram 昵称' : '',
                 style: p.isMine ? 'cursor:pointer;text-decoration:underline dotted rgba(255,255,255,0.45);' : '',
                 onClick: p.isMine ? openInsHandleEditor : undefined,
               }),
-              h(doc, 'span', { text: `${p.location || 'Jianglan'}${p.archetype ? ` · ${p.archetype}` : ''}` }),
+              h(doc, 'span', { text: `${p.location || '江岚'}${p.archetype ? ` · ${p.archetype}` : ''}` }),
             ]),
             h(doc, 'button', {
               type: 'button',
@@ -1107,7 +1107,7 @@ export function createOverseasAppsController({
           ]),
           h(doc, 'div', { className: 'jh-ins-post-body' }, [
             h(doc, 'strong', { className: 'jh-ins-likes-cnt', text: `${((p.likes || 0) + (liked ? 1 : 0)).toLocaleString()} likes` }),
-            h(doc, 'p', { className: 'jh-wb-text', text: `${p.handle || p.author}  ${p.caption}` }),
+            h(doc, 'p', { className: 'jh-wb-text', text: `${p.isMine ? (myInsHandle || p.author || '我') : (p.author || p.handle || '博主')}  ${p.caption}` }),
             h(doc, 'div', { className: 'jh-row-actions', style: 'margin:4px 0;' }, [
               h(doc,'button',{type:'button',className:'jh-btn jh-btn-xs',text:'写评论',onClick:async()=>{
                 const input=await openInputSheet(wrap,{title:'评论这张照片',fields:[{key:'text',label:'评论内容'}],confirmText:'发评论'});

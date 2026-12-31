@@ -154,6 +154,8 @@ export function scanInstalledJinheCards(stContext, { currentCardId = null, curre
 
   const editionRank = (nameStr) => {
     const s = String(nameStr || '');
+    if (/深度融合/.test(s)) return 45;
+    if (/夜归/.test(s)) return 42;
     if (/统一经济/.test(s)) return 40;
     if (/万象工坊/.test(s)) return 35;
     if (/万象生态/.test(s)) return 30;

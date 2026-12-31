@@ -1,0 +1,771 @@
+{
+  "baseUrl": "https://pub-c5b60a181e7842aab0936ffe5839182c.r2.dev/jinhe-os8-assets",
+  "count": 191,
+  "totalBytes": 39386493,
+  "files": {
+    "interiors/ancient/ancient_core_1.webp": {
+      "size": 168452,
+      "sha256": "add8643a4e8f2f4b4d50ebad59e7df2c7bf32b75dd3e8f3806eb2664c08076dc"
+    },
+    "interiors/ancient/ancient_core_2.webp": {
+      "size": 123842,
+      "sha256": "487d6129e292a679914d2ca551e6de5872c78146bf147167709f9e6302737f08"
+    },
+    "interiors/ancient/ancient_core_3.webp": {
+      "size": 174072,
+      "sha256": "e0206e3d01854064c8be13b393dbe0eb83ef358a4cfd8ca9af1e90486bcb7df4"
+    },
+    "interiors/ancient/ancient_east.webp": {
+      "size": 188030,
+      "sha256": "398636a05ba1270aca294d4ca2a1ca9a5fc7271f9b6b9ef1b1342b67123766c2"
+    },
+    "interiors/ancient/ancient_ne.webp": {
+      "size": 141746,
+      "sha256": "7c8f5a10a7b70eff31368f79c0aa7087187e0bd8bde94cc3910ecec12133dd30"
+    },
+    "interiors/ancient/ancient_north.webp": {
+      "size": 214722,
+      "sha256": "15d2394db0a478d628d3184421cfdc943a5ef9fe587c443da1e91c5d363d7a0c"
+    },
+    "interiors/ancient/ancient_nw.webp": {
+      "size": 192822,
+      "sha256": "1df3427b966dc6006ba4f5d6e36c43b0b2a502492459a0f0c80262898155ffff"
+    },
+    "interiors/ancient/ancient_se.webp": {
+      "size": 188126,
+      "sha256": "86726d49ee999eb6834cb505fd8743523c06f92d39a7755ed3f36ab06292e506"
+    },
+    "interiors/ancient/ancient_south.webp": {
+      "size": 171026,
+      "sha256": "63e49563b4e4ac419173f7e08aa4f9f0e2dad63fd9b9f8718a5cd202c8764f9e"
+    },
+    "interiors/ancient/ancient_sw.webp": {
+      "size": 156242,
+      "sha256": "23b25df85a6d9c476dbed56c5322e7e6c2563a849fb4b69d90acaf666408a53b"
+    },
+    "interiors/ancient/ancient_west.webp": {
+      "size": 130006,
+      "sha256": "47682adf04bb4c1b1624d65756c3fbbe213602fb2c7a9d845efd82032d1c496e"
+    },
+    "interiors/apartment_inn_topdown.webp": {
+      "size": 142862,
+      "sha256": "bc184c175b64f27e34f4456ebd42a06c8811cb517d57ddea6e8b8ebf13df1d68"
+    },
+    "interiors/arcade_2f_topdown.webp": {
+      "size": 299030,
+      "sha256": "e82aeff768385e1518bf7921775d15b9f0ac58146f9953999e985e056d756101"
+    },
+    "interiors/arcade_topdown.webp": {
+      "size": 262076,
+      "sha256": "6751cee180846e1d82aa2807970a5c15b3871f234c32bf4fd0129944fb78dcf7"
+    },
+    "interiors/billiard_2f_topdown.webp": {
+      "size": 119658,
+      "sha256": "dc63c4e00f9c1224867b28d81457c04d89f4510a7131b8b1ea6ed7b0367e40d1"
+    },
+    "interiors/billiard_hall_1f_topdown.webp": {
+      "size": 80426,
+      "sha256": "aaad8f6331511304ad72564958c10b59d7275ae4d138b571515c14a9b6ba60dd"
+    },
+    "interiors/billiard_hall_3f_topdown.webp": {
+      "size": 80666,
+      "sha256": "f6cdbee16da998494e726f24b3c12354f15c6b51042667e0aac8b647fed441be"
+    },
+    "interiors/black_gold_lounge_2f_topdown.webp": {
+      "size": 146422,
+      "sha256": "d316f59c562764a615b6cce622e0329da66ce248926c02e77daeff2cffffe806"
+    },
+    "interiors/black_gold_lounge_3f_topdown.webp": {
+      "size": 139648,
+      "sha256": "84d9d5e5b2dbe178aef0e30c26b4c688923fa7f6ce4d11ec80752debd69b731b"
+    },
+    "interiors/black_gold_lounge_topdown.webp": {
+      "size": 210566,
+      "sha256": "9e4e17a7f023a44733c559fb7f63929ed9e8d705dcf59047b7aa92fe6c97a261"
+    },
+    "interiors/cafe_shop_topdown.webp": {
+      "size": 200266,
+      "sha256": "c673ab534195d3686d25947a6ff84eb7209f834be7fc571bdcc6983223ead2d2"
+    },
+    "interiors/east_club_2f_topdown.webp": {
+      "size": 141580,
+      "sha256": "43c672d57b78dd143e1d7fa0b29ac32ecf34620d6a657109e63cae971bf68da1"
+    },
+    "interiors/east_club_3f_topdown.webp": {
+      "size": 158858,
+      "sha256": "884cbc90cfe89025fc5e718ede9d7f150a52ecca2363cb7811aa604756a4ae4f"
+    },
+    "interiors/east_club_topdown.webp": {
+      "size": 191598,
+      "sha256": "0037cb07719d86a078930fa29b887643d7d516ca406b5da97a52208ede75b465"
+    },
+    "interiors/east_parcels_topdown.webp": {
+      "size": 116316,
+      "sha256": "85f96edac42706455d37c5b84ca99652854d986acf281edd01bfbb40ac081899"
+    },
+    "interiors/emerald_villas_2f_topdown.webp": {
+      "size": 132362,
+      "sha256": "3d648a4671129e0769c11a4ae51efe22975e4c290f1ae55e2b22c47f93da3429"
+    },
+    "interiors/emerald_villas_3f_topdown.webp": {
+      "size": 127646,
+      "sha256": "132619b4e61c8cc57a3ad08c05c9c29e9b7340e309d23f5d4b28a260a0562bc2"
+    },
+    "interiors/esports_arcade_topdown.webp": {
+      "size": 138332,
+      "sha256": "df916ec1d001d3d8e5573503744cbf4d9410e8a7b7afd768b052d2420a4fc44b"
+    },
+    "interiors/estate_factory_topdown.webp": {
+      "size": 304848,
+      "sha256": "857ccd13c3337c85fb98fe9638e6be28fe9419fc912ef28801b223a5c2c0296a"
+    },
+    "interiors/fashion_clothes_2f_topdown.webp": {
+      "size": 136204,
+      "sha256": "9f3557118fd3f4e4fd8f1422ad7a974b143517489196759cc6a67b54c7564fb9"
+    },
+    "interiors/fashion_clothes_topdown.webp": {
+      "size": 167658,
+      "sha256": "fd1cde6f017b71d4757dc2f33d3b73e6b4a3f107258143797611f53aaf2056b5"
+    },
+    "interiors/fashion_hair_2f_topdown.webp": {
+      "size": 112128,
+      "sha256": "1fc3cd45fbdd91793b8a0d730a70e685e2971119bdc47c501ab7f0d943289a21"
+    },
+    "interiors/fashion_hair_topdown.webp": {
+      "size": 176902,
+      "sha256": "4a49b444afa8ab002e117aefa02b259acce0bd13dc1455eae040e76a3327db00"
+    },
+    "interiors/feiyu_cafe_2f_topdown.webp": {
+      "size": 140126,
+      "sha256": "86d7d812100d3b0fc732c1c6dc2ceb5b2ffb1cacd1fcbc6295d26382809b9476"
+    },
+    "interiors/feiyu_cafe_topdown.webp": {
+      "size": 160198,
+      "sha256": "8fc6f82b08e805bcdd4dd2f6c493b5b198e458d4512a7fbc9f47796bcbb10252"
+    },
+    "interiors/fingertip_nails_2f_topdown.webp": {
+      "size": 92434,
+      "sha256": "db71c083c35455e700bb4ed1b7ec080fd7497ba257da3195a580717fb8b47285"
+    },
+    "interiors/fingertip_nails_topdown.webp": {
+      "size": 181700,
+      "sha256": "5e95234eda0e842ca6c587819e742bf56a9b819f32768f81f213fb2a5571926a"
+    },
+    "interiors/flower_shop_2f_topdown.webp": {
+      "size": 219698,
+      "sha256": "43e6fb3e4f6a12bbd0db12e25fa4567337d83a9b72ecfdb8b3742357f47f1a9c"
+    },
+    "interiors/flower_shop_topdown.webp": {
+      "size": 305572,
+      "sha256": "89e669240a699f4447e6d57c8b3bf8dcbb7eb78fbc9d235e048b09c555594cab"
+    },
+    "interiors/gold_yacht_club_2f_topdown.webp": {
+      "size": 204734,
+      "sha256": "bd2186e0ebe19f88f2afb36c7bef9e7b65ff708868f7e632279bfa72765f4c7c"
+    },
+    "interiors/gold_yacht_club_3f_topdown.webp": {
+      "size": 196560,
+      "sha256": "3271152b47e1837d0898acafbd46279025c4620a8930acd4ff71bdd245019ec9"
+    },
+    "interiors/golden_years_2f_topdown.webp": {
+      "size": 152502,
+      "sha256": "472677d7c9eddf442a2e3a1e9409374300ee33a465cbb1602198145636b2b477"
+    },
+    "interiors/golden_years_3f_topdown.webp": {
+      "size": 170964,
+      "sha256": "48236330da1be23baf355ee3efe3c870408db252353cbda13b2ba42547253b28"
+    },
+    "interiors/hongda_factory_2f_topdown.webp": {
+      "size": 142804,
+      "sha256": "a40afaf4e35016ffbe17aec0425c91fc24ff4584e58a13376c100923e7589351"
+    },
+    "interiors/hongda_factory_topdown.webp": {
+      "size": 130860,
+      "sha256": "d3144c0c8d155d547e89e3dc65590acfa928d703e9f7ab5d048c6546cf83b9cc"
+    },
+    "interiors/hospital_street_topdown.webp": {
+      "size": 94788,
+      "sha256": "c8f73b67bf50ee47e552f673012048ae8789b45986ebe456afa7b2a3b01eb275"
+    },
+    "interiors/hotspring_bath_topdown.webp": {
+      "size": 239282,
+      "sha256": "ddf3933cc375a903d125db1d05b1e7c5e9c8d3c0871e14a54140166187aca6f1"
+    },
+    "interiors/industrial_food_topdown.webp": {
+      "size": 113036,
+      "sha256": "7078aee72dfedea4df18780041661d292945db5a482855a8ee73998ff7931d88"
+    },
+    "interiors/jazz_bar_2f_topdown.webp": {
+      "size": 121006,
+      "sha256": "88c5fb326a899563ad827c1604be412fdee89664eb85158db9979a99e2f3b97f"
+    },
+    "interiors/jazz_bar_3f_topdown.webp": {
+      "size": 146946,
+      "sha256": "71d28b901dc74a5fdf891c90c49c47bcc36fac61e3b93d64a4820372ae7dbdba"
+    },
+    "interiors/jazz_cigar_topdown.webp": {
+      "size": 177102,
+      "sha256": "bb0ead33d8635a7787025eadf75b2727f4c38dcc24cc62738f692b146fc85934"
+    },
+    "interiors/jinjie_square_2f_topdown.webp": {
+      "size": 117486,
+      "sha256": "bfa14253f4f1c0f21c7c6add6f48b36581af632e94be9505279e3af59c85b32a"
+    },
+    "interiors/jinjie_square_topdown.webp": {
+      "size": 92632,
+      "sha256": "18c6d5a75935a7e5635ca422c168d83ca2d25fc3b021e26597ea3439b279b695"
+    },
+    "interiors/jinshui_resort_2f_topdown.webp": {
+      "size": 147522,
+      "sha256": "8db549f4a224580b8fda6c2edb9b99b3ceb2346939fb73fbb990ad4252194012"
+    },
+    "interiors/jinshui_resort_3f_topdown.webp": {
+      "size": 408862,
+      "sha256": "403c3f30747e75d8ffebe42449665f0cc447fbf1982d85a3bbf6fb2caf1432af"
+    },
+    "interiors/jinzu_spa_2f_topdown.webp": {
+      "size": 141876,
+      "sha256": "b0521f6a6328a47e1c8442c60b58cd19fbf56d7d6115642ebcf7050ec68ba472"
+    },
+    "interiors/jinzu_spa_3f_topdown.webp": {
+      "size": 152268,
+      "sha256": "c2227b3cda284902bef9ba20d6e5c9f3c23aae6a1186525e28333323dd0008d5"
+    },
+    "interiors/jinzu_spa_topdown.webp": {
+      "size": 151560,
+      "sha256": "61cfd49ec9844433c22aaea1d864cdaf8ff331281b623cc44e1ed5506086a86c"
+    },
+    "interiors/joy_ktv_2f_topdown.webp": {
+      "size": 126820,
+      "sha256": "bd23b987f6be65d8ab45f81e8ae514ac564f12ceb25853382f992cb3d51e33cb"
+    },
+    "interiors/joy_ktv_3f_topdown.webp": {
+      "size": 121586,
+      "sha256": "d50b4bfa9d7c48ddd4351f3f0581e525f3e8c58ad325cbb39172a3184fb6214d"
+    },
+    "interiors/joy_ktv_topdown.webp": {
+      "size": 171836,
+      "sha256": "577ec6c07d435b9a45851a3017ede47625191b34b9d84bf9353aa14baa28ca5b"
+    },
+    "interiors/kangle_spa_2f_topdown.webp": {
+      "size": 135642,
+      "sha256": "cdc5f25a552849bee811849ac1f09709fa559f73f38b39d2e6a3d41ef4ed678e"
+    },
+    "interiors/kangle_spa_3f_topdown.webp": {
+      "size": 103374,
+      "sha256": "12083f61b32fe142815698c5243368df4bafe3b32b5a638344f63b2a59803b25"
+    },
+    "interiors/kangle_spa_topdown.webp": {
+      "size": 135898,
+      "sha256": "b7d93066b81922b17747a5af09d88c3b8409097128021a47a62b6cc1e367545a"
+    },
+    "interiors/ktv_topdown.webp": {
+      "size": 184436,
+      "sha256": "e65d33b08db43d2a666cab780000e345613ac64303da489b0e4de45ceced4239"
+    },
+    "interiors/longteng_spa_2f_topdown.webp": {
+      "size": 78434,
+      "sha256": "54e3f55f9e9044ec0219dd044dacd20df5d9cef1e0cd5a6dc8009d136e6eaf71"
+    },
+    "interiors/longteng_spa_3f_topdown.webp": {
+      "size": 141506,
+      "sha256": "cc209e5138eb7f438086af5ae814af2d993905b6d3c17a2d139e70fe24ee968f"
+    },
+    "interiors/lulu_pilates_2f_topdown.webp": {
+      "size": 124516,
+      "sha256": "b60542cd2132cc11fe3bf0cf7771f4ae204ca0427abe0c31eb8615ea871f5f41"
+    },
+    "interiors/lulu_pilates_topdown.webp": {
+      "size": 135376,
+      "sha256": "dae51da1319b69abea7068d8882a55824fe5ea552f5a7d6d6f4c9c4047a04d31"
+    },
+    "interiors/market_repair_topdown.webp": {
+      "size": 290494,
+      "sha256": "6af74be3eb0710e780adca7a810c024ef1ecf37ae82a08e5c6e92ac13b0acc76"
+    },
+    "interiors/mixue_gate_2f_topdown.webp": {
+      "size": 189326,
+      "sha256": "b9dfdd612fdaaac4713049f406b1d7ec1f367703c9ad36a10aa0c78322e8178b"
+    },
+    "interiors/moulin_rouge_2f_topdown.webp": {
+      "size": 125874,
+      "sha256": "60f1d1cbfd196644dcf0669d0837b926289066fae2a17ed6879a5db669c2995d"
+    },
+    "interiors/moulin_rouge_3f_topdown.webp": {
+      "size": 96838,
+      "sha256": "5d6e6f50966a693f01d0b4ba8dc772bfe5946c7920f228c06c1ef50204224273"
+    },
+    "interiors/moulin_rouge_topdown.webp": {
+      "size": 170466,
+      "sha256": "fe44ff405c27db8edcf21a1b7ef5f95b3dc01d69fc9c830664b105d8a2d72413"
+    },
+    "interiors/nangang_orchard_2f_topdown.webp": {
+      "size": 457946,
+      "sha256": "c4e14d9269194afc50a38392dadcad4d45893eb0420d86f02866ab5914a34302"
+    },
+    "interiors/nangang_orchard_topdown.webp": {
+      "size": 402104,
+      "sha256": "ccb2f9465f717aee7d207ed83dd9464a1af8a1978c3ed357468cf4b6b80a92df"
+    },
+    "interiors/net_cafe_2f_topdown.webp": {
+      "size": 151076,
+      "sha256": "9567ddc95968249e4ee65045b62fa937be3307c003fada4581fb72a28d7e8f6e"
+    },
+    "interiors/night_market_topdown.webp": {
+      "size": 191734,
+      "sha256": "24f31b42f5525398825ebc8a7bde52c585cf62afdae7480d85a540a67a5eb3cd"
+    },
+    "interiors/nightclub_topdown.webp": {
+      "size": 140082,
+      "sha256": "473f818c2d4637f6373deaaae3959f42ae594222299629510b917f1e0d271c94"
+    },
+    "interiors/north_market_topdown.webp": {
+      "size": 158412,
+      "sha256": "1cb1c3600c51cb09b84cec285bcec6cdd8e35ce24aff9b3aba5cf0ef742b0688"
+    },
+    "interiors/old_cotton_mill_topdown.webp": {
+      "size": 267214,
+      "sha256": "16da20cd6339c91a0d44d5ba7edfe39b44e1429296a92a6fad8dc1a1fd9f144c"
+    },
+    "interiors/old_wet_market_topdown.webp": {
+      "size": 195336,
+      "sha256": "7c82c0e43db1c6aa5275ea6675913be6caca67208dbc348821b653d2595e105e"
+    },
+    "interiors/paris_bar_2f_topdown.webp": {
+      "size": 124566,
+      "sha256": "f7c50e08189851e07dedfb197e538a40079bc5fa222b8f7a334999989653c341"
+    },
+    "interiors/paris_bar_3f_topdown.webp": {
+      "size": 91788,
+      "sha256": "c0ab9fb6bc0537a5b2e8236e2d8e06b92520062f258635ce484074d30981a47e"
+    },
+    "interiors/photo_studio_2f_topdown.webp": {
+      "size": 108214,
+      "sha256": "003a2701597a0e7bc2a2a078f382f8387d71ac4512b09e9dc90979fd84c4ce87"
+    },
+    "interiors/repair_alley_2f_topdown.webp": {
+      "size": 228418,
+      "sha256": "2d3442f8bd2b5300a9fb7f5334b65468a68a6ed935a83883b2007ba4124a1d5e"
+    },
+    "interiors/river_inn_2f_topdown.webp": {
+      "size": 101696,
+      "sha256": "31c4714d0608ba403b0c25ef4e01bc324d02fbd55fff60957a2c4f5b3aa69cd2"
+    },
+    "interiors/river_inn_3f_topdown.webp": {
+      "size": 125198,
+      "sha256": "ad16b088b6aca912ec6d9f4ceeae3da6603ad065bfac48a89f75b9581f424d00"
+    },
+    "interiors/river_inn_topdown.webp": {
+      "size": 177304,
+      "sha256": "95ca6f61371ec395b5f1d1166045bfb0b2c34a1720f9c6871c8147de4502b720"
+    },
+    "interiors/royal_club_2f_topdown.webp": {
+      "size": 232232,
+      "sha256": "35c5fd48f54923bab3239e1461f1b613025874b087e780a7233ec395a0992515"
+    },
+    "interiors/royal_club_3f_topdown.webp": {
+      "size": 161838,
+      "sha256": "0547eda84a09beda0a80d79e669a01be3a9c7ec93127bbe493b34dbb6ff23c54"
+    },
+    "interiors/royal_club_topdown.webp": {
+      "size": 265876,
+      "sha256": "35c5e646c891561750827c2ded952a6cf013c83afd7b15a7e826da98ec5d4e81"
+    },
+    "interiors/shanghai_club_2f_topdown.webp": {
+      "size": 123304,
+      "sha256": "ee8c39d21f8e38f16d538e9a45fa8f132c94bd16172d87d27f8be5aaf5c84a99"
+    },
+    "interiors/shanghai_club_3f_topdown.webp": {
+      "size": 164628,
+      "sha256": "f6867fef6c85a7985a9b7da5d7058d4302875a333e2bd5275b1bec932509e143"
+    },
+    "interiors/shanghai_club_topdown.webp": {
+      "size": 272866,
+      "sha256": "bbf12da0d56dad6c9900e46ef41b8d3daa442438c5fb9c2ddaf22c4a45304373"
+    },
+    "interiors/silk_club_2f_topdown.webp": {
+      "size": 208560,
+      "sha256": "2f517cb58f6d6cac960d97e16f778ff739a9ac30e5c9b932d675d795a12687c6"
+    },
+    "interiors/silk_club_3f_topdown.webp": {
+      "size": 237174,
+      "sha256": "b17a8231e3701ed024c0019860073705eb3997b9b9ddddaf67a83f50da0911ce"
+    },
+    "interiors/silk_club_topdown.webp": {
+      "size": 123734,
+      "sha256": "b166c3a0990d9d68eefd1cf8ac00e8cddba9e191f659bc292dc993bac5b9e5a2"
+    },
+    "interiors/spa_topdown.webp": {
+      "size": 159952,
+      "sha256": "c43d683c64e64571f41be7453daabea6ea78dabdb515822fb74718503d811825"
+    },
+    "interiors/star_net_2f_topdown.webp": {
+      "size": 140774,
+      "sha256": "f643a7d1c846905ed1d8871e83fdacb0b0d2369519bb2a5ae701e930e5c0b2aa"
+    },
+    "interiors/star_net_topdown.webp": {
+      "size": 195634,
+      "sha256": "9a45cea371d39071723313344ed4fb1919c2b410250405d6d40233897dc4b54d"
+    },
+    "interiors/starlight_stream_2f_topdown.webp": {
+      "size": 116906,
+      "sha256": "f7418705a2e6149f14a7c3f1d8461d0a835d66c3ead05e3fce3901261a23b56a"
+    },
+    "interiors/starlight_stream_topdown.webp": {
+      "size": 185516,
+      "sha256": "d66bf8b3b29b69fd012265ee85e5b225af0718e10584ae892a1f89117e6d872f"
+    },
+    "interiors/studio_beauty_topdown.webp": {
+      "size": 165024,
+      "sha256": "e8763bd2aab70d469f8af80ee8cd95d84ed493fa36d386d351a9e47baee2d26d"
+    },
+    "interiors/textile_shop_2f_topdown.webp": {
+      "size": 125974,
+      "sha256": "22e09ddd3dbbf710d79869243fa3769849e72ee8bae8e172629a5ca5a9ba6800"
+    },
+    "interiors/textile_shop_topdown.webp": {
+      "size": 126400,
+      "sha256": "06e681b258e06a417df67f1bd6bd2768cc422c2ed6756b8b877fa8a3cb31295f"
+    },
+    "interiors/tian_bath_2f_topdown.webp": {
+      "size": 198528,
+      "sha256": "5bbc9ebf1c60a7e5262cbae046829c6711c0694f0f9b7e66e2e63a3982ad6d35"
+    },
+    "interiors/tian_bath_3f_topdown.webp": {
+      "size": 212042,
+      "sha256": "beeda2e7ed33b2bb15e4af08e7d06727cd93c8f6bc4d8fa9d23078d6dfbb6bc8"
+    },
+    "interiors/tian_bath_topdown.webp": {
+      "size": 245438,
+      "sha256": "43d9f62ec3ff6f39b65e70b56853a3c5f14470efc7a1785d98efaede986ad51a"
+    },
+    "interiors/truck_yard_2f_topdown.webp": {
+      "size": 160608,
+      "sha256": "cb9c2432d55a020e8ad9e5c8b73890a1cc06219e76a8a94c06f9cf8c7c8eb73c"
+    },
+    "interiors/truck_yard_topdown.webp": {
+      "size": 178294,
+      "sha256": "6a177553cd02b929bb3068414c937c221882208afe0c117e66893714de7fbf6c"
+    },
+    "interiors/villa_topdown.webp": {
+      "size": 271358,
+      "sha256": "aacb6431240c76996d0865bbd03ab52a4ed1fd726cdc3ae10b86028b4fbebb31"
+    },
+    "interiors/west_apartment_topdown.webp": {
+      "size": 141462,
+      "sha256": "e6b2fc238a74f47259b8c5babf3474569f254102c21339a3e7f573b7786d6cb1"
+    },
+    "interiors/west_convenience_topdown.webp": {
+      "size": 142062,
+      "sha256": "adc3c5e4d98e469d48e75bde5ad364ccc8c07abf5303e77c39854ad7b402b7b3"
+    },
+    "interiors/wholesale_market_topdown.webp": {
+      "size": 185336,
+      "sha256": "b25fc4afbcf742838e49d52f6d387055938bd015db8e4861ccd0b91ec4c3ab63"
+    },
+    "interiors/workers_dorm_topdown.webp": {
+      "size": 114332,
+      "sha256": "ca7bfbe54047c10fa51ce252ad641c64d33d37add6a7e5f0f25741e818141ae3"
+    },
+    "interiors/xihe_fair_topdown.webp": {
+      "size": 306304,
+      "sha256": "b967c32a1f7b3c6a28491490a2060d62de2e851cbebbf9d3ca44ff87e64ebf67"
+    },
+    "interiors/xihe_repair_2f_topdown.webp": {
+      "size": 133826,
+      "sha256": "68b937b88f0e8c3b7c116bf5920a347edf9dc4c99b4950627c41df64448496eb"
+    },
+    "interiors/xihe_repair_topdown.webp": {
+      "size": 177776,
+      "sha256": "00032c3933684828f3132ce3e0328b72b2aff5e15a4d104eb8e39871cc7c2951"
+    },
+    "interiors/yunding_topdown.webp": {
+      "size": 194688,
+      "sha256": "0b8f43fc772868f8bdffb2e9c5d6306bdb4c583e4b84b46cc77e48735c8bd26b"
+    },
+    "interiors/yuzhi_spa_2f_topdown.webp": {
+      "size": 103744,
+      "sha256": "f724f9223425ee3d070fece977724933a03901e7826e96532cc5735b9eb2c4ca"
+    },
+    "interiors/yuzhi_spa_3f_topdown.webp": {
+      "size": 161862,
+      "sha256": "de01bb62ddeac9a1111974e95e4f76b560efc7cf31ed60eb3c4562932c28cf1a"
+    },
+    "interiors/yuzhi_spa_topdown.webp": {
+      "size": 91944,
+      "sha256": "acd169b1efee022b511fa673da17eb93f3226e5576b3db8f5fd84cdc03854cef"
+    },
+    "live/lin_yaqi_live.mp4": {
+      "size": 3995583,
+      "sha256": "2994f7578f64837110e85bb2a882c559deb5424a2ab32739e805976be8840a04"
+    },
+    "maps/jinhe_campus_day.jpg": {
+      "size": 905455,
+      "sha256": "db75da8c48e45329865b2a78dd4e3e2f389b325a539fd66c5ecd81ba23147c3c"
+    },
+    "maps/jinhe_campus_night.jpg": {
+      "size": 921851,
+      "sha256": "9cc89225c5e20dfdc8a29c248eeffb9c2f63e3fe777a968130e7a0c1522172a8"
+    },
+    "maps/jinhe_carnation_1f.webp": {
+      "size": 285724,
+      "sha256": "6fce2be18b2037f750772cf20394038b6b32005afcf1dea27b2ad608a84b4a2c"
+    },
+    "maps/jinhe_carnation_2f.webp": {
+      "size": 251688,
+      "sha256": "71bf93f614bf9f0fd96ec95c28a5a5b73adb5518e8f349a2d8a2510326b3fe7a"
+    },
+    "maps/jinhe_carnation_3f.webp": {
+      "size": 203790,
+      "sha256": "73f83e2da1e98b499ffb0fd598fcf24f103ce5790487ebd7786e9402e31b8a07"
+    },
+    "maps/jinhe_carnation_4f.webp": {
+      "size": 255278,
+      "sha256": "8f5db1734101e636b4c62c572cf4d560e86423adabc020f20eb01ab692e2f2ad"
+    },
+    "maps/jinhe_carnation_backyard.webp": {
+      "size": 205684,
+      "sha256": "0434f5ef3b052aff42db3e313e916f3de1147a9c99d81047824e6476c9f9c0a0"
+    },
+    "maps/jinhe_carnation_baihe.webp": {
+      "size": 266258,
+      "sha256": "922eec75601aa0d6066b99c89c8a43c5551bb7732c12dcc00309399d7c2f884f"
+    },
+    "maps/jinhe_carnation_mixed_vip.webp": {
+      "size": 217594,
+      "sha256": "1cf5e6005d1030a119359484b3653e3782a2140493dd2a84409368828f3040ea"
+    },
+    "maps/jinhe_carnation_overview.webp": {
+      "size": 184916,
+      "sha256": "13f3d622ebd56aa50d1d7226ae77f480fd9bd9a2d2e6ced1d572963c6fad7b7e"
+    },
+    "maps/jinhe_carnation_pageant.webp": {
+      "size": 257898,
+      "sha256": "d0b2f7f872546c8967e1e69481b07a492d72d6dd0aedf1a4673bcbf11d1565d9"
+    },
+    "maps/jinhe_county_day.webp": {
+      "size": 600004,
+      "sha256": "c3d0c0fbb16ea4bcd45d7e1dca11bd14aabece4e4679662cd5e73eee7046ea93"
+    },
+    "maps/jinhe_county_night.webp": {
+      "size": 553804,
+      "sha256": "204057d9ac1c6ce245b7c4a755379f35ab05a57f0914f70cb50ab30bcb24a19a"
+    },
+    "portraits/ancient/gu_zhaoyi.webp": {
+      "size": 83884,
+      "sha256": "8f502bbf6e705eec207e75afc5580c42d9fbc3876bed9e653e6f052d1c6e822a"
+    },
+    "portraits/ancient/han_suxin.webp": {
+      "size": 79108,
+      "sha256": "59a65adf6b85e2b48ddb2ac2d61bba27264b5cfcf89b1d64f8e1a1e5c0b6c08e"
+    },
+    "portraits/ancient/liu_suier.webp": {
+      "size": 104178,
+      "sha256": "5ac08842b37cc2c90b2a84fdfa7ed3a12d4eb5745602530168ed7575bf20d7bb"
+    },
+    "portraits/ancient/lu_qiluo.webp": {
+      "size": 114098,
+      "sha256": "b7254cdf6ee1c4594e61c86dabc5657a9a51e27a600e1a2a6a4e647daa501ad0"
+    },
+    "portraits/ancient/pei_qingci.webp": {
+      "size": 65380,
+      "sha256": "0c3df80a22d4008eedfe85c95fcef7e00fd5d4a5f93d460979741462cb55f4f7"
+    },
+    "portraits/ancient/qin_hongxiao.webp": {
+      "size": 113294,
+      "sha256": "a5072d576b939581bfbc6608a93acea7f00c54161c22791ec379ffd1b7f646b0"
+    },
+    "portraits/ancient/shen_mingzhu.webp": {
+      "size": 94668,
+      "sha256": "69e0b002e9ecdf8ccc32c25334c07e43d97006340b312b363e41863193bb1855"
+    },
+    "portraits/ancient/xiao_changning.webp": {
+      "size": 122346,
+      "sha256": "f65013be70b13fd1ed0ff8a5ad78f8cb8080e1f58b290fcc737b83f24841ae21"
+    },
+    "scenes/ancient/ancient_bridge_north.webp": {
+      "size": 618966,
+      "sha256": "d83b7072855f78e591bf8eb8649ceb032a4dd1c7417c10f5a8f0fca1b98412c5"
+    },
+    "scenes/ancient/ancient_county_overview.webp": {
+      "size": 435950,
+      "sha256": "5d3b3f22c79f5053f84441e6f914303d4664252a5e44114bdea0036a4cbc9c8e"
+    },
+    "scenes/ancient/ancient_four_seasons.webp": {
+      "size": 432956,
+      "sha256": "86832a4d974ef3e4ee43d8928a971d7ccb9bd7f3667cb92a2e42f920bc27244d"
+    },
+    "scenes/ancient/ancient_mansion_iso.webp": {
+      "size": 243972,
+      "sha256": "bfa99053b12fdec24273102483038979dbadba6f61b9e8e95cc75320013474fb"
+    },
+    "scenes/county_bar_paris.webp": {
+      "size": 176318,
+      "sha256": "02a26a9fc4aa0d0a82dd911296037e3cb681ccc5d868b6fec2e000087a49ca86"
+    },
+    "scenes/county_bar_paris_2.webp": {
+      "size": 155836,
+      "sha256": "b8c6b1ba19c55c6cb9bcd44f7731f07a9c7e92a56bd65c26403c6e3c426d090f"
+    },
+    "scenes/county_billiards.webp": {
+      "size": 260410,
+      "sha256": "2e6a1ab7d1ca5a482aa01ff4b11c6b669b5f58098b417d2db795140b3886ff5f"
+    },
+    "scenes/county_billiards_2.webp": {
+      "size": 273882,
+      "sha256": "e26340e9f1091e3de3a8cc6f5d0d8a830d6246ddc6805ee381a1562956ccffb0"
+    },
+    "scenes/county_nightmarket.webp": {
+      "size": 437736,
+      "sha256": "b8def88acf5ab3e9f49b9b68bd5b0f5681676f67be86a3ca86fdc182e19aff78"
+    },
+    "scenes/county_nightmarket_2.webp": {
+      "size": 453272,
+      "sha256": "015899425be0e0d4ca483890b719ed3e64cc89a6a657628ba5635ca7c4bdec8a"
+    },
+    "scenes/county_nightmarket_3.webp": {
+      "size": 420722,
+      "sha256": "6c50fcd2969a24eda5747b72b125bec234e1f853050bc9f14ca6166a1f3e5ff8"
+    },
+    "scenes/county_spa_lounge.webp": {
+      "size": 175862,
+      "sha256": "a8ad9efaccfebea3e7f159ce615653bafee826f570c8860ad7dca458e3349631"
+    },
+    "scenes/diary_midnight_bedroom.webp": {
+      "size": 123074,
+      "sha256": "d4d05e55621c0898635c2f40931a8ec5fa71f402cdf03692ee942b257b61de73"
+    },
+    "scenes/phys_meiki_butterfly.webp": {
+      "size": 34560,
+      "sha256": "2e7aef3723fa4a66df2d9596832f7b06c208302b32b5f402b52fc4ffe3cc4ead"
+    },
+    "scenes/phys_meiki_devoted.webp": {
+      "size": 37604,
+      "sha256": "d0099942df3f832ffac6e88ec3bc856be724e23d61417080c3a7509db83675ce"
+    },
+    "scenes/phys_meiki_familiar.webp": {
+      "size": 31490,
+      "sha256": "1d04ab2bf68de6b21bceec1bbfa8becf39bef3f313fe172e0169140c9dd0e6e4"
+    },
+    "scenes/phys_meiki_novice.webp": {
+      "size": 21064,
+      "sha256": "a3b8149c1ede8b70f814b4d1c0913160eb80f1625bff7115e6f4b8495ce35979"
+    },
+    "scenes/phys_meiki_ring.webp": {
+      "size": 39450,
+      "sha256": "fe84a4ff55f52b0397f5c4643aa5d77092c9648a82f9ec5a007d37f3fc0e7ff3"
+    },
+    "scenes/phys_womb_empty.webp": {
+      "size": 46652,
+      "sha256": "e490d1aa8974fbc406d43d1de51d991b04898d66613bc8c68b4f3ca0fe7ee7e4"
+    },
+    "scenes/phys_womb_full.webp": {
+      "size": 51888,
+      "sha256": "75423a9ee6b2627b0fbd3788af3b79dd6f195feafa4806b46ff536e7fc48ddf1"
+    },
+    "scenes/phys_womb_trace.webp": {
+      "size": 49828,
+      "sha256": "a2aab0450f0fd965fdc83044604ce57b0a3bfe87b86796394214de638e0cba1c"
+    },
+    "scenes/phys_womb_warming.webp": {
+      "size": 33386,
+      "sha256": "df3226eca01a19f1cdb3d4b8c8768db3943058fb7fc19d58b631be059e646b64"
+    },
+    "scenes/visit_river_suite.webp": {
+      "size": 172802,
+      "sha256": "8393fd531f577dd0f39cb4dcb43130e3b1074ff2e026dd007ae77d053e8d6d79"
+    },
+    "scroll/rain.webp": {
+      "size": 240860,
+      "sha256": "7f2a0b291587a7349314a170075742001bd03563f1181e68f3d0e617e7dc4a2a"
+    },
+    "scroll/river.webp": {
+      "size": 312228,
+      "sha256": "b16e332cda447ff83a9055a8dbcccc324ad35610db63e995bec8549de18b011a"
+    },
+    "scroll/worlds.webp": {
+      "size": 519044,
+      "sha256": "ea66ddfec053c93890781b1980e6b42a55df0ae77b59ae8bb34cb6f8d48cddfa"
+    },
+    "universal_icons/theme_studio.webp": {
+      "size": 3684,
+      "sha256": "6b20d16180d9dd38ceae6033b881251e84e839ba4a52c44698dc0ea60cbfefd9"
+    },
+    "universal_icons/u8_bag.webp": {
+      "size": 2038,
+      "sha256": "7e9b107422669890a7fe6ad715f58f20afe009b0a6ee9593d2f67bfaef11e28d"
+    },
+    "universal_icons/u8_chat.webp": {
+      "size": 3290,
+      "sha256": "e4e47ef396a691106daf7bdd734ff04b86462890ce7bd7b03ebd7bb94847d5be"
+    },
+    "universal_icons/u8_copy.webp": {
+      "size": 2176,
+      "sha256": "df547ce2de1b8c591ba791e839bf4f40655d0b682e58f54cac66ad17d5138f8b"
+    },
+    "universal_icons/u8_feed.webp": {
+      "size": 5654,
+      "sha256": "944984cd26662a005e970b504720bbada37f70e0c38422c303fd4b18aa6efe35"
+    },
+    "universal_icons/u8_home.webp": {
+      "size": 2100,
+      "sha256": "7bbb2d9b332896b23e085932ec4c8010e14592fee50df4b37aee45668a2c4ebd"
+    },
+    "universal_icons/u8_notes.webp": {
+      "size": 1926,
+      "sha256": "fe9d663544d03d42fefc377b9d56d01ee46ef161f66953b72a992bb125e5a330"
+    },
+    "universal_icons/u8_places.webp": {
+      "size": 3832,
+      "sha256": "a992cc7827ba5e0ade9fd74c277eb5865f6d37660993e2c632d67a90e8d080c7"
+    },
+    "universal_icons/u8_portrait.webp": {
+      "size": 6574,
+      "sha256": "f045f5ebe2b3982b9671fbc04687f664f62f4d1796d0046e41bb98a2c614daa2"
+    },
+    "universal_icons/u8_settings.webp": {
+      "size": 4980,
+      "sha256": "3f032b2199d0d9c12ecd28fdd24f3c30e937e1790827f7e8f50d89b4aec08e3c"
+    },
+    "universal_icons/u8_status.webp": {
+      "size": 4776,
+      "sha256": "414e6ce25196438f2dde51264e28295e35ae730a729c13ff796edbb5f5ab49cf"
+    },
+    "universal_icons/u8_workshop.webp": {
+      "size": 3196,
+      "sha256": "da4d9a8fb07bfc2fef3764c138c5951b788f72f3d59a257fc76906d4e2f6eb70"
+    },
+    "universal_maps/ancient.webp": {
+      "size": 315650,
+      "sha256": "13f37c2b6f87f83572c508882de9b1b8c2b06ff4d1d70ec355e3a74c507b3340"
+    },
+    "universal_maps/fantasy.webp": {
+      "size": 310340,
+      "sha256": "fdccd9a89253c9ec7b2f2e06d4bd4aa91582b2dcd8b97660473783a295011254"
+    },
+    "universal_maps/modern.webp": {
+      "size": 348576,
+      "sha256": "9893a0329237b0e5be3c4c112cf99142a13665d6d159894d85b3a06b51f01f18"
+    },
+    "universal_maps/neutral.webp": {
+      "size": 710980,
+      "sha256": "e0722e1b8d5fcfec042c441c6719d2e976fcd3edec007e55bd8f1fde2beabede"
+    },
+    "universal_maps/scifi.webp": {
+      "size": 178580,
+      "sha256": "2b656eb0af6a695a441331466d209ffafd5cbec202a94655e612bf961ea0e220"
+    },
+    "universal_maps/waste.webp": {
+      "size": 276282,
+      "sha256": "f5bb4ced1f5374b934744d2a50fd05c6ccb6a0602db8aaad8bf14dedbecf90b4"
+    },
+    "universal_maps/wuxia.webp": {
+      "size": 320632,
+      "sha256": "9ccac6921b00a96b98e4a3fdae44ddded17422874fcc452d27cbdcf59016316c"
+    },
+    "universal_maps/xianxia.webp": {
+      "size": 281770,
+      "sha256": "8efa7994e9f4e70211d437f5e612818997702452f0b85c10a25d7f9ceb47e0a8"
+    }
+  }
+}

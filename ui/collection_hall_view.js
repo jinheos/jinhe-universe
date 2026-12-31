@@ -13,6 +13,7 @@ import { openImageLightbox } from './image_lightbox.js';
 import { renderTingfengView } from './tingfeng_view.js';
 import { renderJournalView } from './journal_view.js';
 import { COUNTY_FLOW_LIVE_POOLS } from '../core/county_scene_pool.js';
+import { resolvePluginAssetUrl } from '../core/v3_contracts.js';
 
 const SCENE_LABEL_MAP = Object.freeze({
   night_market: '解放路鬼火夜市',
@@ -25,11 +26,7 @@ const SCENE_LABEL_MAP = Object.freeze({
 });
 
 function resolveRelSceneUrl(relPath) {
-  try {
-    return new URL(relPath, import.meta.url).href;
-  } catch {
-    return relPath;
-  }
+  return resolvePluginAssetUrl(relPath);
 }
 import {
   OFFICIAL_PURCHASABLE_PROPERTIES,
@@ -44,6 +41,12 @@ import {
 import { listAllCountyInteractiveBuildings } from '../core/county_world_buildings.js';
 import { setPendingCountyInteriorJump } from './county_aerial_map.js';
 import { renderCountyControlConsole } from './county_var_console.js';
+import {
+  CORE_STAGES,
+  ESTATE_PLOTS,
+  resolvePlotImageUrl,
+  computeEstateScaleTitle,
+} from '../core/ancient_estate_engine.js';
 
 let activeCollectionTab = 'gallery'; // 'gallery' | 'living' | 'assets' | 'dlc'
 let activeGalleryCat = 'all'; // 'all' | 'cg' | 'scenes' | 'interiors'
@@ -90,6 +93,9 @@ function draftPromptAndCloseModal(promptText, toast) {
 }
 
 async function collectAllGalleryItems({ api, sess }) {
+  const cardId = String(sess?.cardId || '');
+  const isCountyCard = cardId === 'jinhe.modern.county';
+  const isAncientCard = cardId === 'jinhe.ancient.family';
   const items = [];
   const seen = new Set();
   const push = (it) => {
@@ -134,7 +140,7 @@ async function collectAllGalleryItems({ api, sess }) {
       if (d?.imageUrl) {
         push({
           cat: 'cg',
-          title: `${d.actorName || '她'}的午夜私记 · ${d.title || '深夜拍立得'}`,
+          title: `${d.actorName || '她'}的午夜私记 · ${d.title || '深夜私记'}`,
           sub: d.mood || '绝密日记配图',
           url: d.imageUrl,
           prompt: `我想起${d.actorName || '她'}在深夜日记里写下的心事「${d.title || ''}」，找了个机会温柔试探她。`,
@@ -155,38 +161,60 @@ async function collectAllGalleryItems({ api, sess }) {
             title: `${name} · ${p.label || '珍藏立绘'}`,
             sub: p.source === 'upload' ? '本机珍藏立绘' : '现画角色立绘',
             url: p.url,
-            prompt: `脑海里浮现出${name}「${p.label || '动人'}」的模样，我发微信约她今晚见一面。`,
+            prompt: isAncientCard
+              ? `脑海里浮现出${name}「${p.label || '动人'}」的模样，我提笔修书约她一见。`
+              : `脑海里浮现出${name}「${p.label || '动人'}」的模样，我约她今晚见一面。`,
           });
         }
       }
     }
   } catch {}
 
-  // 4. 内置 2K 电影级实拍场景典藏
-  for (const [k, relList] of Object.entries(COUNTY_FLOW_LIVE_POOLS || {})) {
-    const label = SCENE_LABEL_MAP[k] || k;
-    const urls = Array.isArray(relList) ? relList : [];
-    urls.forEach((rel, idx) => {
-      push({
-        cat: 'scenes',
-        title: `${label}${urls.length > 1 ? ` · 视角${idx + 1}` : ''}`,
-        sub: '2K 电影实拍氛围景',
-        url: resolveRelSceneUrl(rel),
-        prompt: `夜风微凉，我动身前往「${label}」，融入眼前的烟火霓虹之中。`,
+  // 4 & 5. 严格按当前角色卡隔离内置实景与建筑蓝图（绝不把精神小妹内容串到其他卡）
+  if (isCountyCard) {
+    for (const [k, relList] of Object.entries(COUNTY_FLOW_LIVE_POOLS || {})) {
+      const label = SCENE_LABEL_MAP[k] || k;
+      const urls = Array.isArray(relList) ? relList : [];
+      urls.forEach((rel, idx) => {
+        push({
+          cat: 'scenes',
+          title: `${label}${urls.length > 1 ? ` · 视角${idx + 1}` : ''}`,
+          sub: '2K 电影实拍氛围景',
+          url: resolveRelSceneUrl(rel),
+          prompt: `夜风微凉，我动身前往「${label}」，融入眼前的烟火霓虹之中。`,
+        });
       });
-    });
-  }
-
-  // 5. 全部 53 处官方可买断建筑独享 90° 正俯视 2K 建筑蓝图典藏
-  for (const prop of OFFICIAL_PURCHASABLE_PROPERTIES) {
-    const plan = resolveBuildingTopdownFloorplan(prop.id);
-    push({
-      cat: 'interiors',
-      title: `${prop.icon || '🏢'} ${prop.propertyName}`,
-      sub: `90° 独享蓝图 · ${formatYuanPrice(prop.price)}`,
-      url: plan.url,
-      prompt: `我翻看起「${prop.propertyName}」的专属 90° 改造蓝图，盘算着盘下来后往里添置哪些设施。`,
-    });
+    }
+    for (const prop of OFFICIAL_PURCHASABLE_PROPERTIES) {
+      const plan = resolveBuildingTopdownFloorplan(prop.id);
+      push({
+        cat: 'interiors',
+        title: `${prop.icon || '🏢'} ${prop.propertyName}`,
+        sub: `90° 独享蓝图 · ${formatYuanPrice(prop.price)}`,
+        url: plan.url,
+        prompt: `我翻看起「${prop.propertyName}」的专属 90° 改造蓝图，盘算着盘下来后往里添置哪些设施。`,
+      });
+    }
+  } else if (isAncientCard) {
+    for (const st of CORE_STAGES) {
+      push({
+        cat: 'interiors',
+        title: `祖宅主院 · ${st.title}`,
+        sub: `90° 正俯视蓝图 · ${st.cost ? `${st.cost}文翻新` : '起家原点'}`,
+        url: resolvePlotImageUrl('core', st.level),
+        prompt: `我展开「${st.title}」的营造平面图，细细端详正堂与廊道的格局。`,
+      });
+    }
+    for (const plot of ESTATE_PLOTS) {
+      if (plot.id === 'core') continue;
+      push({
+        cat: 'interiors',
+        title: `大府扩建 · ${plot.name}`,
+        sub: `90° 九宫拼图 · ${plot.cost}文地契`,
+        url: resolvePlotImageUrl(plot.id, 1),
+        prompt: `我看着「${plot.name}」的营造蓝图，盘算着何时买地动工扩建这座院落。`,
+      });
+    }
   }
 
   return items;
@@ -198,21 +226,26 @@ export async function renderCollectionHallView(
 ) {
   if (!stage) return;
   const sess = typeof getSession === 'function' ? getSession() : {};
-  const scopeKey = exploredScopeKey(sess?.cardId || 'jinhe.modern.county', sess?.chatKey || 'default', sess?.branchKey);
+  const cardId = String(sess?.cardId || '');
+  const isCountyCard = cardId === 'jinhe.modern.county';
+  const isAncientCard = cardId === 'jinhe.ancient.family';
+  const scopeKey = exploredScopeKey(cardId || 'default', sess?.chatKey || 'default', sess?.branchKey);
 
   const rerender = () =>
     renderCollectionHallView(stage, { api, getSession, toast, openPanel, onOpenHub, syncSidePane, syncMobileSheet, isAlive });
 
   stage.textContent = '';
 
-  // 顶部五殿导航胶囊
+  // 顶部导航按当前角色卡严格分流（绝不给非精神小妹卡塞县城方言/现代变量台）
   const tabs = [
-    { id: 'gallery', label: '🖼️ CG 与回忆画廊' },
+    { id: 'gallery', label: isAncientCard ? '画卷与府邸蓝图' : '🖼️ CG 与回忆画廊' },
     { id: 'living', label: '🌐 活态世界 · 听风' },
-    { id: 'assets', label: '🏛️ 产业 · 成就 · 留痕' },
-    { id: 'console', label: '🎛️ 方言与改变量' },
+    { id: 'assets', label: isAncientCard ? '祖宅营造 · 成就 · 留痕' : isCountyCard ? '🏛️ 产业 · 成就 · 留痕' : '成就 · 石碑 · 留痕' },
+    ...(isCountyCard ? [{ id: 'console', label: '🎛️ 方言与改变量' }] : []),
+    ...(isAncientCard ? [{ id: 'console', label: '文风与祖宅总控' }] : []),
     { id: 'dlc', label: '🎬 剧本扩展与工坊' },
   ];
+  if (!tabs.some((t) => t.id === activeCollectionTab)) activeCollectionTab = 'gallery';
 
   const navBar = el(
     'div',
@@ -241,13 +274,16 @@ export async function renderCollectionHallView(
     const sceneCount = allItems.filter((x) => x.cat === 'scenes').length;
     const intCount = allItems.filter((x) => x.cat === 'interiors').length;
 
+    const filterCats = [
+      { id: 'all', label: `全部珍藏(${allItems.length})` },
+      { id: 'cg', label: `✨ 剧情CG与立绘(${cgCount})` },
+      ...(sceneCount > 0 ? [{ id: 'scenes', label: `🌃 2K电影实景(${sceneCount})` }] : []),
+      ...(intCount > 0 ? [{ id: 'interiors', label: isAncientCard ? `祖宅九宫蓝图(${intCount})` : `🏗️ 90°建筑蓝图(${intCount})` }] : []),
+    ];
+    if (!filterCats.some((f) => f.id === activeGalleryCat)) activeGalleryCat = 'all';
+
     const filterRow = el('div', { className: 'jh-aerial-zone-row jh-coll-filter-row' }, [
-      ...[
-        { id: 'all', label: `全部珍藏(${allItems.length})` },
-        { id: 'cg', label: `✨ 剧情CG与立绘(${cgCount})` },
-        { id: 'scenes', label: `🌃 2K电影实景(${sceneCount})` },
-        { id: 'interiors', label: `🏗️ 90°建筑蓝图(${intCount})` },
-      ].map((f) =>
+      ...filterCats.map((f) =>
         el('button', {
           type: 'button',
           className: `jh-btn jh-btn-xs${activeGalleryCat === f.id ? ' jh-btn-primary' : ''}`,
@@ -383,18 +419,22 @@ export async function renderCollectionHallView(
     return;
   }
 
-  // === 子殿 3：🏛️ 名下产业蓝图 + 108成就与跨世石碑 + 随身留痕 ===
+  // === 子殿 3：🏛️ 名下产业蓝图（按当前卡严格分流） + 108成就与跨世石碑 + 随身留痕 ===
   if (activeCollectionTab === 'assets') {
-    const properties = api?.countyControl?.getMvuSnapshot?.()?.data?.properties || {};
-    const allBuildings = listAllCountyInteractiveBuildings(scopeKey);
-    const ownedList = [...confirmedCountyBuildings(allBuildings, properties)]
-      .map((id) => {
-        const b = allBuildings.find((x) => x.id === id);
-        if (!b) return null;
-        const st = getBuildingInteriorState(scopeKey, b.id, b.preset || '');
-        return { building: b, metrics: computeInteriorMetrics(st), interior: st };
-      })
-      .filter(Boolean);
+    const ownedList = isCountyCard
+      ? (() => {
+          const properties = api?.countyControl?.getMvuSnapshot?.()?.data?.properties || {};
+          const allBuildings = listAllCountyInteractiveBuildings(scopeKey);
+          return [...confirmedCountyBuildings(allBuildings, properties)]
+            .map((id) => {
+              const b = allBuildings.find((x) => x.id === id);
+              if (!b) return null;
+              const st = getBuildingInteriorState(scopeKey, b.id, b.preset || '');
+              return { building: b, metrics: computeInteriorMetrics(st), interior: st };
+            })
+            .filter(Boolean);
+        })()
+      : [];
     const totalDaily = ownedList.reduce((acc, it) => acc + (it.metrics.dailyIncome || 0), 0);
 
     // 真实读取 108 成就与跨世太史令卷宗进度
@@ -441,60 +481,100 @@ export async function renderCollectionHallView(
       ]),
     );
 
-    stage.appendChild(
-      el('section', { className: 'jh-card jh-stage-os-section' }, [
-        el('div', { className: 'jh-stage-os-head' }, [
-          el('strong', { text: `🏛️ 金河县产业版图（已拥 ${ownedList.length} / ${OFFICIAL_PURCHASABLE_PROPERTIES.length} 处）` }),
-          el('div', { className: 'jh-row-actions' }, [
-            el('button', {
-              type: 'button',
-              className: 'jh-btn jh-btn-xs jh-btn-primary',
-              text: '🗺 去大世界买楼改造',
-              onClick: () => openPanel?.('atlas', false),
-            }),
-            ownedList.length > 0
-              ? el('button', {
-                  type: 'button',
-                  className: 'jh-btn jh-btn-xs',
-                  text: `💰 一键巡店收租（¥${totalDaily}）`,
-                  onClick: () =>
-                    draftPromptAndCloseModal(
-                      `（我挨个巡视了名下的${ownedList.map((x) => x.building.propertyName || x.building.name).join('、')}，一共收进今日营业分红 ¥${totalDaily}，顺手给看店的小妹们发了红包。）`,
-                      toast,
-                    ),
-                })
-              : null,
-          ]),
-        ]),
-        ownedList.length === 0
-          ? el('p', {
-              className: 'jh-muted',
-              text: `全县共有 ${OFFICIAL_PURCHASABLE_PROPERTIES.length} 处官方可买断物业（最低 ${formatYuanPrice(68000)} 起），去「大世界 → 🏢 可买物业(53)」盘下第一处地盘后，就会在此汇算星级与每日营收。`,
-            })
-          : el(
-              'div',
-              { className: 'jh-coll-asset-grid' },
-              ownedList.map(({ building, metrics, interior }) =>
-                el('div', { className: 'jh-coll-asset-card' }, [
-                  el('strong', { text: `${building.icon || '🏢'} ${building.propertyName || building.name}` }),
-                  el('span', { text: `★${metrics.starLevel}星 · 日收益 ¥${metrics.dailyIncome} · ${metrics.totalItems}件家具` }),
-                  interior.residentGirls?.length
-                    ? el('span', { className: 'jh-muted', text: `驻店：${interior.residentGirls.join('、')}` })
-                    : null,
-                  el('button', {
+    if (isCountyCard) {
+      stage.appendChild(
+        el('section', { className: 'jh-card jh-stage-os-section' }, [
+          el('div', { className: 'jh-stage-os-head' }, [
+            el('strong', { text: `🏛️ 金河县产业版图（已拥 ${ownedList.length} / ${OFFICIAL_PURCHASABLE_PROPERTIES.length} 处）` }),
+            el('div', { className: 'jh-row-actions' }, [
+              el('button', {
+                type: 'button',
+                className: 'jh-btn jh-btn-xs jh-btn-primary',
+                text: '🗺 去大世界买楼改造',
+                onClick: () => openPanel?.('atlas', false),
+              }),
+              ownedList.length > 0
+                ? el('button', {
                     type: 'button',
-                    className: 'jh-btn jh-btn-xs jh-btn-primary',
-                    text: '🏗️ 直达 90° 改造工坊',
-                    onClick: () => {
-                      setPendingCountyInteriorJump(building.id);
-                      openPanel?.('atlas', false);
-                    },
-                  }),
-                ]),
+                    className: 'jh-btn jh-btn-xs',
+                    text: `💰 一键巡店收租（¥${totalDaily}）`,
+                    onClick: () =>
+                      draftPromptAndCloseModal(
+                        `（我挨个巡视了名下的${ownedList.map((x) => x.building.propertyName || x.building.name).join('、')}，一共收进今日营业分红 ¥${totalDaily}，顺手给看店的小妹们发了红包。）`,
+                        toast,
+                      ),
+                  })
+                : null,
+            ]),
+          ]),
+          ownedList.length === 0
+            ? el('p', {
+                className: 'jh-muted',
+                text: `全县共有 ${OFFICIAL_PURCHASABLE_PROPERTIES.length} 处官方可买断物业（最低 ${formatYuanPrice(68000)} 起），去「大世界 → 🏢 可买物业(53)」盘下第一处地盘后，就会在此汇算星级与每日营收。`,
+              })
+            : el(
+                'div',
+                { className: 'jh-coll-asset-grid' },
+                ownedList.map(({ building, metrics, interior }) =>
+                  el('div', { className: 'jh-coll-asset-card' }, [
+                    el('strong', { text: `${building.icon || '🏢'} ${building.propertyName || building.name}` }),
+                    el('span', { text: `★${metrics.starLevel}星 · 日收益 ¥${metrics.dailyIncome} · ${metrics.totalItems}件家具` }),
+                    interior.residentGirls?.length
+                      ? el('span', { className: 'jh-muted', text: `驻店：${interior.residentGirls.join('、')}` })
+                      : null,
+                    el('button', {
+                      type: 'button',
+                      className: 'jh-btn jh-btn-xs jh-btn-primary',
+                      text: '🏗️ 直达 90° 改造工坊',
+                      onClick: () => {
+                        setPendingCountyInteriorJump(building.id);
+                        openPanel?.('atlas', false);
+                      },
+                    }),
+                  ]),
+                ),
               ),
-            ),
-      ]),
-    );
+        ]),
+      );
+    } else if (isAncientCard) {
+      const famSnap = api?.family?.kernel?.()?.getSnapshot?.() || null;
+      const estate = famSnap?.estate || { 地块: ['core'], 核心阶: 1, 家具: [], 入住: [] };
+      const plotCount = (estate.地块 || ['core']).length;
+      const coreStage = Number(estate.核心阶 || 1);
+      const scaleTitle = computeEstateScaleTitle(plotCount, coreStage);
+      const assets = famSnap?.assets || null;
+      stage.appendChild(
+        el('section', { className: 'jh-card jh-stage-os-section' }, [
+          el('div', { className: 'jh-stage-os-head' }, [
+            el('strong', { text: `祖宅九宫大府 · ${scaleTitle}（${plotCount}/9 院 · 第${coreStage}阶）` }),
+            el('div', { className: 'jh-row-actions' }, [
+              el('button', {
+                type: 'button',
+                className: 'jh-btn jh-btn-xs jh-btn-primary',
+                text: '打开祖宅九宫大营造',
+                onClick: () => {
+                  import('./ancient_estate_studio.js')
+                    .then(({ openAncientEstateStudio }) => {
+                      openAncientEstateStudio({
+                        api,
+                        scopeKey,
+                        toast,
+                        compose: (t) => draftPromptAndCloseModal(t, toast),
+                      });
+                    })
+                    .catch(() => toast?.('祖宅营造工坊加载失败', 'warn'));
+                },
+              }),
+            ]),
+          ]),
+          el('p', {
+            className: 'jh-muted',
+            text: `已摆古风家具 ${(estate.家具 || []).length} 件 · 入住 ${(estate.入住 || []).length} 人` +
+              (assets ? ` ｜ 公账 ${assets.ledgerOpened ? `${assets.publicCash}文` : '未立账'} ｜ 家底「${assets.wealthTier}」` : ''),
+          }),
+        ]),
+      );
+    }
 
     // 内嵌「随身留痕」（手账摘句 / 约定 / 岁时历）
     const journalMount = el('div', { className: 'jh-coll-embed-wrap' });
@@ -509,16 +589,62 @@ export async function renderCollectionHallView(
     return;
   }
 
-  // === 子殿 4：🎛️ 方言与手动改变量控制台 ===
+  // === 子殿 4：按当前卡隔离总控台 ===
   if (activeCollectionTab === 'console') {
-    renderCountyControlConsole(stage, {
-      api,
-      scopeKey,
-      toast,
-      onChanged: () => syncMobileSheet?.(),
-      compact: false,
-    });
-    return;
+    if (isCountyCard) {
+      renderCountyControlConsole(stage, {
+        api,
+        scopeKey,
+        toast,
+        onChanged: () => syncMobileSheet?.(),
+        compact: false,
+      });
+      return;
+    }
+    if (isAncientCard) {
+      const mount = el('section', { className: 'jh-card jh-stage-os-section' }, [
+        el('div', { className: 'jh-stage-os-head' }, [
+          el('strong', { text: '古代文风与祖宅九宫总控' }),
+        ]),
+        el('p', { className: 'jh-muted', text: '仅作用于《祖宗在上》古代卷，绝不混入现代县城变量或方言规则。' }),
+        el('div', { className: 'jh-row-actions' }, [
+          el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs jh-btn-primary',
+            text: '切为顺口古风白话',
+            onClick: () => {
+              import('../adapters/services/family_news.js')
+                .then((m) => { m.applyAncientProseStyle('vernacular', { enabled: true }); toast?.('已切为「顺口古风白话」', 'info'); })
+                .catch(() => {});
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: '切为雅致半文言',
+            onClick: () => {
+              import('../adapters/services/family_news.js')
+                .then((m) => { m.applyAncientProseStyle('semi_classical', { enabled: true }); toast?.('已切为「雅致半文言」', 'info'); })
+                .catch(() => {});
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs jh-btn-primary',
+            text: '打开祖宅九宫大营造',
+            onClick: () => {
+              import('./ancient_estate_studio.js')
+                .then(({ openAncientEstateStudio }) => {
+                  openAncientEstateStudio({ api, scopeKey, toast, compose: (t) => draftPromptAndCloseModal(t, toast) });
+                })
+                .catch(() => toast?.('祖宅营造工坊加载失败', 'warn'));
+            },
+          }),
+        ]),
+      ]);
+      stage.appendChild(mount);
+      return;
+    }
   }
 
   // === 子殿 4：🎬 剧本扩展（DLC）与系统工坊 ===

@@ -1,3 +1,4 @@
+import {inputLimits} from '../core/prompt_budget_center.js';
 import {appCover,renderScene} from './market_street.js';
 import {printArt} from './market_art.js';
 import {webPage} from '../core/market_web.js';
@@ -11,7 +12,7 @@ import {generatePhoneAppImage} from '../core/phone_image_gen.js';
 import {openConfirmSheet} from './phone_sheet.js';
 import {generateBatchResidentVoices} from './market_resident_ai.js';
 
-const names={home:'今日',browse:'分类',studio:'创造',mine:'我的'};
+const names={home:'推荐',browse:'分类',studio:'创作',mine:'我的'};
 const labels={install:'安装',restore:'恢复',toggle:'切换启用',pin:'桌面固定',clear:'清理记录',update:'更新',uninstall:'卸载',record:'记录变化',rollback:'回退',grant:'更改授权',publish:'发布',withdraw:'下架',share:'共享'};
 export function createMarketUI({api,el,toast,navigate,compose}){
   let origin,view,generation=0;
@@ -33,8 +34,8 @@ export function createMarketUI({api,el,toast,navigate,compose}){
     if(current && view.app!==current.id)view={app:current.id};
     if(!current&&view.app)reset();
     const body=el('div',{className:'jh-phone-body wm'});
-    const screen={title:current?.spec.title||'万象商城',body};
-    const askConfirm=async (message,{title:sheetTitle='应用工坊确认',danger=false}={})=>{
+    const screen={title:current?.spec.title||'应用商店',body};
+    const askConfirm=async (message,{title:sheetTitle='应用商店确认',danger=false}={})=>{
       const ok=await openConfirmSheet(body,{title:sheetTitle,message:String(message||''),confirmText:'确认',cancelText:'取消',danger});
       return Boolean(ok&&live());
     };
@@ -347,9 +348,11 @@ export function createMarketUI({api,el,toast,navigate,compose}){
                 ensurePerm('ai');
                 const mode76=(await import('../core/phone_ai_hub.js')).loadPhoneAiConfig().routeMode;
                 if(['off','st_main'].includes(mode76))throw Error('当前手机设置不允许调用副模型');
-                if(trial||!await askConfirm('此应用请求调用模型，可能计费。发送内容如下\n'+String(payload.prompt||'').slice(0,4000))||!active())throw Error('未授权此次调用');
+                const cfg=(await api.promptBudget?.getConfig?.())?.data?.config;
+                const approvedText=String(payload.prompt||'').slice(0,inputLimits(cfg).appPrompt||Infinity);
+                if(trial||!active()||!await askConfirm('此应用请求调用模型，可能计费。发送内容如下\n'+approvedText)||!active())throw Error('未授权此次调用');
                 const host=await api.shell?.getCardManagerHost?.();
-                const r=await host?.completeWithAi?.([{role:'user',content:String(payload.prompt||'').slice(0,4000)}],{maxTokens:payload.opts?.maxTokens||1024,temperature:payload.opts?.temperature??0.75,feature:'free_app'});
+                const r=await host?.completeWithAi?.([{role:'user',content:approvedText}],{temperature:payload.opts?.temperature??0.75,feature:'free_app'});
                 if(!r?.ok)throw Error(r?.error||'副模型未配置或请求失败');
                 replyRpc(reqId,true,{text:r.text});
               }else if(action==='generateImage'){

@@ -30,16 +30,14 @@ export function setInteriorsCdnBaseUrl(url = '') {
   return clean;
 }
 
+import { resolvePluginAssetUrl } from './v3_contracts.js';
+
 function relInteriorImg(fileName) {
   const cdnBase = getInteriorsCdnBaseUrl();
   if (cdnBase && /^https?:\/\//i.test(cdnBase)) {
     return `${cdnBase}/${encodeURIComponent(fileName)}`;
   }
-  try {
-    return new URL(`../assets/interiors/${fileName}`, import.meta.url).href;
-  } catch {
-    return `assets/interiors/${fileName}`;
-  }
+  return resolvePluginAssetUrl(`interiors/${fileName}`);
 }
 
 export const INTERIOR_ARCHETYPE_META = Object.freeze({

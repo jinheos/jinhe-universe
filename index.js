@@ -1,3 +1,5 @@
+import {createAppRegistry,OS82_SHARE_PROMPT_KEY,resolveOs82SharedPrompt} from './core/control_registry.js';
+import { readUniversalState, activeFeatures, fieldOptions } from './core/chat_scope.js';
 import { scopedCountyFilter, filterCountyPrompt, VISIBILITY_NOTE } from './core/county_visibility.js';
 /**
  * 金河宇宙 OS · 万世留痕（SillyTavern 1.19.1 官方前端扩展入口）
@@ -7,6 +9,7 @@ import { scopedCountyFilter, filterCountyPrompt, VISIBILITY_NOTE } from './core/
  */
 
 import { detectCardId } from './core/registry.js';
+import { phoneEvidence, recognize as recognizeUniversalCard } from './core/universal_var_bridge.js';
 import { DEFAULT_BRANCH_KEY, JinheStore } from './core/store.js';
 import {
   applySoftFoldAndMetaStrip,
@@ -30,7 +33,7 @@ import { createSideArtifactWidget } from './ui/shell_widget.js';
 import { createMobileBackGuard } from './ui/back_guard.js';
 import { installGlobalEscStack } from './ui/modal_a11y.js';
 import { cancelAllAiActivities, setAiActivityChatKeyReader } from './core/ai_activity.js';
-import { bumpChatScopeEpoch,getChatScopeEpoch } from './core/chat_scope.js';
+import { captureChatScope,bumpChatScopeEpoch,getChatScopeEpoch,bindInstance,accountSpace,newInstallId } from './core/chat_scope.js';
 import { extractAutoStreetGossipCandidate } from './core/tingfeng_engine.js';
 import { buildMessageSourceRef, createDeferredTaskGuard } from './core/source_validity.js';
 import { normalizeScribeConfig } from './core/scribe_assistants.js';
@@ -38,6 +41,7 @@ import { stripControlBlocksForSummary } from './core/chronicle.js';
 import { stripStoryImageMarkers } from './core/story_images.js';
 
 const PROMPT_KEY = 'jinhe_universe_lore';
+const OS84_PHONE_SYNC_PROMPT_KEY = 'jinhe_os84_phone_sync';
 const MENU_ITEM_ID = 'jinhe-universe-os-menu-btn';
 let cachedLuanhongUnlocked = false;
 const unpersistedChatUids = new Set();
@@ -99,6 +103,13 @@ function closeTianjigeModal() {
   closeOverlayIfMounted({ overlayId: 'jinhe-tianjige-overlay', loader: uiModuleLoader, key: 'tianjigeModal', closeFnName: 'closeTianjigeModal' });
 }
 
+const phoneCache=new WeakMap();
+function hasOriginalPhone(card){
+  if(!card)return false;
+  if(!phoneCache.has(card))phoneCache.set(card,/uniphone/i.test(JSON.stringify(card.data?.extensions||{})));
+  return phoneCache.get(card);
+}
+let universalGenerating=false;
 function resolveCurrentSession(ctx, overrideMessages = null) {
   if (!ctx) {
     return {
@@ -159,7 +170,14 @@ function resolveCurrentSession(ctx, overrideMessages = null) {
   }
 
   const charObj = Array.isArray(ctx.characters) ? ctx.characters[ctx.characterId] : null;
-  const detected = detectCardId(charObj);
+  const instance = bindInstance(ctx,charObj);
+  const match = detectCardId(charObj);
+  const declaration = charObj?.data?.extensions?.jinhe;
+  const legacyCampus = match.cardId==='jinhe.modern.campus' && match.source==='heuristic' &&
+    hasOriginalPhone(charObj);
+  const recognized = legacyCampus || match.source==='declared' && declaration?.universe==='jinhe' &&
+    declaration?.era===match.meta?.era && Array.isArray(declaration?.capabilities);
+  const detected = recognized ? match : {cardId:null,meta:null,source:'generic'};
   const chatId = typeof ctx.getCurrentChatId === 'function' ? ctx.getCurrentChatId() : ctx.chatId;
   const rawChatId = chatId ? String(chatId) : null;
 
@@ -171,6 +189,22 @@ function resolveCurrentSession(ctx, overrideMessages = null) {
     unpersistedUids: unpersistedChatUids,
   });
 
+  if (instance && identity.chatKey && !detected.cardId) {
+    identity.chatKey = JSON.stringify([instance.instanceId,rawChatId]);
+  }
+  if (instance && detected.cardId && identity.chatKey && ctx.chatMetadata) {
+    const owner=ctx.chatMetadata.jh8Owner;
+    if (owner !== instance.instanceId) {
+      if (owner) {
+        identity.chatKey = 'jhchat_' + newInstallId();
+        ctx.chatMetadata[CHAT_UID_METADATA_KEY]=identity.chatKey;
+        identity.chatUidDirty=true;
+        if (identity.lineage) identity.lineage.rootChatUid=identity.chatKey;
+      }
+      ctx.chatMetadata.jh8Owner=instance.instanceId;
+      identity.metadataDirty=true;
+    }
+  }
   const chatMessages = Array.isArray(overrideMessages)
     ? overrideMessages
     : Array.isArray(ctx.chat)
@@ -192,8 +226,38 @@ function resolveCurrentSession(ctx, overrideMessages = null) {
       ? sniffed.campusStage > 0 && Boolean(sniffed.luanhongUnlocked)
       : Boolean(cachedLuanhongUnlocked || sniffed.luanhongUnlocked);
 
+  const universalRecCache = globalThis.__jh8RecCache || (globalThis.__jh8RecCache = new WeakMap());
+  let universalRec = null;
+  if (!detected.cardId && charObj) {
+    universalRec = universalRecCache.get(charObj);
+    if (!universalRec) {
+      universalRec = recognizeUniversalCard(charObj.data || charObj);
+      universalRecCache.set(charObj, universalRec);
+    }
+    const state = readUniversalState({ ...instance, rawChatId, branchKey: identity.branchKey }, ctx.chatMetadata?.integrity);
+    const { prefs } = state;
+    const device = phoneEvidence(charObj.avatar, universalRec.native, prefs.deviceChoice);
+    const native = device.native;
+    const enabled = activeFeatures(state, native);
+    const pickedGenre = prefs.genre && prefs.genre !== 'auto' ? prefs.genre : prefs.pack?.appearance?.genre;
+    universalRec = { ...universalRec, device, native, enabled, options: { ...fieldOptions(prefs), enabled },
+      effectiveGenre: prefs.enabled === false ? '' : pickedGenre || universalRec.genre || 'neutral' };
+  }
+
   return {
     cardId: detected.cardId,
+    ...instance,
+    avatar: String(charObj?.avatar || '').trim(),
+    universalFeatures: universalRec?.enabled,
+    universalOptions: universalRec?.options,
+    receiptProvider: !detected.cardId && charObj?.data?.extensions?.jinheAdapter?.receiptVersion===1,
+    universalGenre: universalRec?.effectiveGenre || '',
+    nativePhoneDetected: Boolean(universalRec?.native),
+    deviceEvidence: universalRec?.device,
+    generating:universalGenerating,
+    answerKey:JSON.stringify([chatMessages.length,chatMessages.at(-1)?.send_date,chatMessages.at(-1)?.swipe_id,
+      !detected.cardId ? buildMessageSourceRef(chatMessages,chatMessages.length-1)?.contentHash : '']),
+    cardOrigin:recognized?'jinhe_official':charObj?.data?.extensions?.jinheAdapter?.protocolVersion===1?'third_party_declared':'third_party_generic',
     cardName: String(charObj?.name || charObj?.data?.name || '').trim(),
     meta: detected.meta,
     source: detected.source,
@@ -231,9 +295,91 @@ function clearExtensionPrompt(ctx) {
   try {
     if (ctx && typeof ctx.setExtensionPrompt === 'function') {
       ctx.setExtensionPrompt(PROMPT_KEY, '', 1, 2);
+      ctx.setExtensionPrompt(OS82_SHARE_PROMPT_KEY, '', 1, 2);
+      ctx.setExtensionPrompt(OS84_PHONE_SYNC_PROMPT_KEY, '', 1, 2);
     }
   } catch {
     // 静默兜底
+  }
+}
+
+function buildOs84PhoneSyncPromptText(local) {
+  if (!local || local.phoneSyncMode !== 'story_sync') return '';
+  const cleanLine = (s, max = 90) => String(s || '')
+    .replace(/<(?:private|think|thinking|thought|UpdateVariable|details|script|style)[^>]*>[\s\S]*?<\/(?:private|think|thinking|thought|UpdateVariable|details|script|style)>/gi, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+  const chatPieces = [];
+  const threads = local.threads && typeof local.threads === 'object' ? Object.entries(local.threads) : [];
+  for (const [rawKey, th] of threads) {
+    const lines = Array.isArray(th?.lines) ? th.lines : [];
+    if (!lines.length) continue;
+    let peerName = rawKey;
+    try { peerName = JSON.parse(rawKey)?.name || rawKey; } catch {}
+    peerName = cleanLine(peerName, 20) || '联系人';
+    const recent = lines.filter((l) => l && l.kind !== 'retracted' && String(l.text || l.location || '').trim()).slice(-4);
+    for (const ln of recent) {
+      const txt = cleanLine(ln.text || ln.location || ln.note || '', 72);
+      if (!txt) continue;
+      const ts = Number(ln.at || 0);
+      chatPieces.push({ ts, text: `${ln.mine ? `我对${peerName}发消息` : `${peerName}在手机里回复`}：「${txt}」` });
+    }
+  }
+  chatPieces.sort((a, b) => a.ts - b.ts);
+  const recentChats = chatPieces.slice(-5).map((x) => x.text);
+
+  const peekPieces = [];
+  const peeks = local.peekDevices && typeof local.peekDevices === 'object' ? Object.values(local.peekDevices) : [];
+  for (const pk of peeks.sort((a, b) => Number(b?.lastPeekAt || 0) - Number(a?.lastPeekAt || 0)).slice(0, 1)) {
+    if (!pk?.actorName) continue;
+    const hints = [];
+    if (pk.remarkForUser) hints.push(`对方把你备注为「${cleanLine(pk.remarkForUser, 18)}」`);
+    const topSearch = Array.isArray(pk.searches) ? pk.searches[0]?.query : '';
+    if (topSearch) hints.push(`最近搜过「${cleanLine(topSearch, 28)}」`);
+    const topMemo = Array.isArray(pk.memos) ? (pk.memos[0]?.crossedText || pk.memos[0]?.finalText || '') : '';
+    if (topMemo) hints.push(`备忘录写着「${cleanLine(topMemo, 36)}」`);
+    if (hints.length) {
+      peekPieces.push(`玩家私下翻看过${cleanLine(pk.actorName, 20)}的手机（对方本人不知情，除非玩家主动提起）：${hints.join('；')}。`);
+    }
+  }
+
+  if (!recentChats.length && !peekPieces.length) return '';
+  const blocks = ['[随身手机近期同步（玩家主动开启剧情同步）]'];
+  if (recentChats.length) blocks.push(`近期手机私聊：${recentChats.join('；')}`);
+  if (peekPieces.length) blocks.push(...peekPieces);
+  return blocks.join('\n').slice(0, 620);
+}
+
+function syncOs84PhonePrompt(ctx, sess) {
+  try {
+    if (!ctx || typeof ctx.setExtensionPrompt !== 'function') return '';
+    if (!sess || sess.cardId || Boolean(ctx.groupId)) {
+      ctx.setExtensionPrompt(OS84_PHONE_SYNC_PROMPT_KEY, '', 1, 2);
+      return '';
+    }
+    const { local } = readUniversalState(sess, ctx.chatMetadata?.integrity || '', globalThis.localStorage);
+    const text = buildOs84PhoneSyncPromptText(local);
+    ctx.setExtensionPrompt(OS84_PHONE_SYNC_PROMPT_KEY, text, 1, 2);
+    return text;
+  } catch {
+    return '';
+  }
+}
+
+function syncOs82SharedPrompt(ctx, sess, liveChat = null) {
+  try {
+    if (!ctx || typeof ctx.setExtensionPrompt !== 'function') return '';
+    const text = resolveOs82SharedPrompt({
+      sess,
+      integrity: ctx.chatMetadata?.integrity || '',
+      chat: Array.isArray(liveChat) ? liveChat : (Array.isArray(ctx.chat) ? ctx.chat : []),
+    });
+    ctx.setExtensionPrompt(OS82_SHARE_PROMPT_KEY, text, 1, 2);
+    return text;
+  } catch {
+    return '';
   }
 }
 
@@ -262,7 +408,7 @@ async function bootstrap() {
   booted = true;
 
   const initCtx = getSTContext();
-  const userSpace = initCtx?.user?.handle || 'default';
+  const userSpace = accountSpace(initCtx) || ('isolated-' + Date.now());
   const store = new JinheStore({ userSpace });
 
   const worldLauncher = createWorldLauncher({
@@ -296,6 +442,86 @@ async function bootstrap() {
   let retryTimer = null;
 
   // 暴露标准全局接口与非独占兼容标记（默认保留原卡控制台/手机/状态栏，绝不自动隐藏或强行接管）
+  let registered=null;
+  const session = () => resolveCurrentSession(getSTContext());
+  const openTools = async ({mount, initial, onExit}={}) => {
+    const epoch=getChatScopeEpoch();
+    try {
+      const m=await import('./ui/universal.js');
+      if (epoch===getChatScopeEpoch() && (!mount||mount.isConnected)) m.openTools({mount,initial,onExit,host:getSTContext,session,api,suggested:registered?.epoch===epoch?registered.data:null});
+    } catch(e) { showToast(e.message,'warning'); }
+  };
+  let pendingOrder=null;
+  const appRegistry=createAppRegistry(()=>{
+    const c=session();
+    return c.instanceId&&c.rawChatId&&c.branchKey&&c.userSpace?JSON.stringify([c.instanceId,c.rawChatId,c.branchKey,c.userSpace,getChatScopeEpoch()]):'';
+  },route=>api.extensions.v1.openControl(route),owner=>Array.from(document.scripts).some(tag=>{
+    if(!tag.src)return false;
+    const u=new URL(tag.src);
+    return u.origin===location.origin&&u.pathname.startsWith('/scripts/extensions/third-party/'+owner+'/');
+  }));
+  api.extensions={v1:Object.freeze({
+    apps:Object.freeze({version:appRegistry.version,register:appRegistry.register,list:appRegistry.list,open:appRegistry.open}),
+    features:()=>['reading','actors','portrait','notes','device','places','home','apps'],
+    open:openTools,
+    openControl:async(route)=>{
+      const guard=captureChatScope(session());
+      const m=await import('./ui/control_center.js');
+      if(guard.isCurrent(session()))m.openControl({session,host:getSTContext,api,route});
+    },
+    // A trusted live card can offer an operation. Never accept code from an adapter pack.
+    offer(order, handler) {
+      const ctx=session();
+      if (!ctx.instanceId || !ctx.rawChatId || ctx.cardId || !ctx.universalFeatures?.includes('apps') ||
+          !ctx.receiptProvider || typeof handler!=='function' ||
+          !order || typeof order.id!=='string' || !/^[a-zA-Z0-9_.-]{1,80}$/.test(order.id) ||
+          !Number.isSafeInteger(order.minor) || order.minor<=0 ||
+          ![order.title,order.payee,order.unit].every(v=>typeof v==='string'&&v.trim()&&v.length<=60))return false;
+      const {id,minor,title,payee,unit}=order;
+      const scope=JSON.stringify([ctx.userSpace,ctx.instanceId,ctx.rawChatId,ctx.branchKey,ctx.answerKey,getChatScopeEpoch()]);
+      pendingOrder={scope,quote:Object.freeze({id,minor,title,payee,unit}),handler};
+      return true;
+    },
+    currentOffer(){
+      const c=session();
+      if(!pendingOrder || pendingOrder.scope!==JSON.stringify([c.userSpace,c.instanceId,c.rawChatId,c.branchKey,c.answerKey,getChatScopeEpoch()]) ||
+         c.cardId || !c.universalFeatures?.includes('apps') || !c.receiptProvider)return null;
+      return pendingOrder.quote;
+    },
+    async resolveOffer(quote, action, click) {
+      if (!(click instanceof MouseEvent) || !click.isTrusted || click.type!=='click' || !quote || quote!==api.extensions.v1.currentOffer() ||
+          !['submit','lookup'].includes(action) || pendingOrder.busy) return null;
+      const issued=pendingOrder;
+      issued.busy=true;
+      let timer;
+      try {
+        const result=await Promise.race([
+          issued.handler({action,quote,requestId:quote.id}),
+          new Promise(resolve=>{timer=setTimeout(()=>resolve(null),15000);}),
+        ]);
+        if (api.extensions.v1.currentOffer()!==quote || result?.requestId!==quote.id ||
+            result.minor!==quote.minor || result.unit!==quote.unit || result.payee!==quote.payee ||
+            !['paid','rejected'].includes(result.status))return null;
+        return {id:quote.id,status:result.status};
+      } finally { clearTimeout(timer);issued.busy=false; }
+    },
+    async register(text){
+      const epoch=getChatScopeEpoch(),ctx=session();
+      if(!ctx.instanceId||!ctx.rawChatId||typeof text!=='string')return null;
+      const {validateAdapter}=await import('./core/universal_pack.js');
+      const data=validateAdapter(text);
+      if(epoch!==getChatScopeEpoch()||ctx.instanceId!==session().instanceId)return null;
+      const key=JSON.stringify(data);
+      if(registered?.epoch===epoch && registered.data===key)return registered.id;
+      const id=newInstallId();
+      registered={epoch,data:key,id};
+      return id;
+    },
+    unregister(id){
+      if(registered?.epoch!==getChatScopeEpoch()||registered.id!==id)return false;
+      registered=null;return true;
+    },
+  })};
   globalThis.JinheUniverse = api;
   globalThis.__jinheOS = {
     version: api.version,
@@ -448,6 +674,7 @@ async function bootstrap() {
       if (api.getSessionEpoch() !== epochAtStart) return false;
       const nowSess = resolveCurrentSession(getSTContext());
       return (
+        nowSess.instanceId === sess.instanceId &&
         nowSess.cardId === startCardId &&
         nowSess.chatKey === startChatKey &&
         nowSess.branchKey === startBranchKey
@@ -610,10 +837,20 @@ async function bootstrap() {
       const epochAtStart = api.getSessionEpoch();
       const liveCtx = getSTContext();
       const sess = resolveCurrentSession(liveCtx, Array.isArray(chat) ? chat : null);
-      if (!sess.cardId || !sess.chatKey) {
+      if (!sess.chatKey) {
         clearExtensionPrompt(liveCtx);
         return;
       }
+      if (!sess.cardId) {
+        if (liveCtx && typeof liveCtx.setExtensionPrompt === 'function') {
+          liveCtx.setExtensionPrompt(PROMPT_KEY, '', 1, 2);
+        }
+        syncOs82SharedPrompt(liveCtx, sess, Array.isArray(chat) ? chat : null);
+        syncOs84PhonePrompt(liveCtx, sess);
+        return;
+      }
+      syncOs82SharedPrompt(liveCtx, sess, Array.isArray(chat) ? chat : null);
+      syncOs84PhonePrompt(liveCtx, sess);
 
       const syncRes = await syncPromptForCurrentChat({ liveChat: Array.isArray(chat) ? chat : null });
       if (api.getSessionEpoch() !== epochAtStart || syncRes === null) return;
@@ -691,6 +928,20 @@ async function bootstrap() {
     }
   };
 
+  let wandQuickMenuEl = null;
+  let wandOutsideCleanup = null;
+
+  function closeWandQuickMenu() {
+    if (wandOutsideCleanup) {
+      wandOutsideCleanup();
+      wandOutsideCleanup = null;
+    }
+    if (wandQuickMenuEl) {
+      wandQuickMenuEl.remove();
+      wandQuickMenuEl = null;
+    }
+  }
+
   function syncWidgetMenuLabel() {
     const toggleLabel = document.getElementById('jinhe-os-toggle-ball-label');
     if (toggleLabel && sideWidget?.isHidden) {
@@ -698,14 +949,180 @@ async function bootstrap() {
     }
   }
 
+  function openWandQuickMenu(anchorEl) {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (wandQuickMenuEl) {
+      closeWandQuickMenu();
+      return;
+    }
+
+    const panel = document.createElement('div');
+    panel.id = 'jinhe-os-wand-menu';
+    panel.className = 'jh-wand-menu';
+    panel.setAttribute('role', 'menu');
+    panel.setAttribute('aria-label', '金河宇宙快捷菜单');
+
+    const head = document.createElement('div');
+    head.className = 'jh-wand-menu-head';
+    const title = document.createElement('strong');
+    title.textContent = '金河宇宙 OS 8.2';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'jh-wand-menu-close';
+    closeBtn.setAttribute('aria-label', '关闭菜单');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeWandQuickMenu();
+    });
+    head.append(title, closeBtn);
+    panel.appendChild(head);
+
+    const actions = [
+      {
+        id: 'jinhe-os-open-phone-item',
+        icon: 'fa-solid fa-mobile-screen-button',
+        label: '打开随身手机',
+        hint: '微信 · 微博 · 小红书 · 星探 · 时尚衣橱',
+        onClick: () => api?.openUniversalApp?.('home'),
+      },
+      {
+        id: 'jinhe-os-quick-setup-item',
+        icon: 'fa-solid fa-wand-magic-sparkles',
+        label: '小白一键设置 / 繁简',
+        hint: '开关功能 · 繁简体切换 · 一步直达',
+        onClick: () => api?.openBeginnerSetup?.(),
+      },
+      {
+        id: 'jinhe-os-immersive-lobby-item',
+        icon: 'fa-solid fa-gamepad',
+        label: '进入沉浸大厅 / 人物志',
+        hint: '沉浸阅读舞台 · 人物立绘与状态栏',
+        onClick: () => immersiveShell?.enterImmersive?.('lobby'),
+      },
+      {
+        id:'jh-ai-limits',icon:'fa-solid fa-sliders',label:'AI 输入与输出',hint:'星探 · 聊天 · 各功能字数与 token',
+        onClick:async()=> (await import('./ui/generation_settings.js')).openGenerationSettings(api),
+      },
+      {
+        id: 'jh82-menu',icon:'fa-solid fa-compass',label:'自由改数值 / 存档撤销',hint:'改体力金钱 · 玩法安装 · 12 次撤销',
+        onClick:async()=>{const g=captureChatScope(session());const m=await import('./ui/control_center.js');
+          if(g.isCurrent(session()))m.openControl({host:getSTContext,session,api});},
+      },
+      {
+        id: 'jinhe-os-toggle-ball-item',
+        icon: 'fa-solid fa-eye',
+        labelId: 'jinhe-os-toggle-ball-label',
+        label: sideWidget?.isHidden?.() ? '显示金河悬浮球' : '隐藏金河悬浮球',
+        hint: '显隐侧边浮球',
+        onClick: () => {
+          if (!sideWidget?.toggleHidden) return;
+          const nowHidden = sideWidget.toggleHidden();
+          if (nowHidden) companionPanel?.close?.();
+          syncWidgetMenuLabel();
+        },
+      },
+      {
+        id: 'jh8-menu',
+        icon: 'fa-solid fa-sliders',
+        label: '高级：本卡适配与副本',
+        hint: '老手适配工坊 · 增强副本',
+        onClick: () => openTools(),
+      },
+      {
+        id: 'jinhe-os-hub-drawer-item',
+        icon: 'fa-solid fa-scroll',
+        label: '高级：金河总抽屉',
+        hint: '世界舆图 · 收藏馆 · 生图工坊',
+        onClick: () => drawer?.open('overview'),
+      },
+    ];
+
+    for (const act of actions) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = act.id;
+      btn.className = 'jh-wand-menu-item';
+      btn.setAttribute('role', 'menuitem');
+
+      const ic = document.createElement('i');
+      ic.className = act.icon;
+      ic.setAttribute('aria-hidden', 'true');
+
+      const txtWrap = document.createElement('span');
+      txtWrap.className = 'jh-wand-menu-text';
+      const lbl = document.createElement('span');
+      lbl.className = 'jh-wand-menu-label';
+      if (act.labelId) lbl.id = act.labelId;
+      lbl.textContent = act.label;
+      const hint = document.createElement('small');
+      hint.className = 'jh-wand-menu-hint';
+      hint.textContent = act.hint;
+      txtWrap.append(lbl, hint);
+
+      btn.append(ic, txtWrap);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeWandQuickMenu();
+        act.onClick();
+      });
+      panel.appendChild(btn);
+    }
+
+    document.body.appendChild(panel);
+    wandQuickMenuEl = panel;
+
+    // 紧贴点击位置且严格限制在视口内（兼容桌面端与窄屏手机）
+    try {
+      const vw = window.innerWidth || 390;
+      const vh = window.innerHeight || 720;
+      const rect = anchorEl?.getBoundingClientRect?.();
+      const pw = Math.min(252, vw - 20);
+      panel.style.width = `${pw}px`;
+      const ph = panel.offsetHeight || 280;
+      let left = rect ? rect.left : Math.round((vw - pw) / 2);
+      let top = rect ? rect.top - ph - 8 : Math.round((vh - ph) / 2);
+      if (top < 12) top = rect ? Math.min(vh - ph - 12, rect.bottom + 8) : 12;
+      left = Math.max(10, Math.min(vw - pw - 10, left));
+      top = Math.max(10, Math.min(vh - ph - 10, top));
+      panel.style.left = `${Math.round(left)}px`;
+      panel.style.top = `${Math.round(top)}px`;
+    } catch {}
+
+    const onOutside = (ev) => {
+      if (!wandQuickMenuEl) return;
+      if (wandQuickMenuEl.contains(ev.target)) return;
+      if (anchorEl && anchorEl.contains(ev.target)) return;
+      closeWandQuickMenu();
+    };
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') closeWandQuickMenu();
+    };
+    setTimeout(() => {
+      document.addEventListener('pointerdown', onOutside, true);
+      document.addEventListener('keydown', onKey, true);
+    }, 0);
+    wandOutsideCleanup = () => {
+      document.removeEventListener('pointerdown', onOutside, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }
+
   function mountExtensionsMenuButton() {
     if (typeof document === 'undefined') return false;
+    const menu = document.getElementById('extensionsMenu');
+    if (!menu) return false;
+
+    // 清理旧版占位的 4 个独立魔棒条目，只保留 1 个干净总入口
+    for (const legacyId of ['jh8-menu', 'jinhe-os-toggle-ball-item', 'jinhe-os-immersive-lobby-item', 'jinhe-os-quick-setup-item']) {
+      const stale = menu.querySelector(`#${legacyId}`);
+      if (stale) stale.remove();
+    }
+
     if (document.getElementById(MENU_ITEM_ID)) {
       syncWidgetMenuLabel();
       return true;
     }
-    const menu = document.getElementById('extensionsMenu');
-    if (!menu) return false;
 
     const item = document.createElement('div');
     item.id = MENU_ITEM_ID;
@@ -715,57 +1132,25 @@ async function bootstrap() {
     const icon = document.createElement('i');
     icon.className = 'fa-solid fa-scroll';
     const label = document.createElement('span');
-    label.textContent = '金河宇宙 1.0 正式版';
+    label.textContent = '金河宇宙 OS';
 
     item.appendChild(icon);
     item.appendChild(label);
-    item.addEventListener('click', () => drawer?.open('overview'));
-    menu.appendChild(item);
-
-    const toggleItem = document.createElement('div');
-    toggleItem.id = 'jinhe-os-toggle-ball-item';
-    toggleItem.className = 'list-group-item flex-container flexGap5 interactable';
-    toggleItem.tabIndex = 0;
-    const tIcon = document.createElement('i');
-    tIcon.className = 'fa-solid fa-eye';
-    const tLabel = document.createElement('span');
-    tLabel.id = 'jinhe-os-toggle-ball-label';
-    tLabel.textContent = sideWidget?.isHidden?.() ? '显示金河悬浮球' : '隐藏金河悬浮球';
-    toggleItem.appendChild(tIcon);
-    toggleItem.appendChild(tLabel);
-    toggleItem.addEventListener('click', () => {
-      if (!sideWidget?.toggleHidden) return;
-      const nowHidden = sideWidget.toggleHidden();
-      if (nowHidden) companionPanel?.close?.();
-      syncWidgetMenuLabel();
+    const trigger = (e) => {
+      e?.stopPropagation?.();
+      const rect = item.getBoundingClientRect?.();
+      const extMenu = document.getElementById('extensionsMenu');
+      if (extMenu) extMenu.style.display = 'none';
+      openWandQuickMenu({ getBoundingClientRect: () => rect });
+    };
+    item.addEventListener('click', trigger);
+    item.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        trigger(e);
+      }
     });
-    menu.appendChild(toggleItem);
-
-    const lobbyItem = document.createElement('div');
-    lobbyItem.id = 'jinhe-os-immersive-lobby-item';
-    lobbyItem.className = 'list-group-item flex-container flexGap5 interactable';
-    lobbyItem.tabIndex = 0;
-    const lIcon = document.createElement('i');
-    lIcon.className = 'fa-solid fa-gamepad';
-    const lLabel = document.createElement('span');
-    lLabel.textContent = '金河沉浸大厅（OS 6.0）';
-    lobbyItem.appendChild(lIcon);
-    lobbyItem.appendChild(lLabel);
-    lobbyItem.addEventListener('click', () => immersiveShell?.enterImmersive?.('lobby'));
-    menu.appendChild(lobbyItem);
-
-    const qsItem = document.createElement('div');
-    qsItem.id = 'jinhe-os-quick-setup-item';
-    qsItem.className = 'list-group-item flex-container flexGap5 interactable';
-    qsItem.tabIndex = 0;
-    const qIcon = document.createElement('i');
-    qIcon.className = 'fa-solid fa-wand-magic-sparkles';
-    const qLabel = document.createElement('span');
-    qLabel.textContent = '金河新手快捷设置（一键配好）';
-    qsItem.appendChild(qIcon);
-    qsItem.appendChild(qLabel);
-    qsItem.addEventListener('click', () => api?.openQuickSetupWizard?.({ force: true }));
-    menu.appendChild(qsItem);
+    menu.appendChild(item);
     return true;
   }
 
@@ -972,7 +1357,16 @@ async function bootstrap() {
     const filterCountyRequest = event => filterCountyPrompt(event, api.countyControl.getPresetFilter());
     registerHostEvent(ev.CHAT_COMPLETION_PROMPT_READY, filterCountyRequest);
     registerHostEvent(ev.GENERATE_AFTER_COMBINE_PROMPTS, filterCountyRequest);
+    const deviceEvents=['tw-uniphone:ready','tw-uniphone:mounted','tw-uniphone:unmounted','tw-uniphone-card:mounted','tw-uniphone-card:unmounted'];
+    const deviceChanged=()=>globalThis.dispatchEvent(new CustomEvent('jinhe:universal-prefs-changed'));
+    for(const name of deviceEvents)globalThis.addEventListener?.(name,deviceChanged);
+    globalThis.addEventListener?.('pagehide',()=>{for(const name of deviceEvents)globalThis.removeEventListener?.(name,deviceChanged);},{once:true});
     registerHostEvent(ev.CHAT_CHANGED, () => {
+      appRegistry.reset();
+      pendingOrder=null;
+      universalGenerating=false;
+      document.getElementById('jh8-panel')?.close();
+      immersiveShell?.onSessionChanged?.();
       bumpChatScopeEpoch();
       api.os7Runtime?.onHostSessionEvent?.({ eventType: 'CHAT_CHANGED', session: resolveCurrentSession(getSTContext()) });
       closeImageLightbox();
@@ -982,7 +1376,9 @@ async function bootstrap() {
       closeTianjigeModal();
       companionPanel?.sessionChanged?.();
       cancelAllAiActivities();
+      registered=null;
       api.clearCardRegistration();
+      void import('./core/phone_worldbook_context.js').then(m=>m.clearPhoneBookCache());
       api.annals?.onChatChanged?.();
       api.countyControl?.syncScenePortraitPrompt?.({ enabled: false });
       api.countyControl?.syncDialectPrompt?.();
@@ -992,8 +1388,19 @@ async function bootstrap() {
       setTimeout(() => api?.maybeOpenQuickSetup?.(), 550);
     });
     registerHostEvent(ev.MESSAGE_DELETED, () => {
+      document.getElementById('jh8-panel')?.close();
       bumpChatScopeEpoch();
-      api.os7Runtime?.onHostSessionEvent?.({ eventType: 'MESSAGE_DELETED', session: resolveCurrentSession(getSTContext()) });
+      const deleted=resolveCurrentSession(getSTContext());
+      api.os7Runtime?.onHostSessionEvent?.({ eventType: 'MESSAGE_DELETED', session: deleted });
+      if(deleted.cardId==='jinhe.modern.county' && deleted.declaration?.os7?.floorRecoveryVersion===1){
+        const guard=captureChatScope(deleted);
+        void import('./ui/mvu_guard.js').then(({countyMissingInput})=>{
+          const live=resolveCurrentSession(getSTContext());
+          if(!guard.isCurrent(live))return;
+          const gap=countyMissingInput(live.messages);
+          if(gap)showToast('第 '+(gap.floor+1)+' 楼缺少对应玩家输入，已暂停重新结算。可在「诊断医生」查看恢复预览。','warning');
+        }).catch(()=>{});
+      }
       cancelAllAiActivities();
       resetAndSync(true);
       immersiveShell?.onMessageUpdated?.();
@@ -1017,6 +1424,7 @@ async function bootstrap() {
       } catch {}
     }
     registerHostEvent(ev.MESSAGE_SWIPED, () => {
+      document.getElementById('jh8-panel')?.close();
       bumpChatScopeEpoch();
       api.os7Runtime?.onHostSessionEvent?.({ eventType: 'MESSAGE_SWIPED', session: resolveCurrentSession(getSTContext()) });
       cancelAllAiActivities();
@@ -1025,6 +1433,7 @@ async function bootstrap() {
       scheduleMvuUiSync(650);
     });
     registerHostEvent(ev.MESSAGE_EDITED, () => {
+      document.getElementById('jh8-panel')?.close();
       bumpChatScopeEpoch();
       api.os7Runtime?.onHostSessionEvent?.({ eventType: 'MESSAGE_EDITED', session: resolveCurrentSession(getSTContext()) });
       cancelAllAiActivities();
@@ -1034,16 +1443,20 @@ async function bootstrap() {
     });
     registerHostEvent(ev.GENERATION_STARTED, (type, _opts, dryRun) => {
       if (dryRun === true || type === 'quiet' || type === 'impersonate') return;
+      universalGenerating=true;
       immersiveShell?.setGenerating?.(true);
     });
     registerHostEvent(ev.GENERATION_ENDED, () => {
+      universalGenerating=false;
       immersiveShell?.setGenerating?.(false);
       immersiveShell?.onMessageUpdated?.();
     });
     registerHostEvent(ev.GENERATION_STOPPED, () => {
+      universalGenerating=false;
       immersiveShell?.setGenerating?.(false);
     });
     registerHostEvent(ev.MESSAGE_RECEIVED, () => {
+      universalGenerating=false;
       immersiveShell?.setGenerating?.(false);
       const rxSess = resolveCurrentSession(getSTContext());
       api.os7Runtime?.onHostSessionEvent?.({ eventType: 'MESSAGE_RECEIVED', session: rxSess });
@@ -1356,6 +1769,7 @@ async function bootstrap() {
     });
     immersiveShell = {
       enterImmersive: (view) => immersiveHandle.callLazy('enterImmersive', view),
+      openPhone: (appId, opts) => immersiveHandle.callLazy('openPhone', appId, opts),
       exitImmersive: () => immersiveHandle.callIfLoaded('exitImmersive'),
       onSessionChanged: () => immersiveHandle.callIfLoaded('onSessionChanged'),
       onMessageUpdated: () => immersiveHandle.callIfLoaded('onMessageUpdated'),
@@ -1479,6 +1893,7 @@ async function bootstrap() {
     const exitImmersiveEntry = () => immersiveShell?.exitImmersive?.();
     let quickSetupAutoTriggered = false;
     const openQuickSetupEntry = async ({ force = true } = {}) => {
+      if(!session()?.cardId)return force?openTools():undefined;
       try {
         if (!force && typeof localStorage !== 'undefined' && localStorage.getItem('jinhe_os_quick_setup_done_v1') === '1') {
           return null;
@@ -1501,6 +1916,7 @@ async function bootstrap() {
       }
     };
     const maybeOpenQuickSetup = () => {
+      if(!session()?.cardId)return;
       if (quickSetupAutoTriggered) return;
       try {
         if (typeof localStorage !== 'undefined' && localStorage.getItem('jinhe_os_quick_setup_done_v1') === '1') return;
@@ -1512,11 +1928,44 @@ async function bootstrap() {
       quickSetupAutoTriggered = true;
       openQuickSetupEntry({ force: false });
     };
+    const openBeginnerSetupEntry = async () => {
+      try {
+        const g = captureChatScope(session());
+        const mod = await import('./ui/beginner_setup.js');
+        if (g.isCurrent(session())) return mod.openBeginnerSetup({ host: getSTContext, session, api });
+      } catch {
+        return openTools();
+      }
+      return null;
+    };
+    const openUniversalAppEntry = async (appId = 'home') => {
+      try {
+        await ensureStyleSheets(['phone']);
+        if (immersiveShell?.openPhone) {
+          immersiveShell.openPhone(appId, { force: true });
+          return true;
+        }
+      } catch {}
+      return openTools();
+    };
     api.openDrawer = openDrawerEntry;
     api.openCompanion = openCompanionEntry;
     api.enterImmersive = enterImmersiveEntry;
     api.exitImmersive = exitImmersiveEntry;
+    api.openBeginnerSetup = openBeginnerSetupEntry;
+    api.openUniversalApp = openUniversalAppEntry;
+    api.setZhScriptMode = async (mode, scope) => {
+      const mod = await import('./core/zh_convert.js');
+      return mod.setZhScriptMode(mode, scope);
+    };
+    api.openExpertQuickSetup = () => openQuickSetupEntry({ force: true });
     api.openQuickSetupWizard = openQuickSetupEntry;
+    try {
+      const savedZh = typeof localStorage !== 'undefined' ? localStorage.getItem('jinhe_zh_script_mode_v1') : 'off';
+      if (savedZh === 's2t' || savedZh === 't2s') {
+        import('./core/zh_convert.js').then((mod) => mod.syncZhDomObserver()).catch(() => {});
+      }
+    } catch {}
     api.maybeOpenQuickSetup = maybeOpenQuickSetup;
     if (api.wanxiang && typeof api.wanxiang === 'object') {
       api.wanxiang.openActor = openActorEntry;

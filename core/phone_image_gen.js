@@ -75,6 +75,50 @@ export function buildPhoneImagePrompt({
   return parts.join(' | ');
 }
 
+const inFlightImageJobs = new Map();
+const serialBackendChains = new Map();
+const activeImageControllers = new Map();
+const imageScopeEpochs = new Map();
+let imageJobSeq = 0;
+
+function readImageScopeEpoch(scopeKey = '') {
+  const k = String(scopeKey || '__default__');
+  return imageScopeEpochs.get(k) || 0;
+}
+
+export function cancelPhoneImageJobs({ scopeKey = '', reason = 'SCOPE_CHANGED' } = {}) {
+  const target = String(scopeKey || '');
+  let cancelled = 0;
+  if (target) {
+    imageScopeEpochs.set(target, readImageScopeEpoch(target) + 1);
+  } else {
+    for (const k of imageScopeEpochs.keys()) {
+      imageScopeEpochs.set(k, (imageScopeEpochs.get(k) || 0) + 1);
+    }
+    imageScopeEpochs.set('__default__', readImageScopeEpoch('__default__') + 1);
+  }
+  for (const [jobId, rec] of activeImageControllers.entries()) {
+    if (!target || rec.scopeKey === target) {
+      try { rec.controller?.abort?.(reason); } catch {}
+      activeImageControllers.delete(jobId);
+      cancelled++;
+    }
+  }
+  for (const [dedupeKey, entry] of inFlightImageJobs.entries()) {
+    if (!target || entry.scopeKey === target) {
+      inFlightImageJobs.delete(dedupeKey);
+    }
+  }
+  return cancelled;
+}
+
+export function getPhoneImageQueueStats() {
+  return {
+    inFlight: inFlightImageJobs.size,
+    activeControllers: activeImageControllers.size,
+  };
+}
+
 export async function generatePhoneAppImage({
   api,
   scopeKey,
@@ -86,6 +130,8 @@ export async function generatePhoneAppImage({
   tierOverride = '',
   usePresetDna = 'auto',
   allowWhenR2Only = false,
+  backendKey = 'default',
+  getSessionEpoch = null,
 } = {}) {
   const cfg = getPhoneImageGenConfig(scopeKey);
   if (cfg.mode === 'r2_only' && !allowWhenR2Only) {
@@ -119,24 +165,69 @@ export async function generatePhoneAppImage({
     usePresetDna: isStranger ? false : usePresetDna,
   });
 
-  try {
-    const res = await api.wanxiang.generateMomentCg({
-      actorId: isStranger ? '' : cleanActor,
-      actorName: cleanActor || '金河同城博主',
-      sceneSummary,
-      tone: effectiveTier === 'nsfw' || effectiveTier === 'ecchi' ? 'intimate' : cfg.tone,
-    });
-    if (res?.ok && res.data?.url) {
-      return { ok: true, data: { url: res.data.url, tier: effectiveTier, prompt: sceneSummary } };
+  const normScope = String(scopeKey || '__default__');
+  const dedupeKey = `${normScope}||${backendKey}||${appLabel}||${cleanActor}||${effectiveTier}||${sceneSummary}`;
+  const existing = inFlightImageJobs.get(dedupeKey);
+  if (existing) return existing.promise;
+
+  const startLocalEpoch = readImageScopeEpoch(normScope);
+  const startHostEpoch = typeof getSessionEpoch === 'function' ? getSessionEpoch() : null;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const jobId = ++imageJobSeq;
+  activeImageControllers.set(jobId, { scopeKey: normScope, controller });
+
+  const isStale = () => (
+    Boolean(controller?.signal?.aborted)
+    || readImageScopeEpoch(normScope) !== startLocalEpoch
+    || (typeof getSessionEpoch === 'function' && getSessionEpoch() !== startHostEpoch)
+  );
+
+  const bKey = String(backendKey || 'default');
+  const prevChain = serialBackendChains.get(bKey) || Promise.resolve();
+  const runTask = async () => {
+    if (isStale()) {
+      return { ok: false, error: { code: 'STALE_SCOPE_CANCELLED', message: '已切换存档或取消生图，旧图片请求已中止。' } };
     }
-    return {
-      ok: false,
-      error: {
-        code: res?.error?.code || 'GEN_FAILED',
-        message: res?.error?.message || '生图未返回图片，请检查立绘工坊的生图渠道或 /sd 配置。',
-      },
-    };
-  } catch (err) {
-    return { ok: false, error: { code: 'GEN_EXCEPTION', message: err?.message || '生图调用异常' } };
-  }
+    try {
+      const res = await api.wanxiang.generateMomentCg({
+        actorId: isStranger ? '' : cleanActor,
+        actorName: cleanActor || '金河同城博主',
+        sceneSummary,
+        tone: effectiveTier === 'nsfw' || effectiveTier === 'ecchi' ? 'intimate' : cfg.tone,
+        signal: controller?.signal,
+      });
+      if (isStale()) {
+        return { ok: false, error: { code: 'STALE_SCOPE_CANCELLED', message: '已切换存档或取消生图，迟到图片结果已丢弃，绝不绑定到其他卡。' } };
+      }
+      if (res?.ok && res.data?.url) {
+        return { ok: true, data: { url: res.data.url, tier: effectiveTier, prompt: sceneSummary } };
+      }
+      return {
+        ok: false,
+        error: {
+          code: res?.error?.code || 'GEN_FAILED',
+          message: res?.error?.message || '生图未返回图片，请检查立绘工坊的生图渠道或 /sd 配置。',
+        },
+      };
+    } catch (err) {
+      if (isStale()) {
+        return { ok: false, error: { code: 'STALE_SCOPE_CANCELLED', message: '生图请求已取消。' } };
+      }
+      return { ok: false, error: { code: 'GEN_EXCEPTION', message: err?.message || '生图调用异常' } };
+    }
+  };
+
+  const promise = prevChain.then(runTask, runTask).finally(() => {
+    activeImageControllers.delete(jobId);
+    if (inFlightImageJobs.get(dedupeKey)?.promise === promise) {
+      inFlightImageJobs.delete(dedupeKey);
+    }
+    if (serialBackendChains.get(bKey) === nextChain) {
+      serialBackendChains.delete(bKey);
+    }
+  });
+  const nextChain = promise.then(() => {}, () => {});
+  serialBackendChains.set(bKey, nextChain);
+  inFlightImageJobs.set(dedupeKey, { scopeKey: normScope, promise });
+  return promise;
 }

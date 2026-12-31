@@ -30,6 +30,7 @@ import {
 import {
   PHONE_IMAGE_GEN_MODES,
   PHONE_IMAGE_GEN_TIERS,
+  cancelPhoneImageJobs,
   generatePhoneAppImage,
   getPhoneImageGenConfig,
 } from '../core/phone_image_gen.js';
@@ -59,6 +60,7 @@ import {
   savePhoneAiConfig,
 } from '../core/phone_ai_hub.js';
 import { runTownBatchRefresh } from './phone_town_batch.js';
+import { setPhoneVoiceScope, stopSpeaking } from '../core/phone_tts.js';
 import { openPhoneCallModal } from './phone_call_modal.js';
 import {
   createCountyPhoneController,
@@ -66,6 +68,23 @@ import {
   isCountyPhoneModel,
   listCountyGirlGallery,
 } from './phone_county_apps.js';
+import {
+  isUniversalThirdPartyModel, getUniversalDesktopApps, buildUniversalPhoneContext,
+  renderUniversalHome,
+  universalAppIcon,
+  renderUniversalApp,
+} from './phone_universal_apps.js';
+import {
+  clearArtWallpaperCache,
+  createArtWallpaperCanvas,
+  getOs83Theme,
+} from '../core/phone_art_themes.js';
+import { clearUniversalSocialSubState } from './phone_universal_social.js';
+import {
+  renderAppIconTile,
+  renderImmersiveDesktop,
+  renderImmersiveLockscreen,
+} from './phone_immersive_desktop.js';
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -126,37 +145,63 @@ export function createPhoneShell({
     if (node?.style) node.style[key] = val;
   }
 
-  function applyPhoneWindowAndTheme(unreadBadge = 0) {
+  function getCardThemeScope(model = cachedModel) {
+    const sess = model?.session || {};
+    const cardPart = String(sess.cardId || sess.instanceId || sess.avatar || '').trim();
+    if (!cardPart) return '';
+    return `${String(sess.userSpace || 'default')}::${cardPart}`;
+  }
+
+  function applyPhoneWindowAndTheme(unreadBadge = 0, model = cachedModel) {
     if (!overlayEl || !frameEl) return;
-    const tcfg = loadPhoneThemeConfig();
+    const scope = getCardThemeScope(model);
+    const tcfg = loadPhoneThemeConfig(scope);
+    const wpCfg = loadPhoneWallpaperConfig(scope);
+    const wpStyle = resolvePhoneWallpaperStyle(wpCfg);
     const wcfg = loadPhoneWindowConfig();
     const shapeObj = PHONE_ICON_SHAPES.find((s) => s.id === tcfg.iconShape) || PHONE_ICON_SHAPES[0];
+    const os83Hit = getOs83Theme(tcfg.presetId);
+    const desktopDark = wpStyle.desktopDark !== false;
+    const desktopInk = desktopDark ? '#ffffff' : (os83Hit && !os83Hit.desktopDark ? os83Hit.ink : '#192a25');
 
     if (frameEl.dataset) {
       frameEl.dataset.themeMode = tcfg.isLight ? 'light' : 'dark';
+      frameEl.dataset.os83Theme = os83Hit ? os83Hit.id : '';
+      frameEl.dataset.desktopDark = desktopDark ? '1' : '0';
       frameEl.dataset.iconStyle = tcfg.iconStyle || 'vivid';
       frameEl.dataset.iconShape = tcfg.iconShape || 'squircle';
+      frameEl.dataset.glassMode = (tcfg.glassEffect !== false && !tcfg.lowPowerMode) ? '1' : '0';
+      frameEl.dataset.lowPower = tcfg.lowPowerMode ? '1' : '0';
+      frameEl.dataset.desktopLayout = tcfg.desktopLayout || 'immersive';
+      frameEl.dataset.surface = surfaceState || 'home';
     }
     setCssVar(frameEl, '--jh-pt-accent', tcfg.accent);
     setCssVar(frameEl, '--jh-pt-frame-bg', tcfg.frameBg);
     setCssVar(frameEl, '--jh-pt-frame-border', tcfg.frameBorder);
     setCssVar(frameEl, '--jh-pt-screen-bg', tcfg.screenBg);
+    setCssVar(frameEl, '--jh-pt-paper', tcfg.paperBg || (tcfg.isLight ? '#f4f5f8' : '#1b1628'));
+    setCssVar(frameEl, '--jh-pt-tile', tcfg.tileBg || (tcfg.isLight ? '#ffffff' : '#2d2540'));
     setCssVar(frameEl, '--jh-pt-text', tcfg.textColor);
+    setCssVar(frameEl, '--jh-pt-sub', tcfg.subTextColor || (tcfg.isLight ? '#536271' : '#c9b8d2'));
+    setCssVar(frameEl, '--jh-pt-desktop-ink', desktopInk);
     setCssVar(frameEl, '--jh-pt-dock-bg', tcfg.dockBg);
     setCssVar(frameEl, '--jh-pt-frame-radius', `${tcfg.frameRadius}px`);
     setCssVar(frameEl, '--jh-pt-icon-radius', shapeObj.radius);
     setCssVar(frameEl, '--jh-pt-grid-cols', String(tcfg.gridCols || 4));
     setCssVar(frameEl, '--jh-pt-icon-scale', String(tcfg.iconScale || 1));
     setCssVar(frameEl, '--jh-pt-font-scale', String(tcfg.fontScale || 1));
+    setCssVar(frameEl, '--jh-pt-wp-brightness', String(wpStyle.brightness ?? 1));
 
     const narrow = isNarrowMobileViewport();
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+    const lightCls = tcfg.isLight ? ' is-light-theme' : '';
+    const immCls = tcfg.desktopLayout !== 'classic' ? ' is-os83-immersive' : '';
 
     if (narrow) {
       const mMode = wcfg.mobileMode || 'full';
       overlayEl.className = `jh-phone-overlay is-mobile-mode-${mMode}${mMode !== 'full' ? ' is-passthrough' : ''}`;
-      frameEl.className = `jh-phone-frame is-mobile-mode-${mMode}`;
+      frameEl.className = `jh-phone-frame is-mobile-mode-${mMode}${lightCls}${immCls}`;
       frameEl.hidden = mMode === 'pip';
       setStyle(frameEl, 'left', '');
       setStyle(frameEl, 'top', '');
@@ -191,11 +236,11 @@ export function createPhoneShell({
       if (wcfg.x !== null && wcfg.y !== null) {
         const cx = Math.min(Math.max(8, wcfg.x), Math.max(8, vw - clampedW - 8));
         const cy = Math.min(Math.max(8, wcfg.y), Math.max(8, vh - clampedH - 8));
-        frameEl.className = 'jh-phone-frame is-floating-pos';
+        frameEl.className = `jh-phone-frame is-floating-pos${lightCls}${immCls}`;
         setStyle(frameEl, 'left', `${cx}px`);
         setStyle(frameEl, 'top', `${cy}px`);
       } else {
-        frameEl.className = 'jh-phone-frame';
+        frameEl.className = `jh-phone-frame${lightCls}${immCls}`;
         setStyle(frameEl, 'left', '');
         setStyle(frameEl, 'top', '');
       }
@@ -252,6 +297,14 @@ export function createPhoneShell({
   let aiMomentsList = [];
 
   function toast(msg, kind = 'info') {
+    if (visible && frameEl && (kind === 'info' || kind === 'success')) {
+      const prev = frameEl.querySelector?.('.jh-phone-notice');
+      prev?.remove();
+      const notice = el('div', { className: 'jh-phone-notice', role: 'status', text: msg });
+      frameEl.appendChild(notice);
+      setTimeout(() => notice.remove(), 2300);
+      return;
+    }
     if (typeof onToast === 'function') onToast(msg, kind);
   }
 
@@ -266,6 +319,13 @@ export function createPhoneShell({
     api,
     onToast: toast,
     onFillInput: fillMainComposer,
+    onOpenHub: (tab) => { hide(); onOpenHub?.(tab || 'media'); },
+    onOpenApp: (appId) => {
+      activeAppId = appId || 'home';
+      activeThreadId = null;
+      surfaceState = activeAppId === 'home' ? 'home' : 'app';
+      if (cachedModel) renderScreen(cachedModel);
+    },
     onOpenWechatThread: async (threadId, recipientName) => {
       const previous=cachedModel;
       if(previous?.countyPhone?.social){
@@ -281,7 +341,9 @@ export function createPhoneShell({
       if (cachedModel) renderScreen(cachedModel);
     },
     onCloseApp: () => {
-      activeAppId = 'home';
+      const target = returnAppId || 'home';
+      returnAppId = null;
+      activeAppId = target;
       activeThreadId = null;
       if (cachedModel) renderScreen(cachedModel);
     },
@@ -379,7 +441,7 @@ export function createPhoneShell({
     // 1. PC 端拖动顶部栏移动小手机（含桌面、真微信、全屏相机与抖音直播顶栏）
     frameEl.addEventListener('pointerdown', (e) => {
       if (isNarrowMobileViewport()) return;
-      const topBar = e.target?.closest?.('.jh-phone-navbar, .jh-phone-statusbar, .jh-wx-topbar, .jh-cam-top, .jh-dy-top-overlay, .jh-dy-live-header');
+      const topBar = e.target?.closest?.('.jh-phone-navbar, .jh-phone-statusbar, .jh-os83-topbar, .jh-os83-app-head, .jh-wx-topbar, .jh-cam-top, .jh-dy-top-overlay, .jh-dy-live-header');
       if (!topBar) return;
       if (e.target?.closest?.('button, input, select, textarea, a') && !e.target?.closest?.('.jh-phone-statusbar')) return;
       const startX = e.clientX;
@@ -552,7 +614,8 @@ export function createPhoneShell({
       themeStudio = createPhoneThemeStudio({
         el,
         toast,
-        onChanged: () => applyPhoneWindowAndTheme(),
+        getCardScope: getCardThemeScope,
+        onChanged: () => applyPhoneWindowAndTheme(0, cachedModel),
       });
     }
     sheetHandleEl = el('div', {
@@ -579,11 +642,11 @@ export function createPhoneShell({
         type: 'button',
         className: 'jh-phone-pip-bubble',
         hidden: true,
-        title: '点此展开九号机，按住可拖动位置',
+        title: '点此展开随身设备，按住可拖动位置',
         onClick: (e) => e.stopPropagation(),
       },
       [
-        el('span', { className: 'jh-phone-pip-ico', text: '九' }),
+        el('span', { className: 'jh-phone-pip-ico', text: '机' }),
         el('span', { className: 'jh-phone-pip-badge', hidden: true, text: '0' }),
       ],
     );
@@ -624,6 +687,8 @@ export function createPhoneShell({
   }
 
   function navigateBack(model) {
+    const inline=frameEl?.querySelector('.jh8-inline[open]');
+    if(inline){inline.close();return true;}
     if (!model) return false;
     if (surfaceState === 'notification_shade') {
       surfaceState = activeAppId === 'home' ? 'home' : 'app';
@@ -738,10 +803,16 @@ export function createPhoneShell({
   }
 
   function getPhoneScopeKey(model) {
-    return (
-      model?.countyScope?.key
-      || `${model?.session?.cardId || 'jinhe.modern.county'}::${model?.session?.chatKey || 'default'}::${model?.session?.branchKey || 'main'}`
-    );
+    if (isUniversalThirdPartyModel(model)) {
+      const s = model?.session;
+      if (!s || s.cardId || !s.userSpace || !s.instanceId || !s.chatKey || !s.branchKey) return '';
+      return JSON.stringify(['u8', s.userSpace, s.instanceId, s.chatKey, s.branchKey]);
+    }
+    const ck = String(model?.countyScope?.key || '').trim();
+    if (ck) return ck;
+    const s = model?.session;
+    if (!s || !s.userSpace || !s.instanceId || !s.chatKey || !s.branchKey) return '';
+    return `${s.userSpace}::${s.instanceId}::${s.cardId || 'county'}::${s.chatKey}::${s.branchKey}`;
   }
 
   let centerTab='全部';
@@ -786,7 +857,7 @@ export function createPhoneShell({
   }
   function renderHeader(model, titleText, showBack) {
     const sb = model?.statusBar || {};
-    const tcfg = loadPhoneThemeConfig();
+    const tcfg = loadPhoneThemeConfig(getCardThemeScope(model));
     const wcfg = loadPhoneWindowConfig();
     const narrow = isNarrowMobileViewport();
     const st = loadPhoneSocialState(getPhoneScopeKey(model));
@@ -795,7 +866,7 @@ export function createPhoneShell({
     const modeLabel = narrow
       ? (wcfg.mobileMode === 'full' ? '半屏' : wcfg.mobileMode === 'sheet' ? '缩球' : '全屏')
       : (wcfg.passThrough ? '悬浮中' : '悬浮');
-    return el('div', { className: 'jh-phone-top' }, [
+    return el('div', { className: isUniversalThirdPartyModel(model) ? 'jh-phone-top jh-u8-top' : 'jh-phone-top' }, [
       el('button', {
         type: 'button',
         className: 'jh-phone-statusbar is-clickable',
@@ -823,7 +894,7 @@ export function createPhoneShell({
                 navigateBack(model);
               },
             })
-          : el('span', { className: 'jh-phone-nav-brand', text: tcfg.brandText || '九号机 OS 7.5' }),
+          : el('span', { className: 'jh-phone-nav-brand', text: tcfg.brandText || (isCountyPhoneModel(model) ? '九号机' : '金河 OS') }),
         el('span', { className: 'jh-phone-nav-title', text: titleText || '' }),
         el('div', { className: 'jh-phone-nav-actions' }, [
           !showBack
@@ -912,24 +983,116 @@ export function createPhoneShell({
   function renderHome(model) {
     const body = el('div', { className: 'jh-phone-body jh-phone-home' });
     const isCounty = isCountyPhoneModel(model);
-    const tcfg = loadPhoneThemeConfig();
+    const tcfg = loadPhoneThemeConfig(getCardThemeScope(model));
     const placeName = model?.statusBar?.placeName || '';
-    const heroBgUrl = isCounty ? resolveCountySceneBackdrop({ placeName: placeName || '解放路夜市' }) : '';
+    const modernCounty = isCounty && tcfg.desktopLayout !== 'classic';
+    if (modernCounty) body.classList.add('jh-county-home');
+    const heroBgUrl = isCounty && !modernCounty ? resolveCountySceneBackdrop({ placeName: placeName || '解放路夜市' }) : '';
     const cash = extractPlayerCashNumber(model);
 
-    if (tcfg.showHeroCard !== false) {
+    let countyToolsOpen = false;
+    const renderCountyToolsSlot = () => {
+      const box = el('div', { className: 'jh-county-tools-drawer', dataset: { countyTools: '1' } });
+      box.hidden = !countyToolsOpen;
       const aiCfg = loadPhoneAiConfig();
       const routeObj = PHONE_AI_ROUTE_MODES.find((m) => m.id === aiCfg.routeMode) || PHONE_AI_ROUTE_MODES[0];
+      box.appendChild(
+        el('div', { className: 'jh-gp-pills' }, [
+          el('button', {
+            type: 'button',
+            className: 'jh-phone-hero-pill',
+            style: 'cursor:pointer;border:1px solid rgba(255,130,178,0.55);background:rgba(255,71,133,0.22);color:#fff;',
+            text: townBatchBusy ? '全城生成中…' : '✨ 刷全城7平台',
+            disabled: townBatchBusy,
+            title: '只发 1 次模型请求，同时更新朋友圈/微博/贴吧/小红书/X/Ins/JinheHub 联动热点',
+            onClick: async () => {
+              if (townBatchBusy) return;
+              townBatchBusy = true;
+              renderScreen(model);
+              try {
+                await runTownBatchRefresh({
+                  api,
+                  scopeKey: getPhoneScopeKey(model),
+                  placeName: placeName || '金河县',
+                  onToast: toast,
+                });
+              } finally {
+                townBatchBusy = false;
+                if (visible) renderScreen(model);
+              }
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'jh-phone-hero-pill',
+            style: 'cursor:pointer;',
+            text: `AI:${routeObj.short}`,
+            title: `当前 AI 路由：${routeObj.label}（点击去设置切换）`,
+            onClick: () => {
+              activeAppId = 'settings';
+              surfaceState = 'app';
+              renderScreen(model);
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'jh-phone-hero-pill',
+            style: 'cursor:pointer;',
+            text: '8.5三屏桌面',
+            title: '打开九号机 8.5 三屏生活桌面（日常 / 社交娱乐 / 我的应用）',
+            onClick: () => {
+              activeAppId = 'app_v85_desktop';
+              surfaceState = 'app';
+              renderScreen(model);
+            },
+          }),
+        ]),
+      );
+      if (model?.socialDesktopEnabled && typeof api?.phone?.setDesktopLayout === 'function') {
+        const curLayout = model?.desktopLayout === 'standalone' ? 'standalone' : 'grouped';
+        box.appendChild(
+          el('div', { className: 'jh-phone-mode-bar', dataset: { phoneLayoutBar: '1' } }, [
+            el('span', { text: '桌面模式' }),
+            el('div', { className: 'jh-phone-mode-seg' }, [
+              el('button', {
+                type: 'button',
+                className: `jh-phone-mode-btn${curLayout === 'grouped' ? ' is-active' : ''}`,
+                text: '分类精简',
+                onClick: async () => {
+                  await api.phone.setDesktopLayout('grouped');
+                  const nextModel = await fetchModel();
+                  if (nextModel) renderScreen(nextModel);
+                },
+              }),
+              el('button', {
+                type: 'button',
+                className: `jh-phone-mode-btn${curLayout === 'standalone' ? ' is-active' : ''}`,
+                text: '独立图标',
+                onClick: async () => {
+                  await api.phone.setDesktopLayout('standalone');
+                  const nextModel = await fetchModel();
+                  if (nextModel) renderScreen(nextModel);
+                },
+              }),
+            ]),
+          ]),
+        );
+      }
+      return box;
+    };
+    const countyToolsBox = isCounty ? renderCountyToolsSlot() : null;
+
+    if (tcfg.showHeroCard !== false) {
       const hero = el('div', { className: `jh-phone-hero${heroBgUrl ? ' has-scene' : ''}` }, [
-        heroBgUrl ? el('img', { src: heroBgUrl, alt: placeName || '金河夜景', className: 'jh-phone-hero-bg' }) : null,
+        heroBgUrl ? el('img', { src: heroBgUrl, alt: placeName || '金河夜景', className: 'jh-phone-hero-bg', onError: e => e.target.remove() }) : null,
         el('div', { className: 'jh-phone-hero-inner' }, [
-          el('div', { className: 'jh-phone-hero-title', text: tcfg.brandText || model?.contract?.deviceTitle || model?.profile?.title || '九号随身机' }),
+          el('div', { className: 'jh-phone-hero-title', text: modernCounty ? model?.statusBar?.timeText || '九号机' : tcfg.brandText || model?.contract?.deviceTitle || model?.profile?.title || '九号随身机' }),
           el('div', {
             className: 'jh-phone-hero-sub',
-            text: [model?.profile?.subtitle, placeName].filter(Boolean).join(' · ') || '金河宇宙通用随身终端',
+            text: [model?.profile?.subtitle, placeName].filter(Boolean).join(' · ') || '随身终端',
           }),
           el('div', { className: 'jh-phone-hero-stats' }, [
-            el('span', { className: 'jh-phone-hero-pill', text: `🕒 ${model?.statusBar?.timeText || '此刻'}` }),
+            !modernCounty && el('span', { className: 'jh-phone-hero-pill', text: `🕒 ${model?.statusBar?.timeText || '此刻'}` }),
             cash !== null ? el('span', { className: 'jh-phone-hero-pill is-gold', text: `¥ ${cash}` }) : null,
             Array.isArray(model?.contacts) && model.contacts.filter((c) => c.present).length > 0
               ? el('span', { className: 'jh-phone-hero-pill', text: `在场 ${model.contacts.filter((c) => c.present).length} 人` })
@@ -938,39 +1101,12 @@ export function createPhoneShell({
               ? el('button', {
                   type: 'button',
                   className: 'jh-phone-hero-pill',
-                  style: 'cursor:pointer;border:1px solid rgba(255,130,178,0.55);background:rgba(255,71,133,0.22);color:#fff;',
-                  text: townBatchBusy ? '全城生成中…' : '✨ 刷全城7平台(1次AI)',
-                  disabled: townBatchBusy,
-                  title: '只发 1 次模型请求，同时更新朋友圈/微博/贴吧/小红书/X/Ins/JinheHub 联动热点',
-                  onClick: async () => {
-                    if (townBatchBusy) return;
-                    townBatchBusy = true;
-                    renderScreen(model);
-                    try {
-                      await runTownBatchRefresh({
-                        api,
-                        scopeKey: getPhoneScopeKey(model),
-                        placeName: placeName || '金河县',
-                        onToast: toast,
-                      });
-                    } finally {
-                      townBatchBusy = false;
-                      if (visible) renderScreen(model);
-                    }
-                  },
-                })
-              : null,
-            isCounty
-              ? el('button', {
-                  type: 'button',
-                  className: 'jh-phone-hero-pill',
                   style: 'cursor:pointer;',
-                  text: `AI:${routeObj.short}`,
-                  title: `当前 AI 路由：${routeObj.label}（点击去设置切换）`,
+                  text: '··· 快捷',
+                  title: '展开全城刷新、AI 路由与桌面排布',
                   onClick: () => {
-                    activeAppId = 'settings';
-                    surfaceState = 'app';
-                    renderScreen(model);
+                    countyToolsOpen = !countyToolsOpen;
+                    if (countyToolsBox) countyToolsBox.hidden = !countyToolsOpen;
                   },
                 })
               : null,
@@ -978,6 +1114,7 @@ export function createPhoneShell({
         ]),
       ]);
       body.appendChild(hero);
+      if (countyToolsBox) body.appendChild(countyToolsBox);
     }
 
     const notif = model?.inbox?.latestNotification;
@@ -1008,7 +1145,7 @@ export function createPhoneShell({
       );
     }
 
-    if (model?.socialDesktopEnabled && typeof api?.phone?.setDesktopLayout === 'function') {
+    if (!isCounty && model?.socialDesktopEnabled && typeof api?.phone?.setDesktopLayout === 'function') {
       const curLayout = model?.desktopLayout === 'standalone' ? 'standalone' : 'grouped';
       body.appendChild(
         el('div', { className: 'jh-phone-mode-bar', dataset: { phoneLayoutBar: '1' } }, [
@@ -1087,21 +1224,38 @@ export function createPhoneShell({
       }));
       const storeApp = extraOs7Apps.find((a) => a.id === 'os7_store')
         || baseApps.find((a) => a.id === 'os7_store')
-        || { id: 'os7_store', title: '应用工坊', icon: '🛍️', badge: 0, builtIn: true };
+        || { id: 'os7_store', title: '应用商店', icon: '🛍️', badge: 0, builtIn: true };
 
+      const v85LifeExtras = [
+        { id: 'u8_scout', title: '星探', icon: '🌟', builtIn: true },
+        { id: 'app_calendar', title: '日历', icon: '📅', builtIn: true },
+        { id: 'app_notes', title: '备忘录', icon: '📝', builtIn: true },
+        { id: 'app_search', title: '全机搜索', icon: '🔎', builtIn: true },
+        { id: 'app_undercover', title: '谁是卧底', icon: '🎭', builtIn: true },
+      ];
       const flatApps = [
         ...countyExtra.filter((a) => ['app_weibo', 'app_tieba', 'app_xhs', 'app_meituan'].includes(a.id)),
-        { ...storeApp, title: '应用工坊', icon: storeApp.icon || '🛍️' },
+        { ...storeApp, title: '应用商店', icon: storeApp.icon || '🛍️' },
         ...countyExtra.filter((a) => ['app_twitter', 'app_ins', 'app_porn', 'app_jianghu'].includes(a.id)),
         ...baseApps.filter((a) => a.id === 'map'),
-        ...countyExtra.filter((a) => a.id === 'app_var_console'),
+        ...v85LifeExtras,
         ...baseApps.filter((a) => a.id === 'settings' || a.id.startsWith('custom:')),
         ...customMarketTiles,
       ];
 
       const flatGrid = el('div', { className: 'jh-phone-app-grid is-flat-desktop', dataset: { flatDesktop: '1' } });
-      for (const app of flatApps) {
-        if (app.id === 'map') {
+      for (const [tileIndex, app] of flatApps.entries()) {
+        if (modernCounty) {
+          flatGrid.appendChild(renderAppIconTile(app, tcfg, {
+            tileIndex, badgeCount: app.badge,
+            onClick: () => {
+              activeAppId = app.id;
+              activeThreadId = null;
+              surfaceState = 'app';
+              renderScreen(model);
+            },
+          }));
+        } else if (app.id === 'map') {
           const mapOv = tcfg.appOverrides?.map || null;
           flatGrid.appendChild(
             el('button', {
@@ -1109,9 +1263,10 @@ export function createPhoneShell({
               className: 'jh-phone-app-tile',
               dataset: { phoneApp: 'map' },
               onClick: () => {
-                if(typeof onOpenSidePane==='function'){
-                  hide();onOpenSidePane('atlas');
-                }else{activeAppId='map';renderScreen(model);}
+                activeAppId = 'map';
+                activeThreadId = null;
+                surfaceState = 'app';
+                renderScreen(model);
               },
             }, [
               el('span', {
@@ -1365,6 +1520,7 @@ export function createPhoneShell({
             text: '📞 语音/视频通话',
             onClick: () => {
               openPhoneCallModal(screenEl || frameEl, {
+                county: isCountyPhoneModel(model),
                 api,
                 actorId: thread.title,
                 actorName: thread.title,
@@ -1692,6 +1848,18 @@ export function createPhoneShell({
     return body;
   }
 
+  let activeMomentsTopic = '全部';
+  const MOMENTS_TOPIC_KEYWORDS = {
+    '破防瞬间': ['破防', '崩溃', '无语', '离谱', '气死', 'emo', '哭'],
+    '晒物晒生活': ['买了', '入手', '新买', '晒', '穿搭', '开箱', '收到', '包包', '手机'],
+    '深夜心事': ['深夜', '睡不着', '失眠', '夜里', '凌晨', '想你', '心事', '孤独'],
+    '感情线': ['喜欢', '约会', '牵手', '心动', '对象', '暧昧', '表白', '想见'],
+    '求助提问': ['求助', '请问', '怎么', '推荐', '有谁知道', '帮帮', '怎么办', '？'],
+    '吃喝玩乐': ['烧烤', '奶茶', '火锅', '喝酒', '夜市', '逛街', 'KTV', '宵夜', '好吃'],
+    '抽象发疯': ['发疯', '抽象', '哈哈哈哈', '绷不住', '笑死', '沙雕', '整活'],
+    '工作与排班': ['上班', '排班', '加班', '下班', '老板', '打工', '发工资', '值班'],
+  };
+
   function renderMomentsApp(model) {
     const body = el('div', { className: 'jh-phone-body jh-wx-moments-page' });
     const isCounty = isCountyPhoneModel(model);
@@ -1776,27 +1944,58 @@ export function createPhoneShell({
       ]),
     );
 
+    const buzzBarSlot = el('div', { className: 'jh-v85-buzz-slot' });
+    body.appendChild(buzzBarSlot);
+    loadV85Views().then(({ renderV85BuzzTopicBar }) => {
+      if (!buzzBarSlot.isConnected || typeof renderV85BuzzTopicBar !== 'function') return;
+      buzzBarSlot.replaceChildren(renderV85BuzzTopicBar({
+        el,
+        activeTopic: activeMomentsTopic,
+        onSelectTopic: (topic) => {
+          activeMomentsTopic = topic || '全部';
+          renderScreen(model);
+        },
+      }));
+    }).catch(() => {});
+
     const persistedMoments = loadPhoneSocialState(getPhoneScopeKey(model)).moments?.aiPosts || [];
     const seenM = new Set();
-    const moments = [...aiMomentsList, ...persistedMoments, ...parsedChatMoments, ...baseMoments].filter((m) => {
+    const allMoments = [...aiMomentsList, ...persistedMoments, ...parsedChatMoments, ...baseMoments].filter((m) => {
       const k = m?.id || `${m?.author}:${m?.content}`;
       if (seenM.has(k)) return false;
       seenM.add(k);
       return true;
     });
+    const moments = activeMomentsTopic === '全部'
+      ? allMoments
+      : allMoments.filter((m) => {
+          if (m?.topic === activeMomentsTopic) return true;
+          const hay = `${m?.title || ''} ${m?.content || ''}`;
+          const kws = MOMENTS_TOPIC_KEYWORDS[activeMomentsTopic] || [];
+          return kws.some((kw) => hay.includes(kw));
+        });
     if (moments.length === 0) {
       body.appendChild(
         el('div', { className: 'jh-phone-empty' }, [
-          el('p', { text: '朋友圈暂无新动态。点击上方「✨ AI刷新朋友圈」让角色结合最近剧情发真实朋友圈，或去「世间听风」查看。' }),
-          el('button', {
-            type: 'button',
-            className: 'jh-btn jh-btn-xs jh-btn-ghost',
-            text: '打开世间听风',
-            onClick: () => {
-              hide();
-              onOpenSidePane?.('wind');
-            },
-          }),
+          el('p', { text: activeMomentsTopic === '全部'
+            ? '朋友圈暂无新动态。点击上方「✨ AI刷新朋友圈」让角色结合最近剧情发真实朋友圈，或去「世间听风」查看。'
+            : `「${activeMomentsTopic}」分类下暂无动态，可切换回全部或点击上方刷新。` }),
+          activeMomentsTopic !== '全部'
+            ? el('button', {
+                type: 'button',
+                className: 'jh-btn jh-btn-xs jh-btn-primary',
+                text: '查看全部朋友圈',
+                onClick: () => { activeMomentsTopic = '全部'; renderScreen(model); },
+              })
+            : el('button', {
+                type: 'button',
+                className: 'jh-btn jh-btn-xs jh-btn-ghost',
+                text: '打开世间听风',
+                onClick: () => {
+                  hide();
+                  onOpenSidePane?.('wind');
+                },
+              }),
         ]),
       );
       return body;
@@ -1977,23 +2176,40 @@ export function createPhoneShell({
     return body;
   }
 
+  let v85ViewsPromise = null;
+  function loadV85Views() {
+    if (!v85ViewsPromise) v85ViewsPromise = import('./phone_v85_views.js');
+    return v85ViewsPromise;
+  }
+
   function renderMapApp(model) {
-    const body = el('div', { className: 'jh-phone-body' });
-    body.appendChild(
+    const body = el('div', { className: 'jh-phone-body', dataset: { inShellMap: '1' } });
+    const mapSlot = el('div', { className: 'jh-v85-slot' }, [
       el('div', { className: 'jh-phone-moment-card' }, [
         el('strong', { text: `当前定位：${model?.statusBar?.placeName || '金河地界'}` }),
-        el('p', { className: 'jh-phone-moment-body', text: '复用金河宇宙插件万世舆图底座，支持 2.5D 街区与全球航线联动。' }),
-        el('button', {
-          type: 'button',
-          className: 'jh-btn jh-btn-xs jh-btn-primary',
-          text: '展开完整万世舆图',
-          onClick: () => {
-            if(typeof onOpenSidePane==='function'){hide();onOpenSidePane('atlas');}
-            else toast('请在插件主界面打开万世舆图','info');
-          },
-        }),
+        el('p', { className: 'jh-phone-moment-body', text: '手机壳内导航地图（共用万世舆图底座），正在载入附近地点…' }),
       ]),
-    );
+    ]);
+    body.appendChild(mapSlot);
+    loadV85Views().then(({ renderV85InShellMapView }) => {
+      if (!mapSlot.isConnected) return;
+      const view = renderV85InShellMapView({
+        el,
+        model,
+        onShareToWechat: (summary) => {
+          fillMainComposer?.(`[位置] ${summary.placeName}`);
+        },
+        onDraftToStory: (draftText) => {
+          fillMainComposer?.(draftText);
+        },
+        onOpenWorldMap: typeof onOpenSidePane === 'function'
+          ? () => { hide(); onOpenSidePane('atlas'); }
+          : null,
+        toast,
+      });
+      while (mapSlot.firstChild) mapSlot.removeChild(mapSlot.firstChild);
+      mapSlot.appendChild(view);
+    }).catch(() => {});
     os7Apps.renderOs7MapAddon(model, body);
     return body;
   }
@@ -2003,7 +2219,8 @@ export function createPhoneShell({
       themeStudio = createPhoneThemeStudio({
         el,
         toast,
-        onChanged: () => applyPhoneWindowAndTheme(),
+        getCardScope: getCardThemeScope,
+        onChanged: () => applyPhoneWindowAndTheme(0, cachedModel),
       });
     }
     const eff = buildEffectiveMarketModel(model, getPhoneScopeKey(model));
@@ -2013,10 +2230,57 @@ export function createPhoneShell({
   let settingsPromptTarget = 'global';
 
   function renderSettingsApp(model) {
-    const body = el('div', { className: 'jh-phone-body' });
+    let body = el('div', { className: 'jh-phone-body' });
     const scopeKey = getPhoneScopeKey(model);
     const st = loadPhoneSocialState(scopeKey);
     const isCounty = isCountyPhoneModel(model);
+    const v85SettingsSlot = el('div', { className: 'jh-v85-slot' });
+    body.appendChild(v85SettingsSlot);
+    body.appendChild(el('button', {type:'button',className:'jh-btn jh-btn-primary',
+      text:'AI 输入与输出 · 全局设置',
+      onClick:async()=> (await import('./generation_settings.js')).openGenerationSettings(api)}));
+    loadV85Views().then(({ renderV85SettingsPanel }) => {
+      if (!v85SettingsSlot.isConnected) return;
+      const panel = renderV85SettingsPanel({
+        el,
+        model,
+        scopeKey,
+        onJumpToHub: (jump) => {
+          if (typeof onOpenSidePane === 'function') {
+            hide();
+            onOpenSidePane('settings', jump);
+          } else {
+            toast(`请在大中枢设置「${jump.reason || jump.hubTarget}」，完成后返回随身机`, 'info');
+          }
+        },
+        onOpenWallpaper: () => {
+          activeAppId = 'wallpaper';
+          surfaceState = 'app';
+          renderScreen(model);
+        },
+        onOpenSetting: (sec) => {
+          if (sec?.id === 'hub_shortcuts' && typeof onOpenSidePane === 'function') {
+            hide();
+            onOpenSidePane('settings');
+            return;
+          }
+          legacyDetails.open = true;
+          legacyDetails.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+          toast(`已展开「${sec?.label || '相关设置'}」对应的本机配置项`, 'info');
+        },
+        toast,
+      });
+      while (v85SettingsSlot.firstChild) v85SettingsSlot.removeChild(v85SettingsSlot.firstChild);
+      v85SettingsSlot.appendChild(panel);
+    }).catch(() => {});
+    const legacyDetails = el('details', { className: 'jh-v85-card jh-v85-legacy-settings', dataset: { legacySettings: '1' } }, [
+      el('summary', { className: 'jh-v85-section-title', text: '展开高级与旧版兼容设置（变量台/提示词/路由）' }),
+    ]);
+    const legacyHost = el('div', { className: 'jh-v85-legacy-body' });
+    legacyDetails.appendChild(legacyHost);
+    body.appendChild(legacyDetails);
+    const rootBody = body;
+    body = legacyHost;
     if(isCounty){
       const scope=model.countyScope?.stamp;
       const mode=loadPhoneAiConfig().routeMode;
@@ -2052,34 +2316,36 @@ export function createPhoneShell({
       }).catch(()=>{rows.textContent='未能读取配置，仍可使用下面的原设置。';});
     }
     const curWp = resolvePhoneWallpaperStyle();
-    const curTheme = loadPhoneThemeConfig();
+    const curTheme = loadPhoneThemeConfig(getCardThemeScope(model));
 
-    const curDialect = api?.countyControl?.getDialogueLanguage?.()?.data?.mode || 'bilingual';
-    body.appendChild(el('div', { className: 'jh-phone-section-title', text: '对白口吻 · 方言 / 全员说普通话' }));
-    body.appendChild(
-      el('div', { className: 'jh-gp-pills', dataset: { phoneDialectBar: '1' } }, [
-        { id: 'mandarin', label: '全员说普通话' },
-        { id: 'bilingual', label: '方言＋普通话意译' },
-        { id: 'dialect', label: '纯方言原声' },
-      ].map((opt) =>
-        el('button', {
-          type: 'button',
-          className: `jh-gp-pill${curDialect === opt.id ? ' is-active' : ''}`,
-          dataset: { phoneDialectOpt: opt.id },
-          text: opt.label,
-          onClick: async () => {
-            const res = await api?.countyControl?.setDialogueLanguage?.({ mode: opt.id });
-            if (res?.ok) {
-              toast(`已切换对白口吻：${opt.label}（主剧情与手机聊天立即生效）`, 'info');
-              renderScreen(model);
-            }
-          },
-        }),
-      )),
-    );
+    if (isCounty) {
+      const curDialect = api?.countyControl?.getDialogueLanguage?.()?.data?.mode || 'bilingual';
+      body.appendChild(el('div', { className: 'jh-phone-section-title', text: '对白口吻 · 方言 / 全员说普通话' }));
+      body.appendChild(
+        el('div', { className: 'jh-gp-pills', dataset: { phoneDialectBar: '1' } }, [
+          { id: 'mandarin', label: '全员说普通话' },
+          { id: 'bilingual', label: '方言＋普通话意译' },
+          { id: 'dialect', label: '纯方言原声' },
+        ].map((opt) =>
+          el('button', {
+            type: 'button',
+            className: `jh-gp-pill${curDialect === opt.id ? ' is-active' : ''}`,
+            dataset: { phoneDialectOpt: opt.id },
+            text: opt.label,
+            onClick: async () => {
+              const res = await api?.countyControl?.setDialogueLanguage?.({ mode: opt.id });
+              if (res?.ok) {
+                toast(`已切换对白口吻：${opt.label}（主剧情与手机聊天立即生效）`, 'info');
+                renderScreen(model);
+              }
+            },
+          }),
+        )),
+      );
+    }
 
     const curAiCfg = loadPhoneAiConfig();
-    body.appendChild(el('div', { className: 'jh-phone-section-title', text: '九号机 AI 路由与额度中心（全局总闸）' }));
+    body.appendChild(el('div', { className: 'jh-phone-section-title', text: isCounty ? '九号机 AI 路由与额度中心（全局总闸）' : '随身工具 AI 路由与额度中心' }));
     body.appendChild(
       el('div', { className: 'jh-gp-pills', dataset: { phoneAiRouteBar: '1' } }, PHONE_AI_ROUTE_MODES.map((opt) =>
         el('button', {
@@ -2114,6 +2380,33 @@ export function createPhoneShell({
       body.appendChild(wbBox);
       import('./phone_wb_settings.js').then((m) => m.mountPhoneWorldbookSettingsSection({ container: wbBox, api, onToast: toast })).catch(() => {});
     }
+    body.appendChild(el('div', { className: 'jh-phone-section-title', text: '🔊 语音朗读（TTS · 微信语音 / 实时通话 / 抖音直播）' }));
+    const ttsHost = el('div', { className: 'jh-phone-tts-host', dataset: { phoneTtsHost: '1' } });
+    const ttsToggleBtn = el('button', {
+      type: 'button',
+      className: 'jh-btn jh-btn-sm',
+      text: '🔊 展开语音朗读（TTS）配置与角色声线绑定',
+      onClick: async () => {
+        if (ttsHost.dataset.loaded === '1') {
+          ttsHost.hidden = !ttsHost.hidden;
+          ttsToggleBtn.textContent = ttsHost.hidden ? '🔊 展开语音朗读（TTS）配置与角色声线绑定' : '收起语音朗读（TTS）配置';
+          return;
+        }
+        ttsHost.textContent = '正在加载语音朗读配置…';
+        ttsHost.hidden = false;
+        try {
+          const mod = await import('./phone_tts_settings.js');
+          const actors = (model?.countyPhone?.people || []).map((p) => p?.name).filter(Boolean);
+          ttsHost.replaceChildren(mod.renderPhoneTtsSettingsCard({ actors, onToast: toast }));
+          ttsHost.dataset.loaded = '1';
+          ttsToggleBtn.textContent = '收起语音朗读（TTS）配置';
+        } catch {
+          ttsHost.textContent = '语音朗读配置加载失败';
+        }
+      },
+    });
+    ttsHost.hidden = true;
+    body.appendChild(el('div', { className: 'jh-phone-card' }, [ttsToggleBtn, ttsHost]));
     if (isCounty) {
       body.appendChild(
         el('button', {
@@ -2456,7 +2749,7 @@ export function createPhoneShell({
         ),
       );
     }
-    return body;
+    return rootBody;
   }
 
   function renderCustomApp(model, app) {
@@ -2482,20 +2775,227 @@ export function createPhoneShell({
   }
 
   let phoneStamp;
+  let lastScopeKey = '';
+  let returnAppId = null;
+  const PLATFORM_IM_IDS = new Set(['qq', 'wechat', 'line', 'sms', 'email']);
+
+  // OS 8.3 · P3.1：独立平台页。五类通信进入按平台过滤的会话列表与消息详情；
+  // 其余平台进入真实 feedItems 动态卡片（展示条目正文、发送人、内联令牌与统计），不再只显示标题摘要。
+  function renderPlatformRoute(model, appMeta, appId) {
+    const single = appId.startsWith('platform:') ? appId.slice('platform:'.length) : '';
+    const targetPlatforms = single ? [single] : (appMeta?.platforms || []);
+    const title = appMeta?.title || single || '平台';
+    const wrap = el('div', { className: 'jh-phone-body jh-phone-moments jh-phone-platform-app' });
+
+    if (single && PLATFORM_IM_IDS.has(single)) {
+      const allThreads = (model?.inbox?.threads || []).filter((t) => (t.platformId || 'wechat') === single);
+      if (activeThreadId) {
+        const thread = allThreads.find((t) => t.threadId === activeThreadId) || null;
+        if (thread) {
+          wrap.appendChild(
+            el('div', { className: 'jh-phone-row-title-line jh-phone-thread-head' }, [
+              el('button', {
+                type: 'button',
+                className: 'jh-btn jh-btn-xs jh-btn-ghost',
+                text: '‹ 会话列表',
+                onClick: () => { activeThreadId = null; renderScreen(model); },
+              }),
+              el('strong', { text: thread.title || '会话' }),
+              single === 'email'
+                ? el('button', {
+                    type: 'button',
+                    className: 'jh-btn jh-btn-xs jh-btn-ghost',
+                    text: '↩ 回复全部（填入主剧情）',
+                    onClick: () => {
+                      fillMainComposer(`（我打开邮箱，就「${thread.title || '这封邮件'}」回复了邮件里的全部收件人，正文如下：）`);
+                      toast('已生成回复草稿并填入主剧情输入框，尚未发送', 'info');
+                    },
+                  })
+                : null,
+            ]),
+          );
+          const list = el('div', { className: 'jh-phone-msg-list' });
+          for (const msg of thread.messages || []) {
+            // OS 8.3 · P3.1/P4：短信按发件人归类后，游戏取件码可一键复制（只读正文，不触发任何短信/模型请求）。
+            const smsCode = single === 'sms'
+              ? ((String(msg.text || '').match(/取件码\s*[:：]?\s*([A-Za-z0-9-]{3,})/) || [])[1] || '')
+              : '';
+            list.appendChild(
+              el('div', { className: `jh-phone-bubble${msg.isSelf ? ' is-self' : ''}` }, [
+                el('div', {
+                  className: 'jh-phone-bubble-sender',
+                  text: `${msg.sender || ''}${Number.isFinite(Number(msg.floorId)) ? ` · 第${Number(msg.floorId) + 1}楼` : ''}`,
+                }),
+                el('div', { className: 'jh-phone-bubble-text', text: msg.text || '' }),
+                (msg.tokens || []).length > 0
+                  ? el('div', { className: 'jh-phone-row-sub', text: msg.tokens.map((t) => t.raw || `[${t.rawKind || t.kind}]`).join(' ') })
+                  : null,
+                smsCode
+                  ? el('button', {
+                      type: 'button',
+                      className: 'jh-btn jh-btn-xs',
+                      dataset: { smsCodeCopy: smsCode },
+                      text: `📋 复制取件码 ${smsCode}`,
+                      onClick: async () => {
+                        try {
+                          await navigator.clipboard.writeText(smsCode);
+                          toast(`已复制取件码 ${smsCode}`, 'info');
+                        } catch {
+                          toast(`取件码：${smsCode}`, 'info');
+                        }
+                      },
+                    })
+                  : null,
+              ]),
+            );
+          }
+          if ((thread.messages || []).length === 0) {
+            wrap.appendChild(el('div', { className: 'jh-phone-empty', text: '这个会话还没有可显示的消息。' }));
+          }
+          wrap.appendChild(list);
+          return { titleText: thread.title || title, node: wrap };
+        }
+        activeThreadId = null;
+      }
+      if (allThreads.length === 0) {
+        wrap.appendChild(el('div', { className: 'jh-phone-empty', text: `${title} 暂无会话。正文里出现 [${title}｜会话名] 或 <${single}> 通讯块后，会按平台进入这里。` }));
+      }
+      for (const t of allThreads) {
+        wrap.appendChild(
+          el('button', {
+            type: 'button',
+            className: 'jh-phone-moment-card jh-phone-thread-row',
+            onClick: () => {
+              activeThreadId = t.threadId;
+              try {
+                api?.phone?.markThreadRead?.({ threadId: t.threadId, lastReadFloorId: t.lastFloorId || 0, lastReadSeq: t.lastSeq || 0 });
+              } catch {}
+              renderScreen(model);
+            },
+          }, [
+            el('div', { className: 'jh-phone-moment-head' }, [
+              el('strong', { text: t.title || '会话' }),
+              t.unreadCount > 0 ? el('span', { className: 'jh-phone-app-badge', text: String(Math.min(99, t.unreadCount)) }) : el('span', { text: t.kind === 'group' ? '群聊' : '私聊' }),
+            ]),
+            el('div', { className: 'jh-phone-moment-body', text: t.preview || '' }),
+          ]),
+        );
+      }
+      return { titleText: title, node: wrap };
+    }
+
+    const feedList = (model?.feedItems || []).filter((it) => targetPlatforms.includes(it.platformId));
+    if (!single && targetPlatforms.length > 0) {
+      const index = el('div', { className: 'jh-phone-platform-index' });
+      for (const pid of targetPlatforms) {
+        const sample = (model?.feedItems || []).find((it) => it.platformId === pid);
+        index.appendChild(
+          el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: sample?.platformLabel || pid,
+            onClick: () => { activeAppId = `platform:${pid}`; activeThreadId = null; renderScreen(model); },
+          }),
+        );
+      }
+      wrap.appendChild(index);
+      // 淘货生活 / 影音订阅合并入口：通讯平台走会话索引，不把私聊塞进动态流。
+      for (const pid of targetPlatforms.filter((id) => PLATFORM_IM_IDS.has(id))) {
+        index.appendChild(
+          el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs',
+            text: (model?.apps || []).find((a) => a.id === `platform:${pid}`)?.title || pid,
+            onClick: () => { activeAppId = `platform:${pid}`; activeThreadId = null; renderScreen(model); },
+          }),
+        );
+      }
+    }
+    if (feedList.length === 0) {
+      wrap.appendChild(el('div', { className: 'jh-phone-empty', text: `${title} 暂无已解析的动态。正文里出现 [平台｜标题] 卡片后，会进入这里。` }));
+    }
+    for (const item of feedList) {
+      const card = el('div', { className: 'jh-phone-moment-card' }, [
+        el('div', { className: 'jh-phone-moment-head' }, [
+          el('strong', { text: item.title || item.platformLabel || title }),
+          el('span', { text: item.platformLabel || item.platformId || '' }),
+        ]),
+      ]);
+      if (item.subtitle) card.appendChild(el('div', { className: 'jh-phone-row-sub', text: item.subtitle }));
+      const block = item.block || null;
+      if (block && Array.isArray(block.entries) && block.entries.length > 0) {
+        for (const entry of block.entries) {
+          if (entry.type === 'entry') {
+            const line = el('div', { className: 'jh-phone-feed-entry' }, [
+              entry.sender ? el('strong', { text: entry.isSelf ? '我' : entry.sender }) : null,
+              el('span', { text: ` ${entry.text || ''}` }),
+            ]);
+            for (const tok of entry.tokens || []) {
+              line.appendChild(el('div', { className: 'jh-phone-row-sub', text: tok.raw || `[${tok.rawKind || tok.kind}]` }));
+            }
+            if (entry.likeCount) line.appendChild(el('div', { className: 'jh-phone-row-sub', text: `赞 ${entry.likeCount}` }));
+            card.appendChild(line);
+          } else if (entry.type === 'stats' && Array.isArray(entry.stats)) {
+            card.appendChild(el('div', { className: 'jh-phone-row-sub', text: entry.stats.map((s) => `${s.key || ''} ${s.value || ''}`.trim()).join(' · ') }));
+          }
+        }
+      } else {
+        card.appendChild(el('div', { className: 'jh-phone-moment-body', text: item.preview || '' }));
+      }
+      if (Array.isArray(item.metaStats) && item.metaStats.length > 0) {
+        card.appendChild(el('div', { className: 'jh-phone-row-sub', text: item.metaStats.map((s) => `${s.key || ''} ${s.value || ''}`.trim()).join(' · ') }));
+      }
+      wrap.appendChild(card);
+    }
+    return { titleText: title, node: wrap };
+  }
+
   function renderScreen(model) {
+    if (!model) return;
+    const NATIVE_SHARED_U8 = new Set(['u8_scout', 'u8_peek', 'u8_wardrobe']);
+    const isNativeSharedU8 = NATIVE_SHARED_U8.has(activeAppId) && !isUniversalThirdPartyModel(model);
+    const nativePeople = isNativeSharedU8
+      ? (model?.countyPhone?.people || model?.contacts || [])
+          .filter((p) => p && p.name && !p.blocked)
+          .map((p) => ({ id: p.id || `native:${p.name}`, name: p.name, role: p.role || '卡内熟人', avatar: p.avatar || resolveCountyBuiltinPortrait(p.name) || '' }))
+      : [];
+    const uctx = (isUniversalThirdPartyModel(model) || isNativeSharedU8)
+      ? buildUniversalPhoneContext(model, { allowNative: isNativeSharedU8, nativePeople })
+      : null;
+    if (uctx) {
+      if (!uctx.isCurrent()) return;
+      const allowed = getUniversalDesktopApps(uctx);
+      if (!allowed.length) { hide(); return; }
+      const isExtraApp = ['wallpaper', 'u8_peek', 'u8_weibo', 'u8_xhs', 'u8_forum', 'u8_shop', 'u8_scout', 'u8_wardrobe', 'u8_assistant'].includes(activeAppId);
+      if (activeAppId !== 'home' && !isExtraApp && !allowed.some(a => a.id === activeAppId)) activeAppId = 'home';
+    }
     const next = api?.phone?.countyScope?.()?.stamp;
     if (model?.countyScope && model.countyScope.stamp !== next) return;
-    if (next !== phoneStamp) {
-      phoneStamp = next;centerTab='全部';
+    setPhoneVoiceScope(model?.session, globalThis.SillyTavern?.getContext?.()?.chatMetadata?.integrity || '');
+    const curScopeKey = String(model?.scopeKey || model?.viewKey || next || getPhoneScopeKey(model));
+    if (next !== phoneStamp || (lastScopeKey && curScopeKey && curScopeKey !== lastScopeKey)) {
+      frameEl?.querySelector?.('.jh-phone-notice')?.remove();
+      const prevScope = lastScopeKey || String(phoneStamp || '');
+      phoneStamp = next;
+      lastScopeKey = curScopeKey;
+      returnAppId = null;
+      centerTab = '全部';
       activeThreadId = null;
       draftRecipient = '';
       chatSharedPhotos.clear();
       aiMomentsList = [];
       instantBusy = selfieBusy = momentsAiBusy = townBatchBusy = false;
+      try { cancelPhoneImageJobs({ scopeKey: prevScope, reason: 'scope_switch' }); } catch {}
+      try { clearArtWallpaperCache(); } catch {}
+      try { clearUniversalSocialSubState(prevScope); } catch {}
+    } else if (curScopeKey && !lastScopeKey) {
+      lastScopeKey = curScopeKey;
     }
     if (!screenEl || !frameEl) return;
     const prevViewKey = screenEl.dataset?.phoneViewKey || '';
     const nextViewKey = `${surfaceState}::${activeAppId}::${activeThreadId || ''}`;
+    if(prevViewKey===nextViewKey && visible && surfaceState==='app' && isUniversalThirdPartyModel(model)
+        && screenEl.querySelector?.('.jh8-inline[open]')?.keepOnRefresh?.())return;
     const savedScrolls = prevViewKey === nextViewKey
       ? Array.from(screenEl.querySelectorAll?.('.jh-app-scroll, .jh-phone-body, .jh-jh-super-body') || []).map((n) => n.scrollTop || 0)
       : [];
@@ -2504,29 +3004,55 @@ export function createPhoneShell({
     frameEl.dataset.phoneDevice = deviceType;
     frameEl.dataset.phoneSkin = skin;
     if (screenEl.dataset) screenEl.dataset.phoneViewKey = nextViewKey;
+    screenEl.querySelector?.('.jh-call-overlay')?.dismissCall?.();
     screenEl.textContent = '';
 
+    const cardThemeScope = getCardThemeScope(model);
+    const activeThemeCfg = loadPhoneThemeConfig(cardThemeScope);
+    const isImmersiveUniversal = isUniversalThirdPartyModel(model) && !api?.family?.enabled?.() && activeThemeCfg.desktopLayout !== 'classic';
+    const countyInApp = isCountyPhoneModel(model) && activeThemeCfg.desktopLayout !== 'classic';
+    let isImmersiveSurface = false;
     let titleText = '';
+    let subtitleText = '';
+    let headerAvatar = null;
+    let customOnBack = null;
+    let customHeaderRight = null;
+    let hideShellHeader = false;
     let contentNode = null;
     let isFullscreen = false;
     if (surfaceState === 'lockscreen') {
       titleText = '锁屏';
-      contentNode = el('div', { className: 'jh-phone-body jh-phone-lockscreen', dataset: { phoneSurface: 'lockscreen' } }, [
-        el('div', { className: 'jh-phone-hero' }, [
-          el('div', { className: 'jh-phone-hero-title', text: model?.statusBar?.timeText || '金河时刻' }),
-          el('div', { className: 'jh-phone-hero-sub', text: model?.inbox?.unreadTotal > 0 ? `有 ${model.inbox.unreadTotal} 条未读消息` : '暂无新通知' }),
-        ]),
-        el('button', {
-          type: 'button',
-          className: 'jh-btn jh-btn-primary',
-          text: '解锁进入桌面',
-          onClick: () => {
+      if (isImmersiveUniversal) {
+        isImmersiveSurface = true;
+        model.__u8Ctx = uctx;
+        contentNode = renderImmersiveLockscreen(model, uctx, {
+          cardThemeScope,
+          narrow: isNarrowMobileViewport(),
+          onUnlock: () => {
             surfaceState = 'home';
             activeAppId = 'home';
             renderScreen(model);
           },
-        }),
-      ]);
+          onRerender: () => renderScreen(model),
+        });
+      } else {
+        contentNode = el('div', { className: 'jh-phone-body jh-phone-lockscreen', dataset: { phoneSurface: 'lockscreen' } }, [
+          el('div', { className: 'jh-phone-hero' }, [
+            el('div', { className: 'jh-phone-hero-title', text: model?.statusBar?.timeText || '金河时刻' }),
+            el('div', { className: 'jh-phone-hero-sub', text: model?.inbox?.unreadTotal > 0 ? `有 ${model.inbox.unreadTotal} 条未读消息` : '暂无新通知' }),
+          ]),
+          el('button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-primary',
+            text: '解锁进入桌面',
+            onClick: () => {
+              surfaceState = 'home';
+              activeAppId = 'home';
+              renderScreen(model);
+            },
+          }),
+        ]);
+      }
     } else if(surfaceState==='notification_shade'&&model?.countyPhone?.social){
       titleText='消息中心';
       contentNode=renderMessageCenter(el,rowsFor(model),centerTab,tab=>{centerTab=tab;},
@@ -2546,7 +3072,7 @@ export function createPhoneShell({
             className: 'jh-phone-notif-banner',
             onClick: () => {
               surfaceState = 'app';
-              activeAppId = 'chat';
+              activeAppId = isUniversalThirdPartyModel(model) ? 'u8_chat' : 'chat';
               activeThreadId = notif.threadId || null;
               renderScreen(model);
             },
@@ -2624,11 +3150,123 @@ export function createPhoneShell({
             },
           }),
         ]),
-        ...(listNodes.length > 0 ? listNodes : [el('div', { className: 'jh-phone-empty', text: '当前没有新通知。微博公关、贴吧回帖、外卖送达和微聊来信都会汇总在这里。' })]),
+        ...(listNodes.length > 0 ? listNodes : [el('div', { className: 'jh-phone-empty', text: isUniversalThirdPartyModel(model) ? '本档暂无新通知。' : '当前没有新通知。微博公关、贴吧回帖、外卖送达和微聊来信都会汇总在这里。' })]),
       ]);
     } else if (activeAppId === 'home') {
       surfaceState = 'home';
-      contentNode = renderHome(model);
+      if (isImmersiveUniversal) {
+        isImmersiveSurface = true;
+        model.__u8Ctx = uctx;
+        titleText = uctx.deviceTitle;
+        if (frameEl?.dataset) frameEl.dataset.u8Genre = uctx.genre || 'neutral';
+        contentNode = renderImmersiveDesktop(model, uctx, {
+          cardThemeScope,
+          narrow: isNarrowMobileViewport(),
+          onOpenApp: (id) => {
+            activeAppId = id;
+            surfaceState = 'app';
+            renderScreen(model);
+          },
+          onOpenTheme: () => {
+            themeStudio?.setTab('theme');
+            activeAppId = 'wallpaper';
+            surfaceState = 'app';
+            renderScreen(model);
+          },
+          onLock: () => {
+            surfaceState = 'lockscreen';
+            renderScreen(model);
+          },
+          onOpenNotifications: () => {
+            surfaceState = 'notification_shade';
+            renderScreen(model);
+          },
+          onClosePhone: () => hide(),
+          onRerender: () => renderScreen(model),
+          toast,
+        });
+      } else if (isUniversalThirdPartyModel(model) && !api?.family?.enabled?.()) {
+        const res = renderUniversalHome(model, {
+          uctx,
+          onOpenApp: (id) => {
+            activeAppId = id;
+            surfaceState = 'app';
+            renderScreen(model);
+          },
+          onOpenTheme: () => {
+            themeStudio?.setTab('theme');
+            activeAppId = 'wallpaper';
+            surfaceState = 'app';
+            renderScreen(model);
+          },
+        });
+        titleText = res.uctx.deviceTitle;
+        contentNode = res.body;
+        model.__u8Ctx = res.uctx;
+        if (frameEl?.dataset) frameEl.dataset.u8Genre = res.uctx.genre || 'neutral';
+      } else {
+        if (frameEl?.dataset) delete frameEl.dataset.u8Genre;
+        contentNode = renderHome(model);
+      }
+    } else if (activeAppId.startsWith('u8_') && (isUniversalThirdPartyModel(model) || isNativeSharedU8)) {
+      const passOpts = model.__u8AppOpts || null;
+      if (model.__u8AppOpts) delete model.__u8AppOpts;
+      const originApp = activeAppId;
+      const current = () => visible && originApp === activeAppId && uctx.isCurrent();
+      let scheduled = false;
+      const uRes = renderUniversalApp(activeAppId, model, {
+        uctx,
+        api,
+        appOpts: passOpts,
+        rerender: () => {
+          if (scheduled || !current()) return;
+          scheduled = true;
+          queueMicrotask(() => {
+            scheduled = false;
+            // 本地标签和存档更新只重读当前卡，不重新请求整台手机。宿主换楼仍走 refresh。
+            if (current()) renderScreen(cachedModel || model);
+          });
+        },
+        toast,
+        onSwitchApp: (targetId, opts = null) => {
+          if (!targetId || !current()) return;
+          if (!isUniversalThirdPartyModel(model) && targetId.startsWith('u8_') && !NATIVE_SHARED_U8.has(targetId)) {
+            if (targetId === 'u8_chat') {
+              activeAppId = 'chat';
+              surfaceState = 'app';
+              renderScreen(model);
+              return;
+            }
+            toast('该快捷页仅用于通用第三方卡，原生卡请直接使用桌面对应应用', 'info');
+            return;
+          }
+          activeAppId = targetId;
+          surfaceState = targetId === 'home' ? 'home' : 'app';
+          if (opts) model.__u8AppOpts = opts;
+          renderScreen(model);
+        },
+        onOpenTools: (target) => {
+          const mount=uRes.node, origin=activeAppId, initial=target||origin;
+          if (!mount.isConnected || mount.querySelector('.jh8-inline'))return;
+          const scroller=mount.closest('.jh-phone-body,.jh-app-scroll')||mount.parentElement;
+          const top=scroller.scrollTop;
+          api?.extensions?.v1?.open?.({mount,initial,onExit:async()=>{
+            const next=await fetchModel();
+            if(!visible || origin!==activeAppId || !mount.isConnected)return;
+            renderScreen(next);
+            const restored=scroller.isConnected?scroller:screenEl.querySelector('.jh-u8-app-body');
+            if(restored)restored.scrollTop=top;
+          }});
+        },
+      });
+      if (frameEl?.dataset && uRes?.genre) frameEl.dataset.u8Genre = uRes.genre;
+      titleText = uRes?.title || '随身工具';
+      subtitleText = uRes?.subtitle || '';
+      headerAvatar = uRes?.headerAvatar || null;
+      customOnBack = typeof uRes?.onBack === 'function' ? uRes.onBack : null;
+      customHeaderRight = uRes?.headerRight || null;
+      hideShellHeader = Boolean(uRes?.hideShellHeader);
+      contentNode = uRes?.node || el('div', { className: 'jh-phone-empty', text: '暂未找到该功能页' });
     } else if (model?.countyPhone?.social && ['chat','contacts','moments','wallet','wx_discover','wx_me'].includes(activeAppId)) {
       titleText=({chat:'微信',contacts:'通讯录',moments:'朋友圈',wallet:'服务',wx_discover:'发现',wx_me:'我'})[activeAppId];
       isFullscreen = true;
@@ -2637,6 +3275,7 @@ export function createPhoneShell({
         if (api.phone.countyScope()?.stamp!==origin) return;
         const next=await fetchModel();
         if (!visible || next?.countyScope?.stamp!==origin) return;
+        returnAppId = (activeAppId === 'wx_discover' && app === 'app_douyin') ? 'wx_discover' : null;
         activeAppId=app;activeThreadId=id;renderScreen(next);
       };
       contentNode=renderCountySocial({el,api,model,app:activeAppId,thread:activeThreadId,go,toast,
@@ -2645,6 +3284,18 @@ export function createPhoneShell({
     } else if (model?.countyScope?.stage>=2 && ['chat','contacts','moments','wx_discover','wx_me'].includes(activeAppId)) {
       titleText='九号机';
       contentNode=el('div',{className:'jh-phone-body',text:model.countyPhone?.error||'请等当前回答保存后再打开'});
+    } else if (api?.family?.enabled?.() && ['chat','contacts','wallet','moments','memo'].includes(activeAppId)) {
+      const page = { chat: '尺牍', contacts: '宗亲', wallet: '族库', moments: '风闻', memo: '此刻与我' }[activeAppId];
+      titleText = '族务锦匣 · ' + page;
+      const mountBox = el('div', { className: 'jh-phone-body' }, [el('p', { text: '正在开启族务锦匣…' })]);
+      contentNode = mountBox;
+      import('./family_hub.js').then(({ renderAncientFamilyHub }) => {
+        if (!mountBox.isConnected) return;
+        const tabMap = { chat: 'social', contacts: 'estate', wallet: 'estate', moments: 'social', memo: 'self' };
+        mountBox.replaceWith(renderAncientFamilyHub({ el, api, initialTab: tabMap[activeAppId] || 'self', toast, compose: fillMainComposer, onClose: hide }));
+      }).catch(() => import('./family_link.js').then(({ openFamilySection }) => {
+        if (mountBox.isConnected) mountBox.replaceChildren(el('button', { className: 'jh-btn', text: '翻到' + page, onClick: () => { if (openFamilySection(api, page)) hide(); } }));
+      }));
     } else if (activeAppId === 'chat') {
       const appMeta = (model?.apps || []).find((a) => a.id === 'chat');
       titleText = appMeta?.title || '消息';
@@ -2661,6 +3312,101 @@ export function createPhoneShell({
       const appMeta = (model?.apps || []).find((a) => a.id === 'moments');
       titleText = appMeta?.title || '动态';
       contentNode = renderMomentsApp(model);
+    } else if (activeAppId === 'app_notes') {
+      titleText = '备忘录';
+      const slot = el('div', { className: 'jh-phone-body' }, [el('p', { text: '正在加载私人备忘录…' })]);
+      contentNode = slot;
+      const scopeKey = getPhoneScopeKey(model);
+      loadV85Views().then(({ renderV85PrivateNotesView }) => {
+        if (!slot.isConnected) return;
+        const view = renderV85PrivateNotesView({
+          el,
+          scopeKey,
+          onHandoffToTaishiling: (handoff) => {
+            api?.memory?.addPlayerMemo?.(handoff);
+          },
+          toast,
+        });
+        while (slot.firstChild) slot.removeChild(slot.firstChild);
+        slot.appendChild(view);
+      }).catch(() => {});
+    } else if (activeAppId === 'app_calendar') {
+      titleText = '日历';
+      const slot = el('div', { className: 'jh-phone-body' }, [el('p', { text: '正在加载生活日历…' })]);
+      contentNode = slot;
+      const scopeKey = getPhoneScopeKey(model);
+      loadV85Views().then(({ renderV85LifeCalendarView }) => {
+        if (!slot.isConnected) return;
+        const view = renderV85LifeCalendarView({
+          el,
+          model,
+          scopeKey,
+          locked: surfaceState === 'lockscreen',
+          onOpenMap: () => { activeAppId = 'map'; surfaceState = 'app'; renderScreen(model); },
+          toast,
+        });
+        while (slot.firstChild) slot.removeChild(slot.firstChild);
+        slot.appendChild(view);
+      }).catch(() => {});
+    } else if (activeAppId === 'app_v85_desktop') {
+      titleText = '九号机生活桌面';
+      const slot = el('div', { className: 'jh-phone-body' }, [el('p', { text: '正在加载三屏生活桌面…' })]);
+      contentNode = slot;
+      const scopeKey = getPhoneScopeKey(model);
+      loadV85Views().then(({ renderV85LifeDesktopView }) => {
+        if (!slot.isConnected) return;
+        const view = renderV85LifeDesktopView({
+          el,
+          model,
+          scopeKey,
+          onOpenApp: (targetId) => {
+            activeAppId = targetId || 'home';
+            surfaceState = activeAppId === 'home' ? 'home' : 'app';
+            renderScreen(model);
+          },
+          onOpenSearch: () => {
+            activeAppId = 'app_search';
+            surfaceState = 'app';
+            renderScreen(model);
+          },
+          onOpenHub: typeof onOpenSidePane === 'function' ? () => { hide(); onOpenSidePane('home'); } : null,
+        });
+        while (slot.firstChild) slot.removeChild(slot.firstChild);
+        slot.appendChild(view);
+      }).catch(() => {});
+    } else if (activeAppId === 'app_search') {
+      titleText = '全机搜索';
+      const slot = el('div', { className: 'jh-phone-body' }, [el('p', { text: '正在加载全机搜索…' })]);
+      contentNode = slot;
+      const scopeKey = getPhoneScopeKey(model);
+      loadV85Views().then(({ renderV85UnifiedSearchView }) => {
+        if (!slot.isConnected) return;
+        const view = renderV85UnifiedSearchView({
+          el,
+          model,
+          scopeKey,
+          locked: surfaceState === 'lockscreen',
+          onOpenRoute: (route) => { activeAppId = route || 'home'; surfaceState = activeAppId === 'home' ? 'home' : 'app'; renderScreen(model); },
+        });
+        while (slot.firstChild) slot.removeChild(slot.firstChild);
+        slot.appendChild(view);
+      }).catch(() => {});
+    } else if (activeAppId === 'app_undercover' || activeAppId === 'app_games') {
+      titleText = '谁是卧底';
+      const slot = el('div', { className: 'jh-phone-body' }, [el('p', { text: '正在加载谁是卧底…' })]);
+      contentNode = slot;
+      const scopeKey = getPhoneScopeKey(model);
+      loadV85Views().then(({ renderV85UndercoverView }) => {
+        if (!slot.isConnected || typeof renderV85UndercoverView !== 'function') return;
+        const view = renderV85UndercoverView({
+          el,
+          model,
+          scopeKey,
+          toast,
+        });
+        while (slot.firstChild) slot.removeChild(slot.firstChild);
+        slot.appendChild(view);
+      }).catch(() => {});
     } else if (activeAppId === 'memo') {
       const appMeta = (model?.apps || []).find((a) => a.id === 'memo');
       titleText = appMeta?.title || '备忘录';
@@ -2710,28 +3456,9 @@ export function createPhoneShell({
       contentNode = wrap;
     } else if (activeAppId.startsWith('platform:') || activeAppId === 'social_life' || activeAppId === 'social_media') {
       const appMeta = (model?.apps || []).find((a) => a.id === activeAppId);
-      const targetPlatforms = activeAppId.startsWith('platform:')
-        ? [activeAppId.slice('platform:'.length)]
-        : (appMeta?.platforms || []);
-      titleText = appMeta?.title || activeAppId.replace(/^platform:/, '');
-      const feedList = (model?.feedItems || []).filter((it) => targetPlatforms.includes(it.platformId));
-      const wrap = el('div', { className: 'jh-phone-body jh-phone-moments' });
-      if (feedList.length === 0) {
-        wrap.appendChild(el('div', { className: 'jh-phone-empty', text: '该平台暂无剧情推送内容。' }));
-      } else {
-        for (const item of feedList) {
-          wrap.appendChild(
-            el('div', { className: 'jh-phone-moment-card' }, [
-              el('div', { className: 'jh-phone-moment-head' }, [
-                el('strong', { text: item.title || item.platformLabel }),
-                el('span', { text: item.platformLabel }),
-              ]),
-              el('div', { className: 'jh-phone-moment-body', text: item.preview || '' }),
-            ]),
-          );
-        }
-      }
-      contentNode = wrap;
+      const route = renderPlatformRoute(model, appMeta, activeAppId);
+      titleText = route.titleText;
+      contentNode = route.node;
     } else if (activeAppId === 'wallpaper') {
       titleText = '外观与主题工坊';
       contentNode = renderWallpaperApp(model);
@@ -2740,15 +3467,16 @@ export function createPhoneShell({
       titleText = rendered?.title || '社交应用';
       contentNode = rendered?.node || el('div', { className: 'jh-phone-empty', text: '该现代应用仅在现代手机模式中启用。' });
       isFullscreen = Boolean(rendered?.fullscreen);
-    } else if ((activeAppId === 'os7_store' && (Boolean(model?.countyPhone?.market) || isCountyPhoneModel(model))) || activeAppId.startsWith('market:')) {
+    } else if (((activeAppId === 'os7_store' || activeAppId === 'app_store') && (Boolean(model?.countyPhone?.market) || isCountyPhoneModel(model))) || activeAppId.startsWith('market:')) {
+      const storeRoute = activeAppId === 'app_store' ? 'os7_store' : activeAppId;
       if (marketUI) {
         const eff = buildEffectiveMarketModel(model, getPhoneScopeKey(model));
-        const page = marketUI.render(eff.model, activeAppId);
-        titleText = activeAppId === 'os7_store' ? '应用工坊' : page.title;
+        const page = marketUI.render(eff.model, storeRoute);
+        titleText = (activeAppId === 'os7_store' || activeAppId === 'app_store') ? '应用商店' : page.title;
         contentNode = page.body;
       } else {
-        titleText = '应用工坊';
-        contentNode = el('div', { className: 'jh-phone-body', text: '正在加载应用工坊…' });
+        titleText = '应用商店';
+        contentNode = el('div', { className: 'jh-phone-body', text: '正在加载应用商店…' });
         ensureMarketUI().then((ui) => { if (ui && visible) renderScreen(model); });
       }
     } else if (activeAppId.startsWith('os7_')) {
@@ -2762,27 +3490,138 @@ export function createPhoneShell({
     }
 
     const chatUnreadAll=model?.countyPhone?.social?rowsFor(model).filter(n=>!n.read&&!n.muted).length:(model?.inbox?.unreadTotal||0);
-    applyPhoneWindowAndTheme(chatUnreadAll);
+    applyPhoneWindowAndTheme(chatUnreadAll, model);
 
-    const showWallpaper = !isFullscreen && (activeAppId === 'home' || activeAppId === 'wallpaper' || surfaceState === 'lockscreen');
+    const wpCfg = loadPhoneWallpaperConfig(cardThemeScope);
+    const wp = resolvePhoneWallpaperStyle(wpCfg);
+    const showWallpaper = !isFullscreen && (
+      surfaceState === 'lockscreen'
+      || (activeAppId === 'home' && surfaceState === 'home')
+      || (activeAppId === 'wallpaper' && !isImmersiveUniversal)
+    );
     if (showWallpaper) {
-      const wp = resolvePhoneWallpaperStyle();
-      screenEl.className = 'jh-phone-screen has-wallpaper';
-      setCssVar(screenEl, '--jh-phone-wp-bg', wp.isCustomOrImage && wp.imageUrl ? `url("${wp.imageUrl}")` : wp.gradient);
-      setCssVar(screenEl, '--jh-phone-wp-dim', wp.overlay);
+      screenEl.className = `jh-phone-screen has-wallpaper${isImmersiveSurface ? ' is-os83-surface' : ''}${wp.kind === 'procedural' ? ' has-procedural-wp' : ''}`;
+      if (countyInApp && surfaceState === 'home') screenEl.classList.add('is-county-home');
+      if (wp.kind === 'procedural' && wp.artThemeId) {
+        removeCssVar(screenEl, '--jh-phone-wp-bg');
+        setCssVar(screenEl, '--jh-phone-wp-dim', wp.overlay);
+        const canvas = createArtWallpaperCanvas(wp.artThemeId, { lowPower: Boolean(activeThemeCfg.lowPowerMode) });
+        if (canvas) screenEl.appendChild(canvas);
+        if (wpCfg.dim && wpCfg.dim !== 'none') {
+          screenEl.appendChild(el('div', { className: 'jh-os83-wp-dim', style: `background:${wp.overlay};`, 'aria-hidden': 'true' }));
+        }
+      } else {
+        setCssVar(screenEl, '--jh-phone-wp-bg', wp.isCustomOrImage && wp.imageUrl ? `url("${wp.imageUrl}")` : wp.gradient);
+        setCssVar(screenEl, '--jh-phone-wp-dim', wp.overlay);
+      }
     } else {
-      screenEl.className = 'jh-phone-screen';
+      screenEl.className = `jh-phone-screen${(isImmersiveUniversal || (countyInApp && !isFullscreen)) ? ' is-os83-inapp' : ''}`;
       removeCssVar(screenEl, '--jh-phone-wp-bg');
       removeCssVar(screenEl, '--jh-phone-wp-dim');
     }
 
-    if (!isFullscreen) {
-      screenEl.appendChild(renderHeader(model, titleText, activeAppId !== 'home'||surfaceState==='notification_shade'));
+    if (!isFullscreen && !isImmersiveSurface && !hideShellHeader) {
+      if (isImmersiveUniversal || (countyInApp && !showWallpaper)) {
+        // OS 8.4 单层原生应用导航头（返回支持逐级回退，彻底消除双顶栏套娃）
+        const backBtn = el('button', {
+          type: 'button',
+          className: 'jh-os83-head-btn is-back',
+          'aria-label': '返回',
+          text: customOnBack ? '‹' : '‹ 桌面',
+          onClick: async () => {
+            if (customOnBack) {
+              await customOnBack();
+              return;
+            }
+            navigateBack(model);
+          },
+        });
+        const titleTextNode = subtitleText
+          ? el('div', { className: 'jh-os83-head-title-wrap' }, [
+              el('span', { className: 'jh-os83-head-title', text: titleText || '应用' }),
+              el('span', { className: 'jh-os83-head-sub', text: subtitleText }),
+            ])
+          : el('span', { className: 'jh-os83-head-title', text: titleText || '应用' });
+        const titleWrap = headerAvatar
+          ? el('div', { className: 'jh-os83-head-peer' }, [
+              headerAvatar.url
+                ? el('img', {
+                    src: headerAvatar.url,
+                    alt: headerAvatar.name || titleText || '',
+                    className: 'jh-os83-head-ava',
+                    onClick: () => openImageLightbox(headerAvatar.url, headerAvatar.name || titleText || ''),
+                    onError: (e) => {
+                      e.currentTarget.replaceWith(el('span', { className: 'jh-os83-head-ava is-init', text: String(headerAvatar.name || titleText || '?').slice(0, 1) }));
+                    },
+                  })
+                : el('span', { className: 'jh-os83-head-ava is-init', text: String(headerAvatar.name || titleText || '?').slice(0, 1) }),
+              titleTextNode,
+            ])
+          : titleTextNode;
+        const rightChildren = [];
+        if (customHeaderRight) {
+          if (Array.isArray(customHeaderRight)) rightChildren.push(...customHeaderRight.filter(Boolean));
+          else rightChildren.push(customHeaderRight);
+        }
+        rightChildren.push(
+          el('button', {
+            type: 'button',
+            className: 'jh-os83-head-btn is-close',
+            'aria-label': '收起手机',
+            text: '✕',
+            onClick: () => hide(),
+          }),
+        );
+        const rightGroup = el('div', { className: 'jh-os83-head-right' }, rightChildren);
+        screenEl.appendChild(
+          el('div', { className: 'jh-os83-app-head', dataset: { singleNavbar: '1' } }, [
+            backBtn,
+            titleWrap,
+            rightGroup,
+          ]),
+        );
+      } else {
+        screenEl.appendChild(renderHeader(model, titleText, activeAppId !== 'home'||surfaceState==='notification_shade'));
+      }
     }
     if (contentNode) screenEl.appendChild(contentNode);
+    if (!isFullscreen && !isImmersiveSurface && activeAppId === 'home' && surfaceState === 'home' && isUniversalThirdPartyModel(model) && !api?.family?.enabled?.()) {
+      const chLbl = model.__u8Ctx?.meta?.channel || '微信';
+      const uDock = [
+        { id: 'u8_chat', label: chLbl, icon: '💬', bg: 'linear-gradient(135deg,#07c160,#059669)', bespoke: 'wechat' },
+        { id: 'u8_status', label: '状态', icon: '🧭', bg: 'linear-gradient(135deg,#0ea5e9,#2563eb)' },
+        { id: 'u8_portrait', label: '立绘', icon: '🖼️', bg: 'linear-gradient(135deg,#ec4899,#db2777)' },
+        { id: 'u8_notes', label: '备忘录', icon: '📝', bg: 'linear-gradient(135deg,#f59e0b,#d97706)' },
+      ];
+      screenEl.appendChild(
+        el('div', { className: 'jh-phone-dock', dataset: { phoneDock: '1', universalDock: '1' } }, uDock.filter(d => getUniversalDesktopApps(model.__u8Ctx).some(a => a.id === d.id)).map((d) =>
+          el('button', {
+            type: 'button',
+            className: 'jh-phone-dock-btn',
+            dataset: { phoneApp: d.id },
+            onClick: () => {
+              activeAppId = d.id;
+              surfaceState = 'app';
+              renderScreen(model);
+            },
+          }, [
+            el('span', { className: `jh-phone-dock-ico${d.bespoke ? ' is-bespoke' : ''}`, style: `background:${d.bg};` }, [
+              d.bespoke
+                ? (() => {
+                    const img = el('img', { src: new URL(`../assets/u8_icons/${d.bespoke}.webp`, import.meta.url).href, alt: '', draggable: 'false', className: 'jh-u8-bespoke-art' });
+                    img.addEventListener('error', () => img.replaceWith(el('span', { text: d.icon })), { once: true });
+                    return img;
+                  })()
+                : universalAppIcon(d),
+            ]),
+            el('span', { className: 'jh-phone-dock-lbl', text: d.label }),
+          ]),
+        )),
+      );
+    }
     if (!isFullscreen && activeAppId === 'home' && surfaceState === 'home' && isCountyPhoneModel(model)) {
       const chatUnread = model?.countyPhone?.social?model.countyPhone.chatUnread:chatUnreadAll;
-      const dockTheme = loadPhoneThemeConfig();
+      const dockTheme = loadPhoneThemeConfig(getCardThemeScope(model));
       const dockItems = [
         { id: 'chat', label: '微信', icon: '💬', badge: chatUnread },
         { id: 'app_douyin', label: '抖音', icon: '🎵', badge: 0 },
@@ -2790,7 +3629,16 @@ export function createPhoneShell({
         { id: 'album', label: '相册', icon: '🖼️', badge: 0 },
       ];
       screenEl.appendChild(
-        el('div', { className: 'jh-phone-dock', dataset: { phoneDock: '1' } }, dockItems.map((d) => {
+        el('div', { className: dockTheme.desktopLayout !== 'classic' ? 'jh-os83-dock' : 'jh-phone-dock', dataset: { phoneDock: '1' } }, dockItems.map((d, tileIndex) => {
+          if (dockTheme.desktopLayout !== 'classic') return renderAppIconTile({ ...d, title: d.label }, dockTheme, {
+            tileIndex, isDock: true, badgeCount: d.badge,
+            onClick: () => {
+              activeAppId = d.id;
+              activeThreadId = null;
+              surfaceState = 'app';
+              renderScreen(model);
+            },
+          });
           const ov = dockTheme.appOverrides?.[d.id] || null;
           return el('button', {
             type: 'button',
@@ -2958,11 +3806,18 @@ export function createPhoneShell({
   }
 
   function hide() {
+    screenEl?.querySelector?.('.jh-call-overlay')?.dismissCall?.();
+    stopSpeaking();
+    frameEl?.querySelector?.('.jh-phone-notice')?.remove();
     marketUI?.reset();
     unbindPhoneViewport();
     closeChoiceModal();
     visible = false;
     surfaceState = 'closed';
+    activeAppId = 'home';
+    activeThreadId = null;
+    cachedModel = null;
+    screenEl?.querySelector?.('.jh8-inline')?.remove();
     if (overlayEl) overlayEl.hidden = true;
     document.body?.classList?.remove('jh-phone-open');
   }
@@ -2990,7 +3845,7 @@ export function createPhoneShell({
   async function refresh() {
     if (!visible) return;
     const model = await fetchModel();
-    renderScreen(model);
+    if (visible && model) renderScreen(model);
   }
 
   function isOpen() {

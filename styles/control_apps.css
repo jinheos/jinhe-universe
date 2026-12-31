@@ -1,0 +1,389 @@
+/* 金河宇宙 OS 8.2 · 自由掌控 & 小白一键设置拟真精美 App 样式（按需懒加载，不影响首屏预算） */
+
+#jh82,
+#jh82-beginner {
+  background: radial-gradient(circle at top right, #18293b 0%, #0c131b 58%, #090e15 100%);
+  border: 1px solid rgba(148, 184, 214, 0.34);
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+#jh82 header,
+#jh82-beginner header {
+  background: linear-gradient(180deg, rgba(28, 43, 59, 0.96), rgba(18, 29, 41, 0.96));
+  backdrop-filter: blur(12px);
+}
+
+#jh82 nav {
+  background: rgba(13, 22, 32, 0.94);
+  gap: 8px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+#jh82 nav::-webkit-scrollbar {
+  display: none;
+}
+@media (min-width: 641px) {
+  #jh82 nav {
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+  }
+}
+
+#jh82 nav button {
+  border-radius: 999px;
+  padding: 8px 16px;
+  background: rgba(30, 47, 65, 0.85);
+  border: 1px solid rgba(120, 158, 190, 0.32);
+  transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+#jh82 nav button.active {
+  background: linear-gradient(135deg, #f7d68d, #e5b25d);
+  color: #111827;
+  border-color: #f7d68d;
+  box-shadow: 0 4px 14px rgba(244, 201, 122, 0.32);
+}
+
+/* 顶部拟真 App 横幅 */
+#jh82 .jh82-app-banner,
+#jh82-beginner .jh82-app-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin: 4px 0 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(36, 58, 82, 0.9), rgba(18, 30, 44, 0.92));
+  border: 1px solid rgba(148, 184, 214, 0.32);
+}
+
+#jh82 .jh82-app-ico,
+#jh82-beginner .jh82-app-ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  background: linear-gradient(145deg, #2d4c6b, #1a2f46);
+  border: 1px solid rgba(244, 201, 122, 0.4);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
+}
+
+#jh82 .jh82-app-banner-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+#jh82 .jh82-app-banner-meta strong {
+  display: block;
+  font-size: 15.5px;
+  color: #fff6df;
+}
+
+#jh82 .jh82-app-banner-meta small {
+  margin: 2px 0 0;
+  color: #cfe0ee;
+}
+
+/* P1 变量仪表盘 KPI 卡片墙 */
+#jh82 .jh82-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 10px;
+  margin: 10px 0 14px;
+}
+
+#jh82 .jh82-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 14px;
+  background: linear-gradient(150deg, #1b2c3d, #13202d);
+  border: 1px solid rgba(125, 165, 198, 0.34);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+}
+
+#jh82 .jh82-kpi-label {
+  font-size: 12px;
+  color: #c7dae9;
+  font-weight: 600;
+}
+
+#jh82 .jh82-kpi-val {
+  font-size: 22px;
+  font-weight: 800;
+  color: #f8d994;
+  line-height: 1.15;
+}
+
+#jh82 .jh82-meter {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+#jh82 .jh82-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #f4c97a);
+}
+
+/* P2 人物头像卡 & 双人羁绊条 */
+#jh82 .jh82-person-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+#jh82 .jh82-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffffff;
+  background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+}
+
+#jh82 .jh82-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+}
+
+#jh82 .jh82-badge.is-gold {
+  background: rgba(244, 201, 122, 0.2);
+  border-color: rgba(244, 201, 122, 0.55);
+  color: #fff3cf;
+}
+
+#jh82 .jh82-badge.is-rose {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: rgba(251, 113, 133, 0.55);
+  color: #ffe4e6;
+}
+
+#jh82 .jh82-bond-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #1b2a3c, #141f2c);
+  border: 1px solid rgba(244, 201, 122, 0.38);
+  margin: 8px 0;
+}
+
+#jh82 .jh82-bond-pair {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+/* P3 手账时间线与立体骰子 */
+#jh82 .jh82-timeline-card {
+  border-left: 4px solid #38bdf8;
+  background: linear-gradient(145deg, #172432, #121d28);
+}
+
+#jh82 .jh82-timeline-card.is-important {
+  border-left-color: #f4c97a;
+}
+
+#jh82 .jh82-timeline-card.is-dice {
+  border-left-color: #a78bfa;
+}
+
+#jh82 .jh82-timeline-card.is-plan {
+  border-left-color: #34d399;
+}
+
+/* P4 目录应用卡 & 图标徽章 */
+#jh82 .jh82-cat-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#jh82 .jh82-cat-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  background: linear-gradient(145deg, #274159, #192b3d);
+  border: 1px solid rgba(148, 184, 214, 0.35);
+}
+
+/* P5 RPG 背包网格与玩法模块卡 */
+#jh82 .jh82-mod-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+#jh82 .jh82-mod-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #162330;
+  border: 1px solid #354c61;
+}
+
+#jh82 .jh82-mod-card.is-on {
+  background: linear-gradient(145deg, #1a3335, #132429);
+  border-color: rgba(52, 211, 153, 0.55);
+}
+
+#jh82 .jh82-bag-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+#jh82 .jh82-bag-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #1d2f40, #142230);
+  border: 1px solid rgba(244, 201, 122, 0.34);
+  text-align: left;
+}
+
+/* P7 拟真聊天室气泡（智能管家） */
+#jh82 .jh82-chat-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 14px;
+  background: #0a1118;
+  border: 1px solid #2b4054;
+}
+
+#jh82 .jh82-msg-me {
+  align-self: flex-end;
+  max-width: 86%;
+  padding: 10px 13px;
+  border-radius: 14px 14px 4px 14px;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+#jh82 .jh82-msg-bot {
+  align-self: flex-start;
+  max-width: 90%;
+  padding: 10px 13px;
+  border-radius: 14px 14px 14px 4px;
+  background: #1a2938;
+  border: 1px solid #3c566e;
+  color: #f1f6fb;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+#jh82 .jh82-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 8px 0;
+}
+
+#jh82 .jh82-chip-row button {
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  background: #1a2c3e;
+  border-color: #466682;
+}
+
+/* ===== 人物志 · 此刻状态（电影级画幅 + 杂志感状态仪表盘） ===== */
+.jh-dossier-v2{display:flex;flex-direction:column;gap:12px}
+.jh-dos-hero-card{border-radius:18px;overflow:hidden;border:1px solid rgba(255,255,255,.14);background:linear-gradient(180deg,#121a28,#0b111a);box-shadow:0 14px 34px rgba(0,0,0,.38)}
+.jh-dos-stage{position:relative;height:360px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0a0f18}
+.jh-dos-stage-bg{position:absolute;inset:-18px;width:calc(100% + 36px);height:calc(100% + 36px);object-fit:cover;object-position:top center;filter:blur(24px) saturate(1.25) brightness(.44);transform:scale(1.1);pointer-events:none}
+.jh-dos-stage-img{position:relative;z-index:1;height:100%;max-width:100%;object-fit:contain;object-position:top center;cursor:pointer;filter:drop-shadow(0 12px 28px rgba(0,0,0,.55));transition:transform .2s ease}
+.jh-dos-stage-img:hover{transform:scale(1.015)}
+.jh-dos-stage-top{position:absolute;top:10px;left:10px;right:10px;z-index:3;display:flex;justify-content:space-between;align-items:center;gap:8px;pointer-events:none}
+.jh-dos-pill{padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;color:#f1f5f9;background:rgba(10,16,26,.68);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.18);white-space:nowrap}
+.jh-dos-pill.is-accent{background:linear-gradient(135deg,rgba(244,63,94,.86),rgba(219,39,119,.86));border-color:rgba(255,190,210,.45);color:#fff}
+.jh-dos-arrow{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.26);background:rgba(10,15,24,.64);backdrop-filter:blur(6px);color:#fff;font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s,transform .15s}
+.jh-dos-arrow:hover{background:rgba(244,63,94,.82);transform:translateY(-50%) scale(1.08)}
+.jh-dos-arrow.is-prev{left:10px}
+.jh-dos-arrow.is-next{right:10px}
+.jh-dos-stage-foot{position:absolute;left:0;right:0;bottom:0;z-index:3;padding:28px 14px 12px;background:linear-gradient(180deg,rgba(9,14,22,0) 0%,rgba(9,14,22,.82) 55%,rgba(9,14,22,.96) 100%);display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.jh-dos-name{font-size:20px;font-weight:800;color:#fff;letter-spacing:.02em;text-shadow:0 2px 10px rgba(0,0,0,.5)}
+.jh-dos-sub{font-size:12px;color:#cbd5e1;margin-top:2px}
+.jh-dos-stage-btns{display:flex;gap:6px;flex-wrap:wrap}
+.jh-dos-chip-btn{padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.24);background:rgba(20,30,44,.75);color:#f8fafc;font-size:12px;font-weight:700;cursor:pointer;backdrop-filter:blur(6px);white-space:nowrap}
+.jh-dos-chip-btn.is-hot{background:linear-gradient(135deg,#f43f5e,#e11d48);border-color:rgba(255,180,200,.45);color:#fff}
+.jh-dos-head-plain{padding:16px}
+.jh-dos-actor-strip{display:flex;gap:7px;padding:10px 12px;overflow-x:auto;background:rgba(8,13,22,.78);border-top:1px solid rgba(255,255,255,.08);scrollbar-width:thin}
+.jh-dos-actor-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:999px;border:1px solid rgba(148,163,184,.26);background:rgba(24,36,52,.85);color:#e2e8f0;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0;transition:border-color .15s,transform .12s}
+.jh-dos-actor-pill:hover{border-color:rgba(244,63,94,.6);transform:translateY(-1px)}
+.jh-dos-actor-pill.is-active{background:linear-gradient(135deg,#f43f5e,#db2777);border-color:#fda4af;color:#fff;box-shadow:0 4px 14px rgba(244,63,94,.36)}
+.jh-dos-actor-ava{width:24px;height:24px;border-radius:50%;object-fit:cover;object-position:top center;border:1px solid rgba(255,255,255,.35)}
+.jh-dos-actor-init{width:24px;height:24px;border-radius:50%;background:rgba(56,189,248,.24);color:#e0f2fe;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800}
+
+.jh-dos-status-card{border-radius:16px;padding:14px;border:1px solid rgba(148,163,184,.2);background:linear-gradient(160deg,rgba(20,30,45,.94),rgba(13,20,32,.96));display:flex;flex-direction:column;gap:10px;color:#f8fafc}
+.jh-dos-status-card .jh-card-title{color:#f8fafc !important}
+.jh-dos-status-hdr{display:flex;justify-content:space-between;align-items:center}
+.jh-dos-sync-dot{font-size:11px;font-weight:700;color:#34d399;background:rgba(16,185,129,.14);border:1px solid rgba(52,211,153,.32);padding:2px 9px;border-radius:999px}
+.jh-dos-scene-banner{padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,rgba(30,58,138,.48),rgba(15,23,42,.86));border:1px solid rgba(96,165,250,.28);display:flex;flex-direction:column;gap:8px}
+.jh-dos-place-line{display:flex;align-items:center;gap:10px}
+.jh-dos-scene-ico{width:34px;height:34px;border-radius:10px;background:rgba(59,130,246,.24);border:1px solid rgba(147,197,253,.34);display:inline-flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0}
+.jh-dos-mini-lbl{font-size:11px;color:#93c5fd;font-weight:600}
+.jh-dos-place-val{font-size:15px;font-weight:800;color:#fff}
+.jh-dos-time-chips{display:flex;flex-wrap:wrap;gap:6px}
+.jh-dos-time-chip{padding:4px 9px;border-radius:8px;background:rgba(15,23,42,.66);border:1px solid rgba(148,163,184,.24);font-size:11.5px;color:#e2e8f0;white-space:nowrap}
+.jh-dos-kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.jh-dos-kpi{padding:10px 12px;border-radius:13px;background:linear-gradient(160deg,rgba(30,44,64,.82),rgba(18,28,42,.92));border:1px solid rgba(148,163,184,.2);display:flex;flex-direction:column;gap:4px}
+.jh-dos-kpi.is-gold{background:linear-gradient(135deg,rgba(120,76,12,.38),rgba(28,22,12,.9));border-color:rgba(245,197,94,.42)}
+.jh-dos-kpi.is-gold .jh-dos-kpi-val{color:#fde68a}
+.jh-dos-kpi.is-gauge{background:linear-gradient(135deg,rgba(13,84,78,.36),rgba(14,26,38,.9));border-color:rgba(45,212,191,.36)}
+.jh-dos-kpi-lbl{font-size:11.5px;color:#cbd5e1;font-weight:600}
+.jh-dos-kpi-val{font-size:18px;font-weight:800;color:#fff;word-break:break-word}
+.jh-dos-bar{height:6px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:4px}
+.jh-dos-bar-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,#2dd4bf,#38bdf8)}
+.jh-dos-src-fold{font-size:11.5px;color:#94a3b8}
+.jh-dos-src-fold summary{cursor:pointer}
+.jh-dos-src-list{margin-top:6px;display:flex;flex-direction:column;gap:3px}
+.jh-dos-action-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.jh-dos-act-btn{padding:10px 12px;border-radius:12px;border:1px solid rgba(148,163,184,.28);background:rgba(24,36,52,.9);color:#f1f5f9;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}
+.jh-dos-act-btn.is-primary{background:linear-gradient(135deg,#f43f5e,#e11d48);border-color:rgba(253,164,175,.5);color:#fff;box-shadow:0 6px 16px rgba(244,63,94,.28)}
+@media (max-width:640px){.jh-dos-stage{height:290px}.jh-dos-name{font-size:17px}}

@@ -11,6 +11,8 @@
 import { CARD_REGISTRY, detectCardId } from './registry.js';
 import { buildLocalActionIdeas } from './memo_goals_engine.js';
 import { resolveCountySceneBackdrop } from './county_scene_pool.js';
+import { isBuiltinCard, getCardProfile, resolveAncientBackdropUrl } from './card_profiles.js';
+import { resolvePluginAssetUrl } from './v3_contracts.js';
 import { formatLastPlayedTime, stripJsonlExt } from './launcher.js';
 
 export const SHELL_PREFS_KEY = 'jinhe-os-shell-prefs-v1';
@@ -104,6 +106,7 @@ export function defaultShellPrefs() {
     sidePane: 'none',
     skin: 'auto',
     readingPrefs: defaultReadingPrefs(),
+    showActionIdeas: false,
     capsulesCollapsed: true,
     globalHudTakeover: true,
     phoneMode: 'auto',
@@ -145,6 +148,7 @@ export function normalizeShellPrefs(raw) {
     sidePane: SIDE_PANES.includes(raw.sidePane) ? raw.sidePane : base.sidePane,
     skin: SHELL_SKINS.includes(raw.skin) ? raw.skin : base.skin,
     readingPrefs: normalizeReadingPrefs(raw.readingPrefs),
+    showActionIdeas: Boolean(raw.showActionIdeas),
     capsulesCollapsed: raw.capsulesCollapsed !== false,
     globalHudTakeover: raw.globalHudTakeover === undefined ? base.globalHudTakeover : Boolean(raw.globalHudTakeover),
     phoneMode: PHONE_MODES.includes(raw.phoneMode) ? raw.phoneMode : base.phoneMode,
@@ -197,6 +201,14 @@ export function resolveOs7Theme(preferredSkin = 'auto', session = null) {
   if (cardId === 'jinhe.history.dynasty' || era === 'dynasty') return OS7_THEMES.dynasty_jade;
   if (era === 'wasteland' || cardId === 'jinhe.wasteland.torch') return OS7_THEMES.wasteland_sw;
   if (era === 'modern') return OS7_THEMES.county_rain;
+  const uGenre = String(session?.universalGenre || '');
+  if (!cardId && uGenre) {
+    if (uGenre === 'xianxia') return OS7_THEMES.dynasty_jade;
+    if (uGenre === 'ancient' || uGenre === 'wuxia') return OS7_THEMES.family_paper;
+    if (uGenre === 'fantasy') return OS7_THEMES.club_gold;
+    if (uGenre === 'waste') return OS7_THEMES.wasteland_sw;
+    return OS7_THEMES.county_rain;
+  }
   return OS7_THEMES.family_paper;
 }
 
@@ -451,63 +463,48 @@ export function buildZeroCostActionCapsules({
 export function resolveStageFeatureVisibility(session = null) {
   const cardId = String(session?.cardId || '').trim();
   const era = String(session?.meta?.era || '').trim();
-  const isJinheCard = Boolean(cardId);
+  const isJinheCard = isBuiltinCard(cardId);
   const isModern = era === 'modern' || /^jinhe\.modern\./i.test(cardId);
   const isCounty = cardId === 'jinhe.modern.county';
   const isAncient = era === 'ancient' || cardId === 'jinhe.ancient.family' || cardId === 'jinhe.history.dynasty';
   const isWasteland = era === 'wasteland' || cardId === 'jinhe.wasteland.torch';
+  const prof = getCardProfile(session);
+
+  const allowed = id => !!cardId || !session?.universalFeatures || session.universalFeatures.includes(id);
 
   return Object.freeze({
     isJinheCard,
     isCounty,
-    showActors: true,
-    showPhone: isModern,
-    showAtlas: isJinheCard,
+    profileMode: prof.mode,
+    showActors: allowed('actors'),
+    showPhone: Boolean(allowed('device') && prof.showPhone && (!isJinheCard || isModern)),
+    showFamilyHub: cardId === 'jinhe.ancient.family',
+    showAtlas: isJinheCard || Boolean(!cardId && session?.universalGenre && allowed('places')),
     showWind: isJinheCard && (isCounty || isAncient || isWasteland || cardId === 'jinhe.modern.carnation'),
     showJournal: true,
-    showMore: isJinheCard,
-    windLabel: isWasteland ? '电台' : isCounty ? '吃瓜' : isAncient ? '听风' : '听风',
-    phoneLabel: isCounty ? '随身机' : '手机',
-    atlasLabel: isCounty ? '县城图' : '舆图',
-    stageThemeHint: isCounty
-      ? '金河县 · 雨夜烟火'
-      : cardId === 'jinhe.modern.campus'
-        ? '金河大学 · 晚霞校园'
-        : cardId === 'jinhe.modern.carnation'
-          ? '康乃馨 · 微醺暗夜'
-          : isAncient
-            ? '金河古渡 · 灯火书卷'
-            : isWasteland
-              ? '锈镇 · 93.7 短波'
-              : '沉浸阅读舞台',
+    showMore: isJinheCard || Boolean(!cardId && session?.universalGenre && (allowed('notes') || allowed('places') || (allowed('device') && ['portrait','home','apps'].some(allowed)))),
+    showDialectToggle: prof.showDialectToggle,
+    actorsLabel: prof.actorsLabel,
+    windLabel: prof.windLabel,
+    phoneLabel: prof.phoneLabel,
+    atlasLabel: prof.atlasLabel,
+    moreLabel: prof.moreLabel,
+    defaultToolApp: prof.defaultToolApp,
+    stageThemeHint: prof.stageThemeHint,
   });
 }
 
-/**
- * 为当前角色卡挑选满屏沉浸场景氛围底图（县城支持 7 张真人 2K 实拍 + 74 处 v5.5 实景图按地点与随机种子抽图）
- */
 export function resolveStageBackdropUrl(session = null, { timeText = '', placeId = '', placeName = '', cardCoverUrl = '', sceneSeed = 0 } = {}) {
   const cardId = String(session?.cardId || '').trim();
   const place = String(placeName || session?.placeName || '').trim();
   const pid = String(placeId || session?.placeId || '').trim();
   const isNight = /夜|晚|零点|凌晨|2[0-3]:|0[0-5]:|子时|亥时|戌时/.test(String(timeText || ''));
-  const rel = (p) => {
-    try {
-      return new URL(p, import.meta.url).href;
-    } catch {
-      return p;
-    }
-  };
-  if (cardId === 'jinhe.modern.county') {
-    return resolveCountySceneBackdrop({ placeId: pid, placeName: place, sceneSeed });
-  }
-  if (cardId === 'jinhe.ancient.family') return rel('../assets/scroll/river.webp');
-  if (cardId === 'jinhe.modern.campus') {
-    return rel(isNight ? '../assets/maps/jinhe_campus_night.jpg' : '../assets/maps/jinhe_campus_day.jpg');
-  }
+  const rel = (p) => resolvePluginAssetUrl(p);
+  if (cardId === 'jinhe.modern.county') return resolveCountySceneBackdrop({ placeId: pid, placeName: place, sceneSeed });
+  if (cardId === 'jinhe.ancient.family') return resolveAncientBackdropUrl({ placeId: pid, placeName: place, sceneSeed });
+  if (cardId === 'jinhe.modern.campus') return rel(isNight ? '../assets/maps/jinhe_campus_night.jpg' : '../assets/maps/jinhe_campus_day.jpg');
   if (cardId === 'jinhe.modern.carnation') return rel('../assets/maps/jinhe_carnation_overview.webp');
-  if (cardCoverUrl) return cardCoverUrl;
-  return rel('../assets/scroll/rain.webp');
+  return cardCoverUrl || rel('../assets/scroll/rain.webp');
 }
 
 /**
@@ -565,6 +562,7 @@ export function createShellEngine({ storage = null, onChange = null } = {}) {
     mobileTab: 'story',
     skin: prefs.skin,
     readingPrefs: normalizeReadingPrefs(prefs.readingPrefs),
+    showActionIdeas: Boolean(prefs.showActionIdeas),
     capsulesCollapsed: prefs.capsulesCollapsed,
     globalHudTakeover: prefs.globalHudTakeover,
     phoneMode: prefs.phoneMode,
@@ -600,6 +598,7 @@ export function createShellEngine({ storage = null, onChange = null } = {}) {
       sidePane: state.sidePane,
       skin: state.skin,
       readingPrefs: state.readingPrefs,
+      showActionIdeas: state.showActionIdeas,
       capsulesCollapsed: state.capsulesCollapsed,
       globalHudTakeover: state.globalHudTakeover,
       phoneMode: state.phoneMode,
@@ -618,6 +617,7 @@ export function createShellEngine({ storage = null, onChange = null } = {}) {
       mobileTab: state.mobileTab,
       skin: state.skin,
       readingPrefs: { ...state.readingPrefs },
+      showActionIdeas: state.showActionIdeas,
       capsulesCollapsed: state.capsulesCollapsed,
       globalHudTakeover: state.globalHudTakeover,
       phoneMode: state.phoneMode,
@@ -703,6 +703,16 @@ export function createShellEngine({ storage = null, onChange = null } = {}) {
 
     resetReadingPrefs() {
       state.readingPrefs = defaultReadingPrefs();
+      persist();
+      emit();
+      return getState();
+    },
+
+    setShowActionIdeas(enabled) {
+      const next = Boolean(enabled);
+      if (state.showActionIdeas === next) return getState();
+      state.showActionIdeas = next;
+      if (!next) state.capsulesCollapsed = true;
       persist();
       emit();
       return getState();

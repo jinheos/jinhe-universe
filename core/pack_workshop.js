@@ -378,3 +378,14 @@ export function buildCustomPackJson({
     },
   };
 }
+
+/** OS8 适配包只提供显示建议，不能向卡写入。 */
+export function checkAdapterData(text) {
+  if(typeof text!=='string'||new TextEncoder().encode(text).length>PACK_MAX_BYTES)throw Error('只接受 256 KiB 以内的 JSON');
+  let data;
+  try {data=JSON.parse(text);} catch {throw Error('无法读取 JSON，请检查文件');}
+  const errors=[];
+  scanDangerousFields(data,'root',errors);
+  if(errors.length)throw Error('包中含不受支持的脚本、指令或嵌套');
+  return data;
+}

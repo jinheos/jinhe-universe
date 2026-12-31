@@ -86,6 +86,17 @@ export function renderMvuGuardPanel({ container, api, session = {}, messages = [
     messages,
   });
   const diag = diagResp?.data || {};
+  if(session.cardId==='jinhe.modern.county' && session.declaration?.os7?.floorRecoveryVersion===1){
+    const gap=countyMissingInput(messages);
+    if(gap){
+      const area=el('details',{className:'jh-card',open:true});
+      area.append(el('summary',{text:'第 '+(gap.floor+1)+' 楼缺少原玩家输入 · 恢复预览'}),
+        el('p',{text:gap.saved?'本回答有变量记录。重算时优先保留已结算状态，不重复扣款。':'没有可核实的本楼记录。只接受明确的经过分钟数，不执行消费或产权操作。'}),
+        el('p',{text:'先备份聊天。要按原意重算，请将原话以玩家身份插回这条回答之前，再处理变量。直接补发到末尾无效。'}),
+        el('small',{text:'仅预览，不改聊天。位置以当前消息编号为准。'}));
+      container.appendChild(area);
+    }
+  }
   const stateLabel = STATE_LABEL[diag.state] || diag.state || '未检测';
 
   const diffBox = el('div', { className: 'jh-muted', text: '' });
@@ -265,4 +276,26 @@ export function renderMvuGuardPanel({ container, api, session = {}, messages = [
   ]);
 
   container.appendChild(card);
+}
+
+// Keep detection read-only. A previous round must never stand in for a deleted player message.
+export function countyMissingInput(messages){
+  if (!Array.isArray(messages)) return null;
+  for(let i=messages.length-1;i>0;i--){
+    const row=messages[i];
+    if(!row||row.is_user||row.is_system||row.is_hidden||!/<UpdateVariable|<!--jinhe-floor:/i.test(row.mes||''))continue;
+    let j=i-1;
+    while(j>=0 && (!messages[j] || messages[j].is_system))j--;
+    const prev=messages[j];
+    const marker=row.mes.match(/<!--jinhe-floor:\d+:[a-f0-9]{32}-->/)?.[0]||'plain';
+    const link=row.extra?.jinhe811?.['s'+(row.swipe_id??0)+':'+marker];
+    if(prev?.is_user&&!prev.is_hidden){
+      if(!link||prev.extra?.jinhe811User===link.id)continue;
+      let hash=2166136261;
+      for(const c of String(prev.mes||'').trim())hash=Math.imul(hash^c.codePointAt(0),16777619);
+      if(!prev.extra?.jinhe811User && (hash>>>0).toString(36)===link.check)continue;
+    }
+    return {floor:i,saved:!!row.variables?.[row.swipe_id||0]?.stat_data?.player};
+  }
+  return null;
 }

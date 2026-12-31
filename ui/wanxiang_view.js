@@ -13,6 +13,7 @@
 import { FLOOR_VAR_STATES } from '../core/v3_contracts.js';
 import { resolveActorMediaAsset } from '../core/media_hub.js';
 import { resolveCountyBuiltinPortrait } from '../core/county_portrait_pool.js';
+import { resolveAncientBuiltinPortrait, isBuiltinCard } from '../core/card_profiles.js';
 import { getDiaryBackdropUrl } from '../core/county_scene_pool.js';
 import {
   PHYSIOLOGY_VISUAL_SLOTS,
@@ -30,6 +31,9 @@ import { closeRelationGraphModal, isRelationGraphModalOpen, openRelationGraphMod
 import { openImageLightbox } from './image_lightbox.js';
 import { fillActiveComposer } from './composer_bridge.js';
 import { enhanceImageEl } from './modal_a11y.js';
+import { buildUniversalPhoneContext } from './phone_universal_apps.js';
+import { discoverCardPortraits } from '../core/universal_portrait_discoverer.js';
+import { domains as UNIVERSAL_DOMAINS } from '../core/universal_var_bridge.js';
 
 function closeAllCharacterFloats() {
   closeDossierModal();
@@ -241,6 +245,9 @@ function resolvePortraitUrlFromGallery(actor, gallery = [], studioPortraitMap = 
   if (cardId === 'jinhe.modern.county' && actor?.name) {
     const builtinUrl = resolveCountyBuiltinPortrait(actor.name);
     if (builtinUrl) return builtinUrl;
+  } else if (cardId === 'jinhe.ancient.family' && actor?.name) {
+    const ancientUrl = resolveAncientBuiltinPortrait(actor.name);
+    if (ancientUrl) return ancientUrl;
   }
   return '';
 }
@@ -1601,20 +1608,334 @@ function buildJinheHeroCharacterCard(
   ]);
 }
 
+function renderUniversalNowView(container, { api, sess, onOpenPhone, onToast } = {}) {
+  const uctx = buildUniversalPhoneContext({ session: sess });
+  if (!uctx.enabled.includes('actors')) return;
+  const sel = uctx.fields.selected || {};
+  const knownActors = (sel.actors?.[0]?.entries || []).map((a) => ({ key: a.key || a.name, name: a.name }));
+  const discovered = !uctx.enabled.includes('portrait') ? { items: [], byName: new Map(), stats: {total:0} } : discoverCardPortraits({
+    cardData: uctx.cardData,
+    cardName: uctx.cardName,
+    avatar: uctx.avatar,
+    messages: uctx.messages,
+    manualImages: uctx.local.images || {},
+    hiddenUrls: uctx.local.hiddenPortraits || [],
+    knownActors,
+    allowAutoDiscover: uctx.prefs.autoDiscoverPortrait !== false,
+    allowCoverFallback: uctx.prefs.allowCoverFallback !== false,
+  });
+
+  // 合并「已核实人物」与「卡内自动识别到明确人名的图鉴人物」
+  const actorNames = [];
+  const seenNames = new Set();
+  const pushName = (nm) => {
+    const s = String(nm || '').trim();
+    if (!s || seenNames.has(s)) return;
+    seenNames.add(s);
+    actorNames.push(s);
+  };
+  for (const a of knownActors) pushName(a.name);
+  for (const it of discovered.items) {
+    if (it.explicitName && !it.isCover) pushName(it.name);
+  }
+  if (actorNames.length === 0) pushName(uctx.cardName);
+
+  let selectedActor = actorNames.includes(activeActorId) ? activeActorId : actorNames[0];
+  activeActorId = selectedActor;
+  let portraitIdx = 0;
+
+  import('../core/style_loader.js').then(({ ensureStyleSheet }) => ensureStyleSheet('control_apps')).catch(() => {});
+
+  const root = el('section', { className: 'jh-u8-now-shell jh-dossier-v2' });
+
+  const renderInner = () => {
+    root.textContent = '';
+    const charPortraits = discovered.byName.get(selectedActor) || discovered.items;
+    const totalP = charPortraits.length;
+    if (portraitIdx >= totalP) portraitIdx = 0;
+    if (portraitIdx < 0) portraitIdx = Math.max(0, totalP - 1);
+    const heroItem = charPortraits[portraitIdx] || discovered.coverItem || null;
+    const sourceBadge = uctx.floorSnap.hasStructured
+      ? '变量实时同步'
+      : uctx.floorSnap.hasTextFacts
+        ? '状态栏实时同步'
+        : '纯文字模式';
+
+    // 1. 电影感立绘主画幅（毛玻璃氛围底图 + 顶部对齐完整立绘 + 行内切换差分 + 浮层人物铭牌）
+    const heroStage = el('div', { className: 'jh-dos-hero-card' });
+    if (heroItem) {
+      const stageBox = el('div', { className: 'jh-dos-stage' });
+      const bgImg = el('img', { src: heroItem.url, alt: '', className: 'jh-dos-stage-bg', 'aria-hidden': 'true' });
+      const fgImg = el('img', {
+        src: heroItem.url,
+        alt: `${selectedActor} · ${heroItem.sourceLabel}`,
+        className: 'jh-dos-stage-img',
+        onClick: () => openImageLightbox(heroItem.url, `${selectedActor} · ${heroItem.sourceLabel}`),
+      });
+      enhanceImageEl(fgImg, { fallbackText: `${selectedActor}立绘加载中` });
+
+      const topBar = el('div', { className: 'jh-dos-stage-top' }, [
+        el('span', { className: 'jh-dos-pill', text: `${uctx.meta.title} · ${sourceBadge}` }),
+        el('span', { className: 'jh-dos-pill is-accent', text: totalP > 1 ? `${portraitIdx + 1} / ${totalP} 张差分` : `共 ${discovered.stats.total} 张立绘` }),
+      ]);
+
+      const navBtns = [];
+      if (totalP > 1) {
+        navBtns.push(
+          el('button', {
+            type: 'button',
+            className: 'jh-dos-arrow is-prev',
+            text: '‹',
+            title: '上一张差分',
+            onClick: (e) => { e.stopPropagation(); portraitIdx = (portraitIdx - 1 + totalP) % totalP; renderInner(); },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'jh-dos-arrow is-next',
+            text: '›',
+            title: '下一张差分',
+            onClick: (e) => { e.stopPropagation(); portraitIdx = (portraitIdx + 1) % totalP; renderInner(); },
+          }),
+        );
+      }
+
+      const bottomScrim = el('div', { className: 'jh-dos-stage-foot' }, [
+        el('div', { className: 'jh-dos-name-block' }, [
+          el('div', { className: 'jh-dos-name', text: selectedActor }),
+          el('div', { className: 'jh-dos-sub', text: `${uctx.cardName} · ${heroItem.sourceLabel}` }),
+        ]),
+        el('div', { className: 'jh-dos-stage-btns' }, [
+          el('button', {
+            type: 'button',
+            className: 'jh-dos-chip-btn',
+            text: '查看大图',
+            onClick: () => openImageLightbox(heroItem.url, `${selectedActor} · ${heroItem.sourceLabel}`),
+          }),
+          uctx.enabled.includes('portrait') && typeof onOpenPhone === 'function'
+            ? el('button', {
+                type: 'button',
+                className: 'jh-dos-chip-btn is-hot',
+                text: `相册 (${discovered.stats.total})`,
+                onClick: () => onOpenPhone('u8_portrait'),
+              })
+            : null,
+        ]),
+      ]);
+
+      stageBox.append(bgImg, fgImg, topBar, ...navBtns, bottomScrim);
+      heroStage.appendChild(stageBox);
+    } else {
+      heroStage.appendChild(
+        el('div', { className: 'jh-dos-head-plain' }, [
+          el('div', { className: 'jh-dos-name', text: selectedActor }),
+          el('div', { className: 'jh-dos-sub', text: `${uctx.deviceTitle} · ${sourceBadge}` }),
+        ]),
+      );
+    }
+
+    // 人物头像切换条（带真实立绘小头像，一眼认人）
+    if (actorNames.length > 1) {
+      heroStage.appendChild(
+        el(
+          'div',
+          { className: 'jh-dos-actor-strip' },
+          actorNames.slice(0, 16).map((nm) => {
+            const thumb = discovered.byName.get(nm)?.[0]?.url || '';
+            return el(
+              'button',
+              {
+                type: 'button',
+                className: `jh-dos-actor-pill${nm === selectedActor ? ' is-active' : ''}`,
+                onClick: () => {
+                  selectedActor = nm;
+                  activeActorId = nm;
+                  portraitIdx = 0;
+                  renderInner();
+                },
+              },
+              [
+                thumb
+                  ? el('img', { src: thumb, alt: '', className: 'jh-dos-actor-ava', loading: 'lazy' })
+                  : el('span', { className: 'jh-dos-actor-init', text: nm.slice(0, 1) }),
+                el('span', { text: nm }),
+              ],
+            );
+          }),
+        ),
+      );
+    }
+    root.appendChild(heroStage);
+
+    // 2. 杂志级「此刻实时状态仪」（地点/时间横幅 + 金币/精力视觉大卡 + 其余属性精致卡片）
+    const kpiRows = [];
+    const domainIcon = {
+      place: '📍', date: '📅', week: '🗓️', day: '🌅', period: '🌗', time: '🕒',
+      weather: '🌤️', season: '🍃', money: '💰', relations: '💗', stats: '⚡',
+      equipment: '🎒', quests: '📌', inventory: '📦',
+    };
+    for (const d of ['place', 'date', 'week', 'day', 'period', 'time', 'weather', 'season', 'money', 'relations', 'stats', 'equipment', 'quests', 'inventory']) {
+      for (const r of (sel[d] || []).slice(0, 4)) {
+        const lbl = ['money', 'stats', 'relations', 'equipment', 'quests', 'inventory'].includes(d)
+          ? (r.label || UNIVERSAL_DOMAINS[d] || d)
+          : (UNIVERSAL_DOMAINS[d] || r.label || d);
+        const val = r.unit ? `${r.value} ${r.unit}` : String(r.value);
+        kpiRows.push({ domain: d, icon: domainIcon[d] || '✦', label: lbl, value: val, raw: r.value, path: r.path.join('.') });
+      }
+    }
+
+    const statusCard = el('div', { className: 'jh-dos-status-card' });
+    statusCard.appendChild(
+      el('div', { className: 'jh-dos-status-hdr' }, [
+        el('div', { className: 'jh-card-title', text: '此刻状态栏（实时同步）', style: 'margin:0;' }),
+        el('span', { className: 'jh-dos-sync-dot', text: '● 实时' }),
+      ]),
+    );
+
+    if (kpiRows.length > 0) {
+      const placeRow = kpiRows.find((r) => r.domain === 'place');
+      const timeRows = kpiRows.filter((r) => ['date', 'time', 'day', 'week', 'period', 'weather'].includes(r.domain));
+      const restRows = kpiRows.filter((r) => r !== placeRow && !timeRows.includes(r));
+
+      if (placeRow || timeRows.length) {
+        statusCard.appendChild(
+          el('div', { className: 'jh-dos-scene-banner' }, [
+            placeRow
+              ? el('div', { className: 'jh-dos-place-line' }, [
+                  el('span', { className: 'jh-dos-scene-ico', text: '📍' }),
+                  el('div', {}, [
+                    el('div', { className: 'jh-dos-mini-lbl', text: placeRow.label }),
+                    el('div', { className: 'jh-dos-place-val', text: placeRow.value }),
+                  ]),
+                ])
+              : null,
+            timeRows.length
+              ? el('div', { className: 'jh-dos-time-chips' }, timeRows.map((tr) =>
+                  el('span', { className: 'jh-dos-time-chip', text: `${tr.icon} ${tr.label}：${tr.value}` }),
+                ))
+              : null,
+          ]),
+        );
+      }
+
+      if (restRows.length > 0) {
+        const grid = el('div', { className: 'jh-dos-kpi-grid' });
+        for (const row of restRows) {
+          const isMoney = row.domain === 'money';
+          const numMatch = String(row.raw ?? '').match(/^(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?$/);
+          const pct = !isMoney && numMatch
+            ? Math.max(4, Math.min(100, Math.round((Number(numMatch[1]) / (Number(numMatch[2]) || (Number(numMatch[1]) <= 10 ? 10 : 100))) * 100)))
+            : null;
+          const tile = el('div', {
+            className: `jh-dos-kpi${isMoney ? ' is-gold' : pct !== null ? ' is-gauge' : ''}`,
+            title: `来源：${row.path}`,
+          }, [
+            el('div', { className: 'jh-dos-kpi-top' }, [
+              el('span', { className: 'jh-dos-kpi-lbl', text: `${row.icon} ${row.label}` }),
+            ]),
+            el('div', { className: 'jh-dos-kpi-val', text: row.value }),
+          ]);
+          if (pct !== null) {
+            const bar = el('div', { className: 'jh-dos-bar-fill' });
+            bar.style.width = `${pct}%`;
+            tile.appendChild(el('div', { className: 'jh-dos-bar' }, [bar]));
+          }
+          grid.appendChild(tile);
+        }
+        statusCard.appendChild(grid);
+      }
+
+      statusCard.appendChild(
+        el('details', { className: 'jh-dos-src-fold' }, [
+          el('summary', { text: '查看状态数据来源' }),
+          el(
+            'div',
+            { className: 'jh-dos-src-list' },
+            kpiRows.map((row) => el('div', { text: `${row.label} ← ${row.path}` })),
+          ),
+        ]),
+      );
+    } else {
+      statusCard.appendChild(
+        el('div', {
+          className: 'jh-muted',
+          text: '当前楼层为纯叙事文本（未检测到显式状态栏或变量），随剧情输出时间/地点/状态栏后将自动实时同步。',
+        }),
+      );
+    }
+    root.appendChild(statusCard);
+
+    // 3. 底部快捷直达栏（无缝打开手机内微信 / 立绘 / 星探 / 衣橱）
+    if (uctx.enabled.includes('device') && typeof onOpenPhone === 'function') {
+      root.appendChild(
+        el('div', { className: 'jh-dos-action-bar' }, [
+          el('button', {
+            type: 'button',
+            className: 'jh-dos-act-btn is-primary',
+            text: `📱 打开${uctx.deviceTitle}`,
+            onClick: () => onOpenPhone('home'),
+          }),
+          uctx.enabled.includes('portrait') ? el('button', {
+            type: 'button',
+            className: 'jh-dos-act-btn',
+            text: `🖼️ 立绘相册 (${discovered.stats.total})`,
+            onClick: () => onOpenPhone('u8_portrait'),
+          }) : null,
+          el('button', {
+            type: 'button',
+            className: 'jh-dos-act-btn',
+            text: '🔎 星探档案',
+            onClick: () => onOpenPhone('u8_scout'),
+          }),
+          el('button', {
+            type: 'button',
+            className: 'jh-dos-act-btn',
+            text: '👗 时尚衣橱',
+            onClick: () => onOpenPhone('u8_wardrobe'),
+          }),
+        ]),
+      );
+    }
+  };
+
+  renderInner();
+  container.appendChild(root);
+}
+
 export async function renderWanxiangView(
   container,
-  { api, compact = false, onNavigate, onOpenMediaForActor, onBeforeOpenDossier, onToast } = {},
+  { api, compact = false, getSession, onNavigate, onOpenMediaForActor, onOpenPhone, onBeforeOpenDossier, onToast } = {},
 ) {
   const res = api?.wanxiang?.buildSnapshot ? api.wanxiang.buildSnapshot() : null;
   const snap = res?.ok ? res.data : null;
 
-  if (!snap || !snap.meta?.cardId) {
+  const liveSess = typeof getSession === 'function' ? getSession() : null;
+  const effectiveCardId = String(liveSess?.cardId || snap?.meta?.cardId || '').trim();
+  const isOfficialJinhe = Boolean(effectiveCardId && isBuiltinCard(effectiveCardId));
+
+  if (!isOfficialJinhe) {
+    const stCtx = globalThis.SillyTavern?.getContext?.() || null;
+    const activeChar = Array.isArray(stCtx?.characters) ? stCtx.characters[stCtx.characterId] : null;
+    const thirdPartySess = liveSess?.cardName || liveSess?.avatar
+      ? { ...liveSess, cardId: '' }
+      : activeChar
+        ? {
+            cardId: '',
+            cardName: activeChar.name || '',
+            avatar: activeChar.avatar || '',
+            rawChatId: stCtx?.getCurrentChatId?.() || '',
+            instanceId: activeChar.avatar || activeChar.name || '',
+          }
+        : null;
+    if (thirdPartySess) {
+      renderUniversalNowView(container, { api, sess: thirdPartySess, onOpenPhone, onToast });
+      return;
+    }
     container.appendChild(
       el('div', { className: 'jh-card jh-empty-card' }, [
-        el('div', { className: 'jh-card-title', text: '挑一张金河卡带，开启此间光景' }),
+        el('div', { className: 'jh-card-title', text: '挑一张角色卡，开启此间光景' }),
         el('div', {
           className: 'jh-muted',
-          text: '进入任意金河系列角色卡后，这里会呈现沉浸人物画屏、情感状态、耳畔心声与本轮动态。',
+          text: '进入任意角色卡后，这里会实时同步人物立绘、此刻状态栏与本轮动态。',
         }),
         el('div', { className: 'jh-row-actions' }, [
           el('button', {
@@ -1693,7 +2014,7 @@ export async function renderWanxiangView(
         },
       }),
     );
-    if (api?.countyControl?.getDialogueLanguage && api?.countyControl?.setDialogueLanguage) {
+    if (snap?.meta?.cardId === 'jinhe.modern.county' && api?.countyControl?.getDialogueLanguage && api?.countyControl?.setDialogueLanguage) {
       const dMode = api.countyControl.getDialogueLanguage()?.data?.mode || 'bilingual';
       const dLabels = { mandarin: '语:全员普通话', bilingual: '语:方言双语', dialect: '语:纯方言' };
       actorStripHost.appendChild(

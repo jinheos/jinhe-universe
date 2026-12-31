@@ -3,12 +3,10 @@
  * 支持按 location_id 精确命中、按中文地点名模糊匹配，以及同地点多图随机/顺次抽图。
  */
 
+import { resolvePluginAssetUrl } from './v3_contracts.js';
+
 function relAsset(p) {
-  try {
-    return new URL(p, import.meta.url).href;
-  } catch {
-    return p;
-  }
+  return resolvePluginAssetUrl(p);
 }
 
 export const COUNTY_FLOW_LIVE_POOLS = Object.freeze({

@@ -2150,6 +2150,7 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
 
     if (mediaSubView === 'characters') {
       await renderCharacterHubPanel(container, {
+        onReturnToBook: close,
         api,
         sess,
         styles: allStyles,
@@ -3635,6 +3636,8 @@ export function createJinheDrawer({ api, getSession, onBindingChanged, onOpenCom
     if (activeTab === 'wanxiang') {
       await renderWanxiangView(stage, {
         api,
+        getSession,
+        onOpenPhone: (appId) => { close(); api?.openUniversalApp?.(appId || 'home'); },
         onNavigate: (targetTab) => { activeTab = targetTab; render(); },
 
         onOpenMediaForActor: (actor) => {

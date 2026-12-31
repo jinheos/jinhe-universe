@@ -1,3 +1,4 @@
+import {scanFields,domains,fieldSummary,extractFloorSnapshot} from './universal_var_bridge.js';
 /**
  * 金河宇宙 OS · 「万相」声明式动态状态栏引擎（v3.0.1 Phase 2）
  *
@@ -100,9 +101,12 @@ export const BUILTIN_CARD_PRESETS = Object.freeze({
       { id: 'chronicle', label: '春秋留碑', icon: '碑', order: 8 },
     ],
     metrics: [
-      { id: 'wealth', label: '家底', path: ['家族.家底阶品', '结算面板.当前家底阶品', '账房.公账现银文', '家族.银两'], kind: 'badge', priority: 'pin' },
       { id: 'rank', label: '门第', path: ['家族.门第名称', '结算面板.当前门第名称', '家族.门第等级'], kind: 'badge', priority: 'pin' },
-      { id: 'fortune', label: '气运', path: ['家族.气运', '账房.余粮石'], kind: 'counter', priority: 'pin' },
+      { id: 'wealth', label: '家底', path: ['家族.家底阶品', '结算面板.当前家底阶品', '账房.公账现银文'], kind: 'badge', priority: 'pin' },
+      { id: 'fortune', label: '气运', path: ['家族.气运'], kind: 'counter', priority: 'normal' },
+      { id: 'personal_cash', label: '盘缠', path: ['家乘联动.始祖.个人盘缠'], kind: 'counter', priority: 'normal' },
+      { id: 'public_cash', label: '公账', path: ['家乘联动.银账.公账','家族.银两'], kind: 'counter', priority: 'pin' },
+      { id: 'estate_scale', label: '祖宅', path: ['家乘联动.大府.地块.length', '府邸与营造.宅院气象阶位'], kind: 'counter', priority: 'pin' },
       { id: 'incense', label: '香火', path: ['家族.香火', '家族.声望维度.清誉'], kind: 'counter', priority: 'normal' },
     ],
     slots: [
@@ -987,7 +991,7 @@ function buildRoundNotices(before, now, cardId, cast, story) {
 
   // 仅用内置卡的公开数值，跳过任意自定义路径、标签和复合值。
   for (const m of getCardPreset(cardId)?.metrics || []) {
-    if (!['cash','rep','wealth','rank','fortune','incense','order','fuel','rad','pop','energy'].includes(m.id)) continue;
+    if (!['cash','public_cash','rep','wealth','rank','fortune','incense','order','fuel','rad','pop','energy'].includes(m.id)) continue;
     const path = m.path.find(p => noticeField(now,[p]) != null);
     if (!path) continue;
     const a = noticeField(before,[path]), b = noticeField(now,[path]);
@@ -1114,6 +1118,7 @@ function resolveActorFrequentPlacesMap(declaredActorPlaces = {}, activeStat = {}
 }
 
 export function buildWanxiangSnapshot({
+  universalOptions = null,
   cardId = null,
   cardConfig = null,
   messages = [],
@@ -1155,6 +1160,16 @@ export function buildWanxiangSnapshot({
     : { state: statData ? FLOOR_VAR_STATES.UPDATED : FLOOR_VAR_STATES.NO_CHANGE };
 
   const activeStat = statData || floorInfo?.effectiveStat || {};
+  const floorSnap = !cardConfig && !getCardPreset(cardId)
+    ? extractFloorSnapshot({ messages, fallbackStat: statData || floorInfo?.latestStat || {} })
+    : null;
+  const common = floorSnap ? scanFields(floorSnap.data, { ...universalOptions, textFacts: floorSnap.textFacts }).selected : null;
+  if (common && universalOptions?.enabled) {
+    for (const id of Object.keys(common)) {
+      if (!universalOptions.enabled.includes(id === 'actors' ? 'actors' : 'reading')) delete common[id];
+    }
+  }
+  const commonValue=id=>common?.[id]?.[0]?.value ?? '';
   const previousStat = prevStatData || floorInfo?.previousStat || null;
   const effectiveStage = Math.max(Number(campusStage) || 0, Number(sniff?.campusStage) || 0);
   const effectiveUnlocked = Boolean(luanhongUnlocked || sniff?.luanhongUnlocked);
@@ -1171,7 +1186,7 @@ export function buildWanxiangSnapshot({
   ).trim();
   const periodPart = String(resolvePathValue(activeStat, ['scene.时段', '世界.时段']) || '').trim();
   const weatherPart = String(resolvePathValue(activeStat, ['scene.天气', '世界.天气', '环境.天气']) || '').trim();
-  const timeText = [datePart, periodPart, weatherPart].filter(Boolean).join(' · ');
+  const timeText = common ? fieldSummary(common).timeText : [datePart, periodPart, weatherPart].filter(Boolean).join(' · ');
   const placeName = String(
     sniff?.placeName ||
       resolvePathValue(activeStat, ['世界.当前地点', '环境.当前位置', '地点', 'scene.placeName', 'scene.location_name', '世界.地点', '当前地点']) ||
@@ -1193,7 +1208,7 @@ export function buildWanxiangSnapshot({
     eraLabel: eraTheme.eraLabel,
     timeText: scrubLuanhongLeak(timeText, luanhongVis),
     placeId: placeId || null,
-    placeName: scrubLuanhongLeak(placeName, luanhongVis),
+    placeName: scrubLuanhongLeak(common ? String(commonValue('place')) : placeName, luanhongVis),
     vibeNote: vibeNote ? scrubLuanhongLeak(vibeNote, luanhongVis) : '',
     stamina: staminaVal,
     day: dayVal,
@@ -1216,7 +1231,40 @@ export function buildWanxiangSnapshot({
     .sort((a, b) => a.order - b.order);
 
   // 3. metrics[]（字段路径映射 + pin/normal/detail 优先级）
-  const metrics = (preset.metrics || [])
+  const PIN_U8_DOMAINS = ['money', 'relations', 'stats', 'equipment', 'quests'];
+  const NORM_U8_DOMAINS = ['place', 'time', 'date', 'period', 'weather', 'season', 'week', 'day'];
+  const toU8Metric = (id, r, i, prio) => {
+    const rawStr = typeof r.value === 'number' ? String(r.value) : scrubLuanhongLeak(String(r.value), luanhongVis);
+    const frac = typeof r.value === 'string' ? rawStr.match(/^(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/) : null;
+    if (frac) {
+      return {
+        id: i ? `${id}_${i}` : id,
+        label: r.label || domains[id] || id,
+        value: Number(frac[1]),
+        displayValue: rawStr,
+        kind: 'meter',
+        path: r.path.join('.'),
+        max: Number(frac[2]),
+        priority: prio,
+      };
+    }
+    const valText = typeof r.value === 'number' ? (r.unit ? `${r.value} ${r.unit}` : r.value) : rawStr;
+    return {
+      id: i ? `${id}_${i}` : id,
+      label: ['money', 'stats', 'relations', 'equipment', 'quests'].includes(id) ? (r.label || domains[id]) : domains[id],
+      value: valText,
+      kind: typeof r.value === 'number' ? 'counter' : 'badge',
+      path: r.path.join('.'),
+      max: null,
+      priority: prio,
+    };
+  };
+  const metrics = common
+    ? [
+        ...PIN_U8_DOMAINS.flatMap((id) => (common[id] || []).slice(0, 2).map((r, i) => toU8Metric(id, r, i, 'pin'))),
+        ...NORM_U8_DOMAINS.flatMap((id) => (common[id] || []).slice(0, 1).map((r, i) => toU8Metric(id, r, i, 'normal'))),
+      ]
+    : (preset.metrics || [])
     .filter((m) => m && m.id && evaluateVisibleWhen(m.visibleWhen, activeStat))
     .map((m) => {
       const val = resolvePathValue(activeStat, m.path);
@@ -1401,6 +1449,26 @@ export function buildWanxiangSnapshot({
       blocks: buildActorProfileBlocks(rawObj, p, luanhongVis, effectiveActorFields),
       profile: buildRichActorProfile(rawObj, p, luanhongVis, effectiveActorFields),
     });
+  }
+
+  // 通用第三方卡若在 MVU 或状态块里核实了在场角色且 cast 尚空，则同步补入在场 cast，避免顶栏与万相人物志脱节
+  if (common?.actors?.[0]?.entries?.length && cast.length === 0) {
+    for (const entry of common.actors[0].entries.slice(0, 12)) {
+      const nm = String(entry?.name || '').trim();
+      if (!nm) continue;
+      const stableId = `u8::${entry.key || nm}`;
+      if (seenActorIds.has(stableId)) continue;
+      seenActorIds.add(stableId);
+      const stub = { actorId: stableId, sourceKey: nm, name: nm };
+      cast.push({
+        actorId: stableId,
+        sourceKey: nm,
+        name: scrubLuanhongLeak(nm, luanhongVis),
+        present: true,
+        blocks: buildActorProfileBlocks({ 姓名: nm, 位置: String(commonValue('place') || '') }, stub, luanhongVis, effectiveActorFields),
+        profile: buildRichActorProfile({ 姓名: nm, 位置: String(commonValue('place') || '') }, stub, luanhongVis, effectiveActorFields),
+      });
+    }
   }
 
   // 离场角色池（供「◉ 镜头之外」展示，按稳定 actorId 去重，严禁按姓名吞并同名不同 ID，且严格服从乱红 0 阶段零剧透）

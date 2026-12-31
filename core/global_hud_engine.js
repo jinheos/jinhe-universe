@@ -394,6 +394,7 @@ function summarizeRawStatEntries(statData, shouldScrub, limit = 12) {
  * 严格只读读取 messages[floorId].variables[swipe_id].stat_data，绝不写回聊天记录，零额外模型消耗。
  */
 export function extractFloorSnapshotReadOnly({
+  universalOptions = null,
   messages = [],
   floorId = -1,
   cardId = null,
@@ -461,6 +462,7 @@ export function extractFloorSnapshotReadOnly({
   }
 
   const wanxiangSnap = buildWanxiangSnapshot({
+    universalOptions,
     cardId,
     messages: prefixMessages,
     campusStage,

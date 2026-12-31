@@ -1,4 +1,14 @@
 /* 金河宇宙 · 全插件一站式新手快捷设置向导（桌面 + 手机酒馆自适应） */
+/* Some host themes reset the bottom inset of fixed overlays. */
+#jinhe-quick-setup-modal.jh-qs-backdrop {
+  top: 0;
+  left: 0;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  width: 100%;
+  overflow-y: auto;
+}
 .jh-qs-backdrop {
   position: fixed;
   inset: 0;

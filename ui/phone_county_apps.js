@@ -191,6 +191,8 @@ export function createCountyPhoneController(options = {}) {
         onToast: guarded(options.onToast),
         onFillInput: guarded(options.onFillInput),
         onCloseApp: guarded(options.onCloseApp),
+        onOpenHub: guarded(options.onOpenHub),
+        onOpenApp: guarded(options.onOpenApp),
       });
       instance = { controller, guarded };
     }
@@ -219,6 +221,8 @@ function buildController({
   onFillInput = null,
   onOpenWechatThread = null,
   onCloseApp = null,
+  onOpenHub = null,
+  onOpenApp = null,
   getDoc = () => (typeof document !== 'undefined' ? document : null),
 } = {}) {
   const photos = SNAPSHOTS_STORAGE_KEY + ':' + scope?.key;
@@ -269,6 +273,9 @@ function buildController({
 
   // 美团状态
   let meituanCat = '全部';
+  let meituanSearchQuery = '';
+  let meituanAiItems = [];
+  let meituanAiBusy = false;
   let meituanRecipient = '自己用';
 
   // 更多 30 平台社交渲染中心状态
@@ -564,12 +571,132 @@ function buildController({
     const curHour = hourMatch ? Number(hourMatch[1]) : 22;
     const isNight = curHour >= 18 || curHour < 6;
 
+    const parseAiShopItems = (res) => {
+      if (Array.isArray(res?.items)) return res.items;
+      if (Array.isArray(res?.data?.items)) return res.data.items;
+      if (Array.isArray(res?.products)) return res.products;
+      const raw = String(res?.text || res?.data?.text || '').trim();
+      if (!raw) return [];
+      const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+      const tryParse = (s) => {
+        try {
+          const obj = JSON.parse(s);
+          if (Array.isArray(obj)) return obj;
+          if (Array.isArray(obj?.items)) return obj.items;
+          if (Array.isArray(obj?.products)) return obj.products;
+          if (Array.isArray(obj?.goods)) return obj.goods;
+          if (Array.isArray(obj?.results)) return obj.results;
+        } catch {}
+        return null;
+      };
+      const direct = tryParse(cleaned);
+      if (direct) return direct;
+      const mArr = cleaned.match(/\[[\s\S]*\]/);
+      if (mArr) {
+        const arr = tryParse(mArr[0]);
+        if (arr) return arr;
+      }
+      const mObj = cleaned.match(/\{[\s\S]*\}/);
+      if (mObj) {
+        const obj = tryParse(mObj[0]);
+        if (obj) return obj;
+      }
+      return [];
+    };
+
+    const runAiCountySearch = async (queryText) => {
+      const q = String(queryText || meituanSearchQuery || '').trim() || (isNight ? '金河深夜特色外卖与惊喜好物' : '金河本地特色外卖与热门好物');
+      meituanSearchQuery = q;
+      if (meituanAiBusy) return;
+      if (typeof api?.phone?.requestUniversalFeedBatch !== 'function') {
+        onToast('当前环境未挂载 AI 搜货接口，仅筛选本地店铺', 'warning');
+        rerender();
+        return;
+      }
+      meituanAiBusy = true;
+      rerender();
+      try {
+        const res = await api.phone.requestUniversalFeedBatch({
+          platform: 'shop_search',
+          kind: 'shop_search',
+          genre: 'modern',
+          cardName: '金河县',
+          world: '金河县',
+          place: model?.statusBar?.placeName || '解放路',
+          searchQuery: q,
+        });
+        if (!alive()) return;
+        const list = parseAiShopItems(res);
+        if (!res?.ok || !list.length) {
+          const errMsg = typeof res?.error === 'string' ? res.error : res?.error?.message;
+          onToast(errMsg || `AI 未搜到「${q}」相关商品，请检查模型设置`, 'warning');
+          return;
+        }
+        meituanAiItems = list.slice(0, 8).map((it, idx) => ({
+          id: `mt_ai_${Date.now()}_${idx}`,
+          shop: String(it.shop || it.store || it.author || '金河严选小店').slice(0, 24),
+          item: String(it.name || it.title || it.item || `${q}精选`).slice(0, 32),
+          price: String(it.price || '¥58').slice(0, 16),
+          eta: String(it.eta || '35分钟送达').slice(0, 16),
+          emoji: String(it.emoji || '🛍️').slice(0, 4),
+          desc: String(it.desc || it.summary || it.description || '').slice(0, 80),
+          specs: Array.isArray(it.specs) ? it.specs.slice(0, 4) : [],
+          reviews: Array.isArray(it.reviews) ? it.reviews.slice(0, 2) : [],
+        }));
+        onToast(`AI 全城搜货完成，找到 ${meituanAiItems.length} 件「${q}」相关商品`, 'info');
+      } catch (err) {
+        if (alive()) onToast(err?.message || 'AI 搜货请求异常', 'warning');
+      } finally {
+        meituanAiBusy = false;
+        if (alive()) rerender();
+      }
+    };
+
+    const searchInp = h(doc, 'input', {
+      type: 'text',
+      className: 'jh-tb-search-inp',
+      value: meituanSearchQuery,
+      placeholder: '搜全城好物/外卖/礼物，想买什么搜什么…',
+      onInput: (e) => { meituanSearchQuery = e.target.value; },
+      onKeydown: (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const q = String(searchInp.value || '').trim();
+          meituanSearchQuery = q;
+          const localHits = MEITUAN_STORES.filter((s) => !q || `${s.shop}${s.item}${s.cat}`.includes(q));
+          if (q && localHits.length === 0) void runAiCountySearch(q);
+          else rerender();
+        }
+      },
+    });
+
     wrap.appendChild(
       h(doc, 'div', { className: 'jh-mt-header' }, [
         h(doc, 'div', { className: 'jh-mt-loc-row' }, [
           h(doc, 'strong', { text: `金河县 · ${model?.statusBar?.placeName || '解放路'} · ${isNight ? '夜场高峰' : '日间营业'}` }),
           cash !== null ? h(doc, 'span', { className: 'jh-mt-cash', text: `余额 ¥${cash}` }) : null,
         ]),
+        h(doc, 'div', { className: 'jh-tb-search-row' }, [
+          searchInp,
+          h(doc, 'button', {
+            type: 'button',
+            className: 'jh-tb-search-btn',
+            disabled: meituanAiBusy,
+            text: meituanAiBusy ? '搜货中…' : '✨ AI搜货',
+            onClick: () => void runAiCountySearch(searchInp.value),
+          }),
+        ]),
+        h(doc, 'div', { className: 'jh-tb-hot-row' }, ['小龙虾', '鲜花', '红酒', '丝袜', '感冒药', '手机壳'].map((kw) =>
+          h(doc, 'button', {
+            type: 'button',
+            className: 'jh-tb-hot-chip',
+            text: kw,
+            onClick: () => {
+              meituanSearchQuery = kw;
+              void runAiCountySearch(kw);
+            },
+          }),
+        )),
         h(doc, 'div', { className: 'jh-mt-cats' }, ['全部', '夜宵', '奶茶', '深夜急送', '娱乐', '足疗', '酒店'].map((c) =>
           h(doc, 'button', {
             type: 'button',
@@ -595,6 +722,69 @@ function buildController({
       );
     }
     scroll.appendChild(recRow);
+
+    if (meituanAiItems.length > 0) {
+      scroll.appendChild(
+        h(doc, 'div', { className: 'jh-mt-ai-head' }, [
+          h(doc, 'span', { className: 'jh-phone-section-title', text: `✨ AI 全城搜货结果 · 「${meituanSearchQuery}」(${meituanAiItems.length})` }),
+          h(doc, 'button', {
+            type: 'button',
+            className: 'jh-gp-pill',
+            text: '清空搜索',
+            onClick: () => { meituanAiItems = []; meituanSearchQuery = ''; rerender(); },
+          }),
+        ]),
+      );
+      for (const ai of meituanAiItems) {
+        scroll.appendChild(
+          h(doc, 'div', { className: 'jh-mt-store-card is-ai-item' }, [
+            h(doc, 'div', { className: 'jh-mt-store-top' }, [
+              h(doc, 'strong', { text: `${ai.emoji} ${ai.item}` }),
+              h(doc, 'span', { className: 'jh-mt-rating', text: ai.price }),
+            ]),
+            h(doc, 'div', { className: 'jh-mt-store-meta', text: `${ai.shop} · ${ai.eta}${ai.specs.length ? ` · 规格：${ai.specs.join('/')}` : ''}` }),
+            ai.desc ? h(doc, 'div', { className: 'jh-phone-row-sub', text: ai.desc }) : null,
+            ai.reviews.length ? h(doc, 'div', { className: 'jh-phone-row-sub', text: `💬 买家评：${ai.reviews[0]}` }) : null,
+            h(doc, 'div', { className: 'jh-gp-pills' }, [
+              h(doc, 'button', {
+                type: 'button',
+                className: 'jh-mt-order-btn',
+                text: meituanRecipient === '自己用' ? `${ai.price} 下单` : `🎁 ${ai.price} 送给 ${meituanRecipient}`,
+                onClick: () => {
+                  if (!alive()) return;
+                  const priceMatch = String(ai.price || '').match(/(\d+(?:\.\d+)?)/);
+                  const unitPrice = Math.max(1, Math.round(Number(priceMatch?.[1]) || 38));
+                  const targetDesc = meituanRecipient === '自己用'
+                    ? `（我在手机上搜到${ai.shop}的「${ai.item}」（¥${unitPrice}，${ai.eta}），顺手下单买了一份。）`
+                    : `（我在手机上特意挑了${ai.shop}的「${ai.item}」（¥${unitPrice}），下单直接闪送给${meituanRecipient}。）`;
+                  if (model.countyPhone?.money) {
+                    const target = girls.filter((g) => g.name === meituanRecipient);
+                    if (meituanRecipient !== '自己用' && target.length !== 1) return onToast('请重新选择唯一的收货人', 'warning');
+                    return pay(
+                      model,
+                      { kind: 'meal', sku: ai.id, actorId: target[0]?.id || '', item: `${ai.shop}·${ai.item}`, amount: unitPrice * 100 },
+                      `${ai.item} · ${meituanRecipient} · ${model.countyPhone.place || '当前地点'} · ${ai.eta}`,
+                      rerender,
+                      () => {
+                        onFillInput?.(targetDesc);
+                        pushPhoneNotification(scopeKey, {
+                          appId: 'app_meituan',
+                          tag: '美团闪送',
+                          title: `商家已接单 · ${ai.shop}`,
+                          preview: `${ai.item}（¥${unitPrice}）· ${meituanRecipient === '自己用' ? ai.eta : `送给 ${meituanRecipient}`}`,
+                        });
+                      },
+                    );
+                  }
+                  onFillInput?.(targetDesc);
+                  onToast('已将订单剧情填入酒馆输入框', 'info');
+                },
+              }),
+            ]),
+          ]),
+        );
+      }
+    }
 
     // 实时配送进度追踪卡
     const orders = (model.countyPhone?.orders || []).map(order=>{
@@ -623,7 +813,9 @@ function buildController({
     }
 
     const canGift = meituanRecipient === '自己用';
-    const filtered = meituanCat === '全部' ? MEITUAN_STORES : MEITUAN_STORES.filter((s) => s.cat === meituanCat);
+    const qFilter = String(meituanSearchQuery || '').trim().toLowerCase();
+    const filtered = (meituanCat === '全部' ? MEITUAN_STORES : MEITUAN_STORES.filter((s) => s.cat === meituanCat))
+      .filter((s) => !qFilter || `${s.shop}${s.item}${s.cat}`.toLowerCase().includes(qFilter));
     for (const s of filtered) {
       const selfOnly=!canGift&&!['mt_noodle','mt_tea','mt_bbq','mt_crayfish','mt_coffee','mt_flower'].includes(s.id);
       const isOwned = Boolean(s.propKey && ownedSet.has(s.propKey));
@@ -832,6 +1024,42 @@ function buildController({
       ]),
     );
 
+    const imageCfg = api?.media?.getConfig?.()?.data || api?.media?.getConfig?.() || null;
+    const imageServiceReady = Boolean(
+      imageCfg?.enabled
+      || imageCfg?.apiKey
+      || imageCfg?.comfyUrl
+      || imageCfg?.naiKey
+      || imageCfg?.provider
+      || model?.featureStatus?.imageServiceConfigured
+    );
+    if (!imageServiceReady) {
+      body.appendChild(
+        h(doc, 'div', { className: 'jh-v85-camera-guide', dataset: { cameraUnconfigured: '1' } }, [
+          h(doc, 'span', { className: 'jh-v85-camera-guide-text', text: '还没有连接生图服务。' }),
+          h(doc, 'div', { className: 'jh-v85-actions' }, [
+            h(doc, 'button', {
+              type: 'button',
+              className: 'jh-btn jh-btn-xs jh-btn-primary',
+              text: '去设置',
+              onClick: () => {
+                if (typeof onOpenHub === 'function') onOpenHub('media');
+                else onToast('请在大中枢「生图服务」连接后返回随身机相机', 'info');
+              },
+            }),
+            h(doc, 'button', {
+              type: 'button',
+              className: 'jh-btn jh-btn-xs jh-btn-ghost',
+              text: '从相册选择',
+              onClick: () => {
+                if (typeof onOpenApp === 'function') onOpenApp('album');
+                else onCloseApp?.();
+              },
+            }),
+          ]),
+        ]),
+      );
+    }
     body.appendChild(
       h(doc, 'div', { className: 'jh-cam-finder' }, [
         previewUrl
@@ -983,33 +1211,30 @@ function buildController({
     return { filename, count: payload.count };
   }
 
-  function renderCountyAlbumApp(model, rerender, { onOpenHub } = {}) {
+  function renderCountyAlbumApp(model, rerender, { onOpenHub: openHubArg } = {}) {
+    const openHub = openHubArg || onOpenHub;
     const doc = getDoc();
-    const body = h(doc, 'div', { className: 'jh-phone-body jh-phone-county-album', dataset: { nativeApp: 'album' } });
+    const body = h(doc, 'div', { className: 'jh-phone-body jh-phone-county-album', dataset: { nativeApp: 'album', albumBoundary: 'life_only' } });
     const badCount = getBlockedPortraitCount();
 
-    body.appendChild(
-      h(doc, 'div', { className: 'jh-phone-tabs' }, [
-        h(doc, 'button', {
-          type: 'button',
-          className: `jh-phone-tab${albumTab === 'session' ? ' is-active' : ''}`,
-          text: '本局相册',
-          onClick: () => { albumTab = 'session'; blacklistClearArmed = false; rerender(); },
-        }),
-        h(doc, 'button', {
-          type: 'button',
-          className: `jh-phone-tab${albumTab === 'directory' ? ' is-active' : ''}`,
-          text: '15姝图鉴',
-          onClick: () => { albumTab = 'directory'; blacklistClearArmed = false; rerender(); },
-        }),
-        h(doc, 'button', {
-          type: 'button',
-          className: `jh-phone-tab${albumTab === 'blacklist' ? ' is-active' : ''}`,
-          text: `废图箱 (${badCount})`,
-          onClick: () => { albumTab = 'blacklist'; blacklistClearArmed = false; rerender(); },
-        }),
-      ]),
-    );
+    if (albumTab !== 'session') {
+      body.appendChild(
+        h(doc, 'div', { className: 'jh-row-actions', style: 'margin-bottom:8px;' }, [
+          h(doc, 'button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs jh-btn-primary',
+            text: '‹ 返回本局相册',
+            onClick: () => { albumTab = 'session'; blacklistClearArmed = false; rerender(); },
+          }),
+          h(doc, 'button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs jh-btn-ghost',
+            text: '去大中枢·立绘工坊',
+            onClick: () => openHub?.('media'),
+          }),
+        ]),
+      );
+    }
 
     if (albumTab === 'blacklist') {
       const blocked = listBlockedPortraits();
@@ -1275,14 +1500,41 @@ function buildController({
         h(doc, 'button', {
           type: 'button',
           className: 'jh-btn jh-btn-xs jh-btn-ghost',
-          text: '立绘工坊',
-          onClick: () => onOpenHub?.('media'),
+          text: '去拍照',
+          onClick: () => onOpenApp?.('app_camera'),
         }),
       ]),
     );
 
+    body.appendChild(
+      h(doc, 'details', { className: 'jh-v85-card jh-v85-album-more', dataset: { albumMoreMenu: '1' } }, [
+        h(doc, 'summary', { className: 'jh-v85-section-title', text: `更多与大中枢立绘管理（废图 ${badCount}）` }),
+        h(doc, 'p', { className: 'jh-v85-sub', text: '随身机相册只保存拍摄/收到/剧情保存的照片；完整立绘库、图床与生图渠道归大中枢统一管理。' }),
+        h(doc, 'div', { className: 'jh-row-actions' }, [
+          h(doc, 'button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs jh-btn-ghost',
+            text: '大中枢·立绘工坊',
+            onClick: () => openHub?.('media'),
+          }),
+          h(doc, 'button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs jh-btn-ghost',
+            text: '查看15姝图鉴',
+            onClick: () => { albumTab = 'directory'; blacklistClearArmed = false; rerender(); },
+          }),
+          h(doc, 'button', {
+            type: 'button',
+            className: 'jh-btn jh-btn-xs jh-btn-ghost',
+            text: `废图箱 (${badCount})`,
+            onClick: () => { albumTab = 'blacklist'; blacklistClearArmed = false; rerender(); },
+          }),
+        ]),
+      ]),
+    );
+
     if (combined.length === 0) {
-      body.appendChild(h(doc, 'div', { className: 'jh-phone-empty', text: '本局还没拍过照，去底部「相机」现拍一张或切到「15姝图鉴」赏图吧。' }));
+      body.appendChild(h(doc, 'div', { className: 'jh-phone-empty', text: '本局还没拍过或收到照片，去底部「相机」现拍一张或点上方「导入本地照片」。' }));
     } else {
       const snapSet = new Set(snaps);
       const grid = h(doc, 'div', { className: 'jh-phone-album-grid' });

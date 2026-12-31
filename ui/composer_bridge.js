@@ -141,3 +141,25 @@ export function focusActiveComposer() {
   }
   return false;
 }
+
+// Restore only while both composers still contain exactly the text we appended.
+export function stageAppendPreview(line) {
+  const stage = stageComposerBridge?.isVisible?.() ? stageComposerBridge : null;
+  const host = document.getElementById('send_textarea');
+  const before = String(stage?.getValue?.() ?? host?.value ?? '');
+  const mirror = host?.value;
+  const part = String(line).trim();
+  const value = before + (before && !before.endsWith('\n') ? '\n' : '') + part;
+  const matches = (expected,other) => (!stage || stage===stageComposerBridge && stage.isVisible() && stage.getValue()===expected) &&
+    (!host || host===document.getElementById('send_textarea') && host.value===other);
+  const put = (text,other) => {
+    syncingFromBridge=true;
+    try {
+      if(stage && !stage.setValue(text,{focus:false}))return false;
+      if(host){host.value=other;dispatchInputSafe(host);}
+      return !!(stage||host);
+    } finally {syncingFromBridge=false;}
+  };
+  return {value, apply:()=>!!part && matches(before,mirror) && put(value,value),
+    undo:()=>matches(value,value) && put(before,mirror)};
+}

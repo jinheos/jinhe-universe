@@ -298,6 +298,24 @@ export function detectSceneSignals({
   };
 }
 
+const COSPLAY_HINT_RE = /(?:洛丽塔|JK制服|jk制服|战服|修女|女仆|护士|兔女郎|乳牛|旗袍|婚纱|巫女|忍者|空姐|警服|水手服|制服|cosplay|03_战服|03_57战服)/i;
+const ECCHI_HINT_RE = /(?:夜店辣妹|纯欲|居家睡衣|睡衣|睡袍|比基尼|泳装|内衣|文胸|丁字裤|黑丝|白丝|灰丝|渔网袜|吊带袜|湿身|透肉|私房|微醺|深沟|下乳|侧乳|擦边|诱惑|ecchi|02_极致擦边|02_擦边)/i;
+const NSFW_HINT_RE = /(?:口交|足交|乳交|后入|骑乘|传教士|高潮|潮喷|调教|露出|性交|内射|精液|私密高辣|nsfw|04_私密|04_NSFW)/i;
+
+export function resolveEffectivePortraitTier(item = {}) {
+  const kind = String(item?.kind || 'sfw').toLowerCase();
+  const explicit = String(item?.tier || '').toLowerCase();
+  const hay = `${item?.file || ''} ${item?.title || ''} ${item?.slot || ''} ${(item?.tags || []).join(' ')} ${(item?.actionTags || []).join(' ')}`;
+
+  if (kind === 'nsfw' || explicit === 'nsfw' || NSFW_HINT_RE.test(hay)) return 'nsfw';
+  if (explicit === 'cosplay') return 'cosplay';
+  if (explicit === 'ecchi') return 'ecchi';
+  // 未显式区分或旧批次仅标 kind=sfw 时，按主题词兜底矫正，防止夜店辣妹/睡衣/JK/洛丽塔混入纯日常池
+  if (COSPLAY_HINT_RE.test(hay)) return 'cosplay';
+  if (ECCHI_HINT_RE.test(hay)) return 'ecchi';
+  return 'sfw';
+}
+
 function getTierAffinityScore(itemTier, targetTier) {
   if (!targetTier || targetTier === 'auto') return 0;
   if (itemTier === targetTier) return 45;
@@ -313,6 +331,7 @@ export function scorePortraitCandidates({
   characterName = '',
   detectedTier = 'sfw',
   tierOverride = 'auto',
+  defaultTier = 'auto',
   detectedVenues = [],
   detectedActions = [],
   recentUrls = [],
@@ -320,7 +339,15 @@ export function scorePortraitCandidates({
 } = {}) {
   const cleanChar = normalizeCharName(characterName);
   if (!cleanChar) return [];
-  const wantTier = tierOverride && tierOverride !== 'auto' ? tierOverride : detectedTier;
+  const normOverride = String(tierOverride || 'auto').toLowerCase();
+  const normDefault = String(defaultTier || 'auto').toLowerCase();
+  // 全局设为「日常写实(sfw)」时，除非当前楼层显式手动切换了其他尺度，否则强制锁在 sfw，不随正文关键词自动升级擦边/私密
+  const lockedDaily = normOverride === 'sfw' || (normOverride === 'auto' && normDefault === 'sfw');
+  const wantTier = lockedDaily
+    ? 'sfw'
+    : (normOverride !== 'auto'
+      ? normOverride
+      : (['ecchi', 'cosplay', 'nsfw'].includes(normDefault) && detectedTier === 'sfw' ? normDefault : detectedTier));
   const recentSet = new Set(Array.isArray(recentUrls) ? recentUrls : []);
 
   // 合并传入图包项 + 内置兜底项（确保就算远程 manifest 尚未拉完也能 0ms 出图），并彻底剔除已拉黑废图
@@ -337,13 +364,27 @@ export function scorePortraitCandidates({
       .map((it) => ({
         ...it,
         characterName: cleanChar,
-        tier: it.kind === 'nsfw' ? 'nsfw' : 'sfw',
+        tier: it.tier || resolveEffectivePortraitTier(it),
         qualityTier: 'v1_r2',
         venueTags: [],
         actionTags: [],
         url: it.url || `${COUNTY_BUILTIN_PORTRAIT_MANIFEST.baseUrl}/${it.file}`,
       }));
     pool = filterBlockedPortraits(builtin);
+  }
+
+  // 硬过滤：锁定日常(sfw)或单楼显式指定了特定尺度时，优先仅保留严格匹配的尺度池，防止非目标类型靠场地加分或去重扣分反超
+  if (lockedDaily) {
+    const dailyOnly = pool.filter((it) => resolveEffectivePortraitTier(it) === 'sfw');
+    if (dailyOnly.length > 0) {
+      pool = dailyOnly;
+    } else {
+      const nonNsfw = pool.filter((it) => resolveEffectivePortraitTier(it) !== 'nsfw');
+      if (nonNsfw.length > 0) pool = nonNsfw;
+    }
+  } else if (['ecchi', 'cosplay', 'nsfw'].includes(normOverride)) {
+    const exactOnly = pool.filter((it) => resolveEffectivePortraitTier(it) === normOverride);
+    if (exactOnly.length > 0) pool = exactOnly;
   }
 
   if (pool.length === 0 && COUNTY_DEFAULT_PORTRAITS[cleanChar] && !isPortraitBlocked(COUNTY_DEFAULT_PORTRAITS[cleanChar])) {
@@ -365,7 +406,7 @@ export function scorePortraitCandidates({
   const scored = [];
   for (const item of pool) {
     if (!item?.url) continue;
-    const itemTier = item.tier || (item.kind === 'nsfw' ? 'nsfw' : 'sfw');
+    const itemTier = resolveEffectivePortraitTier(item);
     let score = 20;
     const matchedReasons = [];
 

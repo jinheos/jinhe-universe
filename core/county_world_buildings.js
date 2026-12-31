@@ -13,12 +13,10 @@ import {
   getPurchasablePropertyByLocation,
 } from './county_purchasable_properties.js';
 
+import { resolvePluginAssetUrl } from './v3_contracts.js';
+
 function relMapAsset(p) {
-  try {
-    return new URL(p, import.meta.url).href;
-  } catch {
-    return p;
-  }
+  return resolvePluginAssetUrl(p);
 }
 
 export function getCountyAerialMapUrls() {

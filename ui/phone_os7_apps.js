@@ -4,7 +4,7 @@
  * 真正把以下七大 OS 7.0 核心模块装配为随身机可交互界面，并通过 api.os7Runtime 落盘到 IDB v5：
  * 1. core/phone_pipeline.js（会话分桶存储、已读游标、双模式桌面规范）
  * 2. core/social_identity.js（一真名→多平台网名→独立头像，并入通讯录，严禁悬浮球）
- * 3. core/proactive_outreach.js（角色主动来信合同队列、0 Token 兜底、落盘未读）
+ * 3. core/proactive_outreach.js（角色主动来信合同队列、无模型保留待办、落盘未读）
  * 4. core/wallet_settlement.js（五步交易结算协调器与世界副作用校验）
  * 5. core/map_projection.js（单卡地图投影与历史地名版本展示）
  * 6. core/phone_media_suite.js（社交媒介流与离线全端搜索）
@@ -12,14 +12,12 @@
  */
 
 import {
-  createPhoneSessionBucketStore,
   normalizeDesktopLayout,
 } from '../core/phone_pipeline.js';
 import {
   createSocialIdentityRegistry,
   STANDALONE_IDENTITY_FAB_ENABLED,
 } from '../core/social_identity.js';
-import { evaluateAndDispatchProactiveMessages } from '../core/proactive_outreach.js';
 import { createLedger } from '../core/ledger_engine.js';
 import {
   createSettlementCoordinator,
@@ -72,7 +70,6 @@ export function createPhoneOs7AppController({
   onFillInput = null,
   getDoc = () => (typeof document !== 'undefined' ? document : null),
 } = {}) {
-  const bucketStore = createPhoneSessionBucketStore();
   const appStore = createAppStoreRuntime();
   const cheatConsole = createCheatConsole({ enabled: false, initialState: { mood: 60, stamina: 80 } });
   const worldEffects = createWalletWorldEffects();
@@ -93,19 +90,19 @@ export function createPhoneOs7AppController({
   let identityRecords = [];
   let outreachHistory = [];
   let settlementReceipts = [];
-  let hydratedScopeKey = '';
+  let hydratedScopeKey = '', hydration = 0;
 
   function resolveScope() {
     const s = getSession?.() || {};
     return {
-      cardId: s.cardId || 'generic',
+      cardId: s.cardId || s.instanceId || 'generic',
       chatKey: s.chatKey || 'standalone',
       branchKey: s.branchKey || 'b.main',
     };
   }
 
   function scopeKeyOf(sc) {
-    return `${sc.cardId}::${sc.chatKey}::${sc.branchKey}`;
+    return JSON.stringify([sc.cardId,sc.chatKey,sc.branchKey]);
   }
 
   async function hydrateFromStorage() {
@@ -113,10 +110,14 @@ export function createPhoneOs7AppController({
     const sk = scopeKeyOf(sc);
     if (hydratedScopeKey === sk) return { ok: true, cached: true };
     hydratedScopeKey = sk;
+    const ticket=++hydration;
+    const stale=()=>ticket!==hydration || sk!==scopeKeyOf(resolveScope());
+    identityRecords=[]; outreachHistory=[]; settlementReceipts=[];
 
     if (api?.os7Runtime?.getSocialIdentities) {
       try {
         const res = await api.os7Runtime.getSocialIdentities(sc);
+        if(stale())return {ok:false};
         const recList = res?.data?.identities?.records;
         if (res?.ok && Array.isArray(recList)) {
           identityRecords = recList.map((r) => ({ ...r }));
@@ -124,6 +125,7 @@ export function createPhoneOs7AppController({
           identityRecords = [];
         }
       } catch {
+        if(stale())return {ok:false};
         identityRecords = [];
       }
     }
@@ -131,6 +133,7 @@ export function createPhoneOs7AppController({
     if (api?.os7Runtime?.getPhoneBucket) {
       try {
         const res = await api.os7Runtime.getPhoneBucket({ ...sc, bucketId: 'os7_outreach' });
+        if(stale())return {ok:false};
         const msgList = res?.data?.bucket?.messages;
         if (res?.ok && Array.isArray(msgList)) {
           outreachHistory = msgList.map((m) => ({ ...m }));
@@ -138,6 +141,7 @@ export function createPhoneOs7AppController({
           outreachHistory = [];
         }
       } catch {
+        if(stale())return {ok:false};
         outreachHistory = [];
       }
     }
@@ -199,8 +203,8 @@ export function createPhoneOs7AppController({
     }));
 
     const firstRealActor = (Array.isArray(model?.contacts) ? model.contacts : []).find((c) => c?.name)?.name || '';
-    const defaultActorName = firstRealActor || '林小桃';
-    const defaultHandle = firstRealActor ? `金河_${firstRealActor}` : '河堤小桃';
+    const defaultActorName = firstRealActor;
+    const defaultHandle = '';
 
     const nameInput = h(doc, 'input', { type: 'text', placeholder: '人物真名', value: defaultActorName, 'aria-label': '人物真名' });
     const platInput = h(doc, 'input', { type: 'text', placeholder: '平台（wechat/weibo/xhs）', value: 'weibo', 'aria-label': '平台标识' });
@@ -231,7 +235,7 @@ export function createPhoneOs7AppController({
         const realName = String(nameInput.value || '').trim();
         const pid = String(platInput.value || '').trim().toLowerCase();
         const handle = String(handleInput.value || '').trim();
-        if (!realName || !pid || !handle) return;
+        if (!realName || !pid || !handle) return onToast('请填写人物、平台和网名','info');
         const actorId = `actor_${realName}`;
         registry.setPlatformHandle(actorId, pid, handle, { realName, source: 'os7' });
         const existing = identityRecords.find((r) => r.actorId === actorId);
@@ -260,7 +264,7 @@ export function createPhoneOs7AppController({
     function paintMessages() {
       listBox.textContent = '';
       if (outreachHistory.length === 0) {
-        listBox.appendChild(h(doc, 'div', { className: 'jh-phone-empty', text: '暂无角色主动来信，可点击下方演练一次 0 Token 约定提醒。' }));
+        listBox.appendChild(h(doc, 'div', { className: 'jh-phone-empty', text: '暂无来信。到期的约定可以点击下方按钮收取，需连接模型。' }));
         return;
       }
       for (const item of outreachHistory) {
@@ -278,41 +282,20 @@ export function createPhoneOs7AppController({
     const dispatchBtn = h(doc, 'button', {
       type: 'button',
       className: 'jh-btn jh-btn-xs jh-btn-primary',
-      text: '检视并拉取角色主动来信',
+      text: '收取约定来信（调用 AI）',
       onClick: async () => {
-        const realContacts = Array.isArray(model?.contacts) ? model.contacts.filter((c) => c?.name) : [];
-        const leadName = realContacts[0]?.name || '林小桃';
-        const leadPlace = model?.statusBar?.placeName || '河堤夜市摊';
-        const res = await evaluateAndDispatchProactiveMessages({
-          scopeKey: scopeKeyOf(sc),
-          cardId: sc.cardId,
-          currentDay: 1,
-          currentFloor: 1,
-          phoneOpen: true,
-          proactiveEnabled: true,
-          assistantEnabled: false,
-          actors: [{ actorId: `actor_${leadName}`, actorName: leadName, status: 'active' }],
-          todoQueue: [{
-            id: `todo_${Date.now()}`,
-            actorName: leadName,
-            summary: realContacts.length > 0 ? `晚点在${leadPlace}碰个面` : '晚七点河堤夜市摊见面',
-            dueDay: 1,
-          }],
-          bucketStore,
-        });
-        const newItems = Array.isArray(res?.dispatched) ? res.dispatched : [];
-        for (const d of newItems) {
-          outreachHistory.unshift({
-            id: d.id || `outreach_${Date.now()}`,
-            sender: d.actorName || leadName,
-            text: d.text || '',
-            triggerKind: d.triggerKind || 'appointment',
-            read: false,
-          });
-        }
-        await persistOutreachBucket();
-        paintMessages();
-        onToast(`已拉取 ${newItems.length} 条角色主动来信（0 Token 本地兜底）`, 'info');
+        if (dispatchBtn.disabled) return;
+        dispatchBtn.disabled=true;
+        try {
+          const res = await api?.phone?.collectDueLetters?.({sent:outreachHistory.map(m=>m.triggerId)});
+          if (scopeKeyOf(sc)!==scopeKeyOf(resolveScope())) return;
+          const items=res?.dispatched || [];
+          if (!items.length) return onToast(res?.pending?.length ? '来信尚未生成，请检查模型后重试' : '当前没有到期的新约定','info');
+          for (const item of items) outreachHistory.unshift({...item,read:false});
+          await persistOutreachBucket();
+          paintMessages();
+        } catch { onToast('收取失败，请稍后重试','error'); }
+        finally { dispatchBtn.disabled=false; }
       },
     });
 
@@ -356,7 +339,7 @@ export function createPhoneOs7AppController({
     const payBtn = h(doc, 'button', {
       type: 'button',
       className: 'jh-btn jh-btn-xs jh-btn-primary',
-      text: '演练五步结算（夜市小吃 25 元）',
+      text: '演练五步结算（沙盒演练 · 夜市小吃 25 元，不扣真实余额）',
       onClick: async () => {
         const actId = `act_nightmarket_${Date.now()}_${settlementReceipts.length + 1}`;
         const reserved = settlement.reserve({
@@ -365,7 +348,7 @@ export function createPhoneOs7AppController({
           payerId: 'player',
           payeeId: 'shop_nightmarket',
           amountMinor: 2500,
-          summary: '夜市烤串',
+          summary: '夜市烤串（沙盒演练）',
           sideEffects: { itemName: '夜市烤串' },
         });
         const confirmed = reserved?.ok
@@ -373,16 +356,17 @@ export function createPhoneOs7AppController({
           : { ok: false, code: reserved?.code || 'RESERVE_FAILED' };
         const balanceNow = settlement.getLedger()?.accounts?.player?.balanceMinor ?? 0;
         settlementReceipts.unshift({
-          label: '夜市小吃',
-          status: confirmed?.ok ? `已成交(${confirmed.voucher?.voucherId || 'vch'})` : (confirmed?.code || '已回滚'),
+          label: '夜市小吃（沙盒）',
+          status: confirmed?.ok ? `演练成交(${confirmed.voucher?.voucherId || 'vch'})` : (confirmed?.code || '已回滚'),
           balanceAfterMinor: balanceNow,
         });
         paintReceipts();
-        onToast(confirmed?.ok ? '五步结算已成交并生成防篡改凭证' : '结算未通过校验，已安全回滚', 'info');
+        onToast(confirmed?.ok ? '沙盒五步结算演练完成（未改动正式账本）' : '沙盒结算未通过校验，已安全回滚', 'info');
       },
     });
 
-    box.appendChild(h(doc, 'div', { className: 'jh-phone-card-title', text: 'OS 7.0 原子交易结算' }));
+    box.appendChild(h(doc, 'div', { className: 'jh-phone-card-title', text: 'OS 7.0 原子交易结算 · 沙盒演练' }));
+    box.appendChild(h(doc, 'div', { className: 'jh-os7-sandbox-badge', text: '沙盒演练 · 仅用于验证五步结算链路，不扣真实余额、不写正式账本' }));
     box.appendChild(payBtn);
     box.appendChild(receiptBox);
     container.appendChild(box);

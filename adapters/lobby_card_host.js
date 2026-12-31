@@ -1,3 +1,10 @@
+function containsPatch(value, expected) {
+  if (!expected || typeof expected !== 'object') return value === expected;
+  if (!value || typeof value !== 'object' || Array.isArray(expected)!==Array.isArray(value)) return false;
+  if (Array.isArray(value) && value.length!==expected.length) return false;
+  return Object.keys(expected).every(k=>Object.hasOwn(value,k) && containsPatch(value[k], expected[k]));
+}
+
 /**
  * 金河宇宙 OS 7.5 · 角色卡中枢宿主桥接器（按需懒加载，严格 CSRF）
  *
@@ -50,6 +57,7 @@ export function createLobbyCardHost({
   getSTContext = () => null,
   worldLauncher = null,
   completeSubModel = null,
+  getInputLimits = null,
   fetchImpl = null,
   documentImpl = null,
 } = {}) {
@@ -318,6 +326,7 @@ export function createLobbyCardHost({
           topPatch[key] = patch[key];
         }
       }
+      if (patch.character_book) dataPatch.character_book = patch.character_book;
       if (Array.isArray(patch.alternate_greetings)) {
         dataPatch.alternate_greetings = patch.alternate_greetings;
       }
@@ -337,7 +346,11 @@ export function createLobbyCardHost({
         const target = resolved.charObj;
         Object.assign(target, topPatch);
         if (!target.data || typeof target.data !== 'object') target.data = {};
+        const prevExtensions = target.data.extensions && typeof target.data.extensions === 'object' ? target.data.extensions : null;
         Object.assign(target.data, dataPatch);
+        if (dataPatch.extensions && typeof dataPatch.extensions === 'object') {
+          target.data.extensions = { ...(prevExtensions || {}), ...dataPatch.extensions };
+        }
         return { ok: true, avatar: targetAvatar };
       } catch (err) {
         return { ok: false, error: err?.message || '写回角色卡网络错误' };
@@ -349,6 +362,8 @@ export function createLobbyCardHost({
       const resolved = resolveCharByIndex(stCtx, characterIndex);
       if (!resolved) return { ok: false, error: '未找到源角色卡' };
       const targetAvatar = String(avatar || resolved.charObj.avatar || '').trim();
+      const existing = new Set(stCtx.characters.map(c => c?.avatar));
+      if (!targetAvatar || targetAvatar !== resolved.charObj.avatar) return {ok:false,error:'角色已切换，请重新选择'};
       try {
         const dupResp = await doFetch('/api/characters/duplicate', {
           method: 'POST',
@@ -359,18 +374,20 @@ export function createLobbyCardHost({
         const dupData = await dupResp.json().catch(() => ({}));
         await refreshHostCharacters(stCtx);
         const newAvatar = String(dupData?.path || dupData?.avatar || '').trim();
-        if (newAvatar) {
-          const liveCtx = getSTContext();
-          const newIdx = Array.isArray(liveCtx?.characters)
-            ? liveCtx.characters.findIndex((c) => c && c.avatar === newAvatar)
-            : -1;
-          if (newIdx >= 0) {
-            await this.updateCharacterFields({
-              characterIndex: String(newIdx),
-              avatar: newAvatar,
-              patch: { ...patch, ...(newName ? { name: newName } : {}) },
-            });
-          }
+        const fail = error => ({ok:false,newAvatar,error});
+        if (!newAvatar || existing.has(newAvatar)) return fail('没有取得独立的副本文件');
+        const chars = getSTContext()?.characters || [];
+        const matches = chars.filter(c=>c?.avatar===newAvatar);
+        if (matches.length !== 1) return fail('无法唯一定位新副本');
+        const expected = { ...patch, ...(newName ? {name:newName} : {}) };
+        if (Object.keys(expected).length) {
+          const saved = await this.updateCharacterFields({ characterIndex:String(chars.indexOf(matches[0])), avatar:newAvatar, patch:expected });
+          if (!saved?.ok) return fail(saved?.error || '副本写入失败');
+          const check = await doFetch('/api/characters/get', {
+            method:'POST',headers:getAuthHeaders(stCtx,{'Content-Type':'application/json'}),body:JSON.stringify({avatar_url:newAvatar}),
+          });
+          const actual = check?.ok && await check.json();
+          if (!actual || actual.avatar !== newAvatar || !containsPatch(actual.data || actual,expected)) return fail('副本读回校验失败');
         }
         return { ok: true, newAvatar };
       } catch (err) {
@@ -719,6 +736,7 @@ export function createLobbyCardHost({
       }
     },
 
+    getInputLimits,
     async completeWithAi(messages, opts = {}) {
       if (typeof completeSubModel !== 'function') {
         return { ok: false, error: '当前环境未挂载金河副模型路由，请先在金河大中枢设置中配置副模型' };

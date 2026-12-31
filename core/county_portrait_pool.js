@@ -5,6 +5,7 @@
  */
 
 import { isPortraitBlocked } from './portrait_blacklist.js';
+import { resolvePluginAssetUrl } from './v3_contracts.js';
 
 export const COUNTY_PORTRAIT_BASE_URL = "https://pub-c5b60a181e7842aab0936ffe5839182c.r2.dev/nightmarket";
 
@@ -40,6 +41,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S1",
     "title": "S1",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v6_差异化HQ"
     ],
@@ -51,6 +53,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -63,6 +66,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S2",
     "title": "S2",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v6_差异化HQ"
     ],
@@ -74,6 +78,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -86,6 +91,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C04",
     "title": "C04_洛丽塔",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "洛丽塔"
@@ -98,6 +104,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S1",
     "title": "S1",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v6_差异化HQ"
     ],
@@ -109,6 +116,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -121,6 +129,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S2",
     "title": "S2",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v6_差异化HQ"
     ],
@@ -132,6 +141,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -144,6 +154,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C07",
     "title": "C07_JK制服",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "JK制服"
@@ -156,6 +167,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S1",
     "title": "S1",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v6_差异化HQ"
     ],
@@ -167,6 +179,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -179,6 +192,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S2",
     "title": "S2",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v6_差异化HQ"
     ],
@@ -190,6 +204,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -202,6 +217,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C07",
     "title": "C07_JK制服",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "JK制服"
@@ -214,6 +230,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S1",
     "title": "S1",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v6_差异化HQ"
     ],
@@ -225,6 +242,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -237,6 +255,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S2",
     "title": "S2",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v6_差异化HQ"
     ],
@@ -248,6 +267,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -260,6 +280,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C07",
     "title": "C07_JK制服",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "JK制服"
@@ -272,6 +293,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S1",
     "title": "S1",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v5"
     ],
@@ -283,6 +305,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -295,6 +318,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S2",
     "title": "S2",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v5"
     ],
@@ -306,6 +330,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -318,6 +343,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C07",
     "title": "C07_JK制服",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "JK制服"
@@ -330,6 +356,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S1",
     "title": "S1",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v5"
     ],
@@ -341,6 +368,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -353,6 +381,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S2",
     "title": "S2",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v5"
     ],
@@ -364,6 +393,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -376,6 +406,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C07",
     "title": "C07_JK制服",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "JK制服"
@@ -388,6 +419,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S1",
     "title": "S1",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v5"
     ],
@@ -399,6 +431,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -411,6 +444,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "T01",
     "title": "T01",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_260张_第一人称POV"
     ],
@@ -422,6 +456,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -434,6 +469,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C07",
     "title": "C07_JK制服",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "JK制服"
@@ -446,6 +482,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S1",
     "title": "S1",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v5"
     ],
@@ -457,6 +494,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -469,6 +507,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "S2",
     "title": "S2",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_300张_v5"
     ],
@@ -480,6 +519,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -492,6 +532,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C07",
     "title": "C07_JK制服",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "JK制服"
@@ -504,6 +545,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -516,6 +558,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "T01",
     "title": "T01",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_260张_第一人称POV"
     ],
@@ -527,6 +570,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -539,6 +583,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C07",
     "title": "C07_JK制服",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "JK制服"
@@ -551,6 +596,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -563,6 +609,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "T01",
     "title": "T01",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_260张_第一人称POV"
     ],
@@ -574,6 +621,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -586,6 +634,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C07",
     "title": "C07_JK制服",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "JK制服"
@@ -598,6 +647,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -610,6 +660,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -622,6 +673,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C07",
     "title": "C07_JK制服",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "JK制服"
@@ -634,6 +686,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -646,6 +699,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "T01",
     "title": "T01",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_260张_第一人称POV"
     ],
@@ -657,6 +711,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -669,6 +724,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C07",
     "title": "C07_JK制服",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "JK制服"
@@ -681,6 +737,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C13",
     "title": "C13_夜店辣妹",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "夜店辣妹"
@@ -693,6 +750,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "T01",
     "title": "T01",
     "kind": "sfw",
+    "tier": "sfw",
     "tags": [
       "精神小妹_260张_第一人称POV"
     ],
@@ -704,6 +762,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C10",
     "title": "C10_纯欲居家睡衣",
     "kind": "sfw",
+    "tier": "ecchi",
     "tags": [
       "精神小妹_169张_主题立绘",
       "纯欲居家睡衣"
@@ -716,6 +775,7 @@ export const COUNTY_BUILTIN_PORTRAIT_MANIFEST = Object.freeze({
     "slot": "C07",
     "title": "C07_JK制服",
     "kind": "sfw",
+    "tier": "cosplay",
     "tags": [
       "精神小妹_169张_主题立绘",
       "JK制服"
@@ -854,11 +914,7 @@ export function resolveCountyBuiltinPortrait(nameOrId) {
 const LIVE_MEDIA_STORAGE_KEY = 'jinhe_county_live_media_v1';
 
 function relLiveAsset(p) {
-  try {
-    return new URL(p, import.meta.url).href;
-  } catch {
-    return p;
-  }
+  return resolvePluginAssetUrl(p);
 }
 
 export const COUNTY_BUILTIN_LIVE_CLIPS = Object.freeze({

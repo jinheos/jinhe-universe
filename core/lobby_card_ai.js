@@ -1,3 +1,4 @@
+import {inputLimits} from './prompt_budget_center.js';
 /**
  * 金河宇宙 OS 7.5 · AI 卡片工厂内核（纯 ESM，零 DOM）
  *
@@ -24,15 +25,15 @@ function extractJsonBlock(text) {
   }
 }
 
-function buildCompactCardExcerpt(card) {
+function buildCompactCardExcerpt(card, lim) {
   const f = card?.fields || {};
   return [
     `卡名：${card?.name || ''}`,
     card?.creator ? `作者：${card.creator}` : '',
-    f.description ? `设定：${String(f.description).slice(0, 1200)}` : '',
-    f.personality ? `性格：${String(f.personality).slice(0, 400)}` : '',
-    f.scenario ? `场景：${String(f.scenario).slice(0, 400)}` : '',
-    f.first_mes ? `开场白节选：${String(f.first_mes).slice(0, 600)}` : '',
+    f.description ? `设定：${String(f.description).slice(0, lim.cardDesc||Infinity)}` : '',
+    f.personality ? `性格：${String(f.personality).slice(0, lim.cardTrait||Infinity)}` : '',
+    f.scenario ? `场景：${String(f.scenario).slice(0, lim.cardScene||Infinity)}` : '',
+    f.first_mes ? `开场白节选：${String(f.first_mes).slice(0, lim.cardFirst||Infinity)}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -41,7 +42,7 @@ function buildCompactCardExcerpt(card) {
 /**
  * 单卡 AI 简介 + 自动打标
  */
-export async function runAiOverviewAndTagging({ card, existingTagNames = [], completeFn } = {}) {
+export async function runAiOverviewAndTagging({ card, existingTagNames = [], completeFn, lim = inputLimits() } = {}) {
   if (!card || typeof completeFn !== 'function') {
     return { ok: false, error: 'MISSING_ARGS' };
   }
@@ -54,7 +55,7 @@ export async function runAiOverviewAndTagging({ card, existingTagNames = [], com
     },
     {
       role: 'user',
-      content: `已有标签库：${tagPool}\n\n请整理这张角色卡：\n${buildCompactCardExcerpt(card)}`,
+      content: `已有标签库：${tagPool}\n\n请整理这张角色卡：\n${buildCompactCardExcerpt(card, lim)}`,
     },
   ];
 
@@ -63,7 +64,7 @@ export async function runAiOverviewAndTagging({ card, existingTagNames = [], com
     return { ok: false, error: resp?.error || resp?.reason || 'AI_CALL_FAILED' };
   }
   const parsed = extractJsonBlock(resp.text);
-  const overview = String(parsed?.overview || resp.text).trim().slice(0, 260);
+  const overview = String(parsed?.overview || resp.text).trim().slice(0, lim.overview||Infinity);
   const tags = Array.isArray(parsed?.tags)
     ? parsed.tags.map((t) => String(t || '').trim().slice(0, 24)).filter(Boolean).slice(0, 4)
     : [];
@@ -77,6 +78,7 @@ export async function runBatchAiOverview({
   cards = [],
   existingTagNames = [],
   completeFn,
+  lim = inputLimits(),
   concurrency = 2,
   onProgress = null,
 } = {}) {
@@ -92,7 +94,7 @@ export async function runBatchAiOverview({
       const card = list[idx];
       let res;
       try {
-        res = await runAiOverviewAndTagging({ card, existingTagNames, completeFn });
+        res = await runAiOverviewAndTagging({ card, existingTagNames, completeFn, lim });
       } catch (err) {
         res = { ok: false, error: err?.message || 'WORKER_ERROR' };
       }
@@ -121,6 +123,7 @@ export async function runAiTranslateCard({
   card,
   fieldsToTranslate = ['description', 'personality', 'scenario', 'first_mes'],
   completeFn,
+  lim = inputLimits(),
   onFieldDone = null,
 } = {}) {
   if (!card || typeof completeFn !== 'function') {
@@ -139,7 +142,7 @@ export async function runAiTranslateCard({
         content:
           '你是资深角色卡文学译者。将以下英文角色卡字段精准翻译为自然流畅的简体中文，完整保留 {{user}}、{{char}}、宏语法、Markdown 与格式标记，不添加任何解释或前后缀，只输出译文正文。',
       },
-      { role: 'user', content: src.slice(0, 6000) },
+      { role: 'user', content: src.slice(0, lim.translate||Infinity) },
     ];
     const resp = await completeFn(messages, { maxTokens: 2048, temperature: 0.35, feature: 'card_translate' });
     if (resp?.ok && resp.text) {
@@ -162,7 +165,7 @@ export async function runAiTranslateCard({
 /**
  * 单字段 AI 精修 / 扩写 / 改写
  */
-export async function runAiPolishField({ card, fieldKey, fieldValue, instruction = '', completeFn } = {}) {
+export async function runAiPolishField({ card, fieldKey, fieldValue, instruction = '', completeFn, lim = inputLimits() } = {}) {
   if (!completeFn || !fieldKey) return { ok: false, error: 'MISSING_ARGS' };
   const original = String(fieldValue ?? card?.fields?.[fieldKey] ?? '');
   const promptInstr = String(instruction || '润色文风，保留全部人设细节、宏变量与剧情逻辑，使表达更有画面感与代入感').trim();
@@ -173,7 +176,7 @@ export async function runAiPolishField({ card, fieldKey, fieldValue, instruction
     },
     {
       role: 'user',
-      content: `角色卡：${card?.name || ''}\n字段：${fieldKey}\n修改要求：${promptInstr}\n\n原文：\n${original.slice(0, 5000)}`,
+      content: `角色卡：${card?.name || ''}\n字段：${fieldKey}\n修改要求：${promptInstr}\n\n原文：\n${original.slice(0, lim.polish||Infinity)}`,
     },
   ];
   const resp = await completeFn(messages, { maxTokens: 1800, temperature: 0.65, feature: 'card_polish' });
@@ -184,7 +187,7 @@ export async function runAiPolishField({ card, fieldKey, fieldValue, instruction
 /**
  * AI 续写一条全新的备用开场白
  */
-export async function runAiGenerateGreeting({ card, instruction = '', completeFn } = {}) {
+export async function runAiGenerateGreeting({ card, instruction = '', completeFn, lim = inputLimits() } = {}) {
   if (!card || typeof completeFn !== 'function') return { ok: false, error: 'MISSING_ARGS' };
   const theme = String(instruction || '写一段充满张力、画面感强的深夜偶遇新开场白，300~550字，留出自然互动入口').trim();
   const messages = [
@@ -194,7 +197,7 @@ export async function runAiGenerateGreeting({ card, instruction = '', completeFn
     },
     {
       role: 'user',
-      content: `新开场要求：${theme}\n\n角色卡参考：\n${buildCompactCardExcerpt(card)}`,
+      content: `新开场要求：${theme}\n\n角色卡参考：\n${buildCompactCardExcerpt(card, lim)}`,
     },
   ];
   const resp = await completeFn(messages, { maxTokens: 1200, temperature: 0.8, feature: 'card_greeting' });

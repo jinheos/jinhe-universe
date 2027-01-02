@@ -255,7 +255,7 @@ export function createPhoneShell({
       const hPx = Math.round(vv?.height || globalThis.window?.innerHeight || 0);
       if (hPx > 120) {
         setCssVar(overlayEl, '--jh-phone-vh', `${hPx}px`);
-        setCssVar(document.documentElement, '--jh-vh', `${hPx}px`);
+        setCssVar(overlayEl, '--jh-vh', `${hPx}px`);
       }
       applyPhoneWindowAndTheme();
     };

@@ -22,7 +22,7 @@ import {
 import { createJinheUniverseAPI } from './adapters/bridge.js';
 import { createWorldLauncher } from './core/launcher.js';
 import { createLazyModuleLoader } from './core/module_loader.js';
-import { ensureStyleSheets } from './core/style_loader.js';
+import { ensureStyleSheet, ensureStyleSheets } from './core/style_loader.js';
 import {
   closeOverlayIfMounted,
   createLazyUiHandle,
@@ -56,9 +56,11 @@ const uiModuleLoader = createLazyModuleLoader({
     ensureStyleSheets(['drawer_domains', 'overlays', 'phone']).catch(() => {});
     return import('./ui/companion_panel.js');
   },
-  immersiveStage: () => {
-    ensureStyleSheets(['immersive', 'phone', 'drawer_domains', 'overlays']).catch(() => {});
-    return import('./ui/immersive_stage.js');
+  immersiveStage: async () => {
+    const styleReady = ensureStyleSheet('immersive').catch(() => null);
+    ensureStyleSheets(['phone', 'drawer_domains', 'overlays']).catch(() => {});
+    const [mod] = await Promise.all([import('./ui/immersive_stage.js'), styleReady]);
+    return mod;
   },
   achievementToast: () => import('./ui/achievement_toast.js'),
   floorIllust: () => {
@@ -388,6 +390,10 @@ function showToast(message, kind = 'info') {
     if (globalThis.toastr) {
       if (kind === 'error' && typeof globalThis.toastr.error === 'function') {
         globalThis.toastr.error(message, '金河宇宙');
+        return;
+      }
+      if (kind === 'warning' && typeof globalThis.toastr.warning === 'function') {
+        globalThis.toastr.warning(message, '金河宇宙');
         return;
       }
       if (typeof globalThis.toastr.info === 'function') {

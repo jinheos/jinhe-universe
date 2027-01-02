@@ -1,5 +1,6 @@
 import { createAppearancePanel } from './reading_appearance.js';
 import { watchStageComposer } from './composer_guard.js';
+import { ensureStyleSheet, isStyleLoaded } from '../core/style_loader.js';
 import { inkIcon, resolveCardCoverUrl, volumeArt } from './scroll_art.js';
 import { getCountyFallbackBackdropUrl } from '../core/county_scene_pool.js';
 import { resolveCountyBuiltinPortrait } from '../core/county_portrait_pool.js';
@@ -1557,7 +1558,17 @@ export function createImmersiveStage({
     root.hidden = false;
     autoResizeInput();
     bindVisualViewport();
-    composerGuard ??= watchStageComposer({ root, input: inputEl, send: sendStopBtn, exit: onExitImmersive, toast });
+    const styleReady = isStyleLoaded('immersive')
+      ? null
+      : ensureStyleSheet('immersive').catch(() => null);
+    composerGuard ??= watchStageComposer({
+      root,
+      input: inputEl,
+      send: sendStopBtn,
+      exit: onExitImmersive,
+      toast,
+      waitReady: styleReady,
+    });
     const curSess = typeof getSession === 'function' ? getSession() : {};
     if (curSess?.cardId) {
       api?.media?.ensureCardPacks?.({ cardId: curSess.cardId })?.then?.(() => {
@@ -1915,6 +1926,9 @@ export function createImmersiveShellController({
 
   function enterImmersive(view = 'lobby') {
     if (destroyed) return;
+    if (!isStyleLoaded('immersive')) {
+      ensureStyleSheet('immersive').catch(() => null);
+    }
     api?.shell?.setMode?.('immersive', { view });
     if (typeof onLayerOpen === 'function') onLayerOpen();
   }

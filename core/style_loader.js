@@ -21,7 +21,7 @@ export const STYLE_DOMAINS = Object.freeze({
   control_apps: '../styles/control_apps.css',
 });
 
-export function createStyleLoader(domainMap = STYLE_DOMAINS, { baseUrl = import.meta.url, doc = null } = {}) {
+export function createStyleLoader(domainMap = STYLE_DOMAINS, { baseUrl = import.meta.url, doc = null, loadTimeoutMs = 8000 } = {}) {
   const domains = { ...domainMap };
   const loaded = new Set();
   const pending = new Map();
@@ -82,7 +82,12 @@ export function createStyleLoader(domainMap = STYLE_DOMAINS, { baseUrl = import.
 
     const promise = new Promise((resolve, reject) => {
       let settled = false;
+      let timeoutId = null;
       const cleanup = () => {
+        if (timeoutId !== null) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
         if (typeof link.removeEventListener === 'function') {
           link.removeEventListener('load', onLoad);
           link.removeEventListener('error', onError);
@@ -120,6 +125,14 @@ export function createStyleLoader(domainMap = STYLE_DOMAINS, { baseUrl = import.
       } else {
         link.onload = onLoad;
         link.onerror = onError;
+      }
+
+      if (loadTimeoutMs > 0 && typeof setTimeout === 'function') {
+        timeoutId = setTimeout(() => {
+          if (settled) return;
+          if (link.sheet) onLoad();
+          else onError();
+        }, loadTimeoutMs);
       }
 
       d.head.appendChild(link);

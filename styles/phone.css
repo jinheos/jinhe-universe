@@ -6,13 +6,9 @@
 
 .jh-phone-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: auto;
-  bottom: auto;
+  inset: 0;
   width: 100vw;
-  height: 100vh;
-  height: var(--jh-vh, 100dvh);
+  height: auto;
   box-sizing: border-box;
   z-index: 10070;
   background: rgba(8, 10, 14, 0.62);
@@ -446,13 +442,9 @@
 
 .jh-phone-choice-backdrop {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: auto;
-  bottom: auto;
+  inset: 0;
   width: 100vw;
-  height: 100vh;
-  height: var(--jh-vh, 100dvh);
+  height: auto;
   box-sizing: border-box;
   z-index: 10075;
   background: rgba(8, 10, 14, 0.65);
@@ -3860,8 +3852,8 @@ body.jh-immersive-stage:has(.jh-quiet) #chat .mes:not([is_user="true"]) .mes_tex
   }
   .jh-phone-frame {
     width: 100vw;
-    height: 100vh;
-    height: var(--jh-phone-vh, var(--jh-vh, 100dvh));
+    height: 100%;
+    height: var(--jh-phone-vh, 100%);
     max-width: 100vw;
     max-height: none;
     border-radius: 0;
@@ -5702,8 +5694,8 @@ body.jh-immersive-stage:has(.jh-quiet) #chat .mes:not([is_user="true"]) .mes_tex
   .jh-phone-frame.is-mobile-mode-full {
     width: 100vw !important;
     max-width: 100vw !important;
-    height: 100vh !important;
-    height: var(--jh-phone-vh, var(--jh-vh, 100dvh)) !important;
+    height: 100% !important;
+    height: var(--jh-phone-vh, 100%) !important;
     max-height: none !important;
     border-radius: 0 !important;
     padding: 0 !important;

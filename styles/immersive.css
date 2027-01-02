@@ -532,14 +532,10 @@ body.jh-immersive-active.jh-immersive-stage #chat .mes:focus-within .jh-floor-sn
 /* ═══ 金河画卷大厅（显式视口尺寸防酒馆移动端零高定位容器塌陷） ═══ */
 .jh-lobby-root {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: auto;
-  bottom: auto;
+  inset: 0;
   width: 100vw;
-  height: 100vh;
-  height: var(--jh-vh, 100dvh);
-  max-height: var(--jh-vh, 100dvh);
+  height: auto;
+  max-height: none;
   z-index: 9960;
   display: flex;
   flex-direction: column;
@@ -572,7 +568,7 @@ body.jh-immersive-active.jh-immersive-stage #chat .mes:focus-within .jh-floor-sn
   --gold: #edc994;
   --edge: #e6c58c52;
   --gutter: clamp(20px, 6vw, 130px);
-  --scene: clamp(345px, calc(var(--jh-vh,100dvh) - 320px), 700px);
+  --scene: clamp(345px, calc(100vh - 320px), 700px);
   background: var(--paper);
   color: var(--ink);
 }
@@ -765,7 +761,7 @@ body.jh-immersive-active.jh-immersive-stage #chat .mes:focus-within .jh-floor-sn
   .jh-lobby-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
 }
 @media (max-width:760px) {
-  .jh-lobby-root { --scene:clamp(362px,calc(var(--jh-vh,100dvh) - 328px),600px); --gutter:5vw; }
+  .jh-lobby-root { --scene:clamp(362px,calc(100vh - 328px),600px); --gutter:5vw; }
   .jh-lobby-topbar { padding:11px 4vw; gap:6px; flex-wrap:wrap; }
   .jh-lobby-title { font-size:clamp(21px,6vw,28px); letter-spacing:.04em; }
   .jh-lobby-brand { gap:7px; }
@@ -1309,7 +1305,7 @@ body.jh-immersive-active.jh-immersive-stage #chat .mes:focus-within .jh-floor-sn
 .jh-stage-modal-card {
   width: min(940px, 92vw);
   height: min(84vh, 780px);
-  max-height: calc(var(--jh-vh, 100dvh) - var(--jh-shell-topbar-h, 44px) - 36px);
+  max-height: calc(100vh - var(--jh-shell-topbar-h, 44px) - 36px);
   border-radius: 18px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: rgba(14, 18, 30, 0.95);
@@ -1744,9 +1740,9 @@ body.jh-immersive-active.jh-stage-side-atlas .jh-stage-modal-card {
     left: 6px !important;
     transform: none !important;
     right: 6px !important;
-    bottom: auto !important;
+    bottom: calc(var(--jh-shell-composer-h, 64px) + var(--jh-shell-hud-h, 28px) + var(--jh-shell-mobile-tabs-h, 54px) + 6px) !important;
     width: calc(100vw - 12px) !important;
-    height: calc(var(--jh-vh, 100dvh) - var(--jh-shell-topbar-h, 40px) - var(--jh-shell-composer-h, 64px) - var(--jh-shell-hud-h, 28px) - var(--jh-shell-mobile-tabs-h, 54px) - 12px) !important;
+    height: auto !important;
     border-radius: 12px !important;
   }
 
@@ -1786,12 +1782,11 @@ body.jh-immersive-active.jh-stage-side-atlas .jh-stage-modal-card {
   }
 
   .jh-stage-composer {
-    top: calc(100vh - var(--jh-shell-mobile-tabs-h, 54px));
-    top: calc(var(--jh-vh, 100dvh) - var(--jh-shell-mobile-tabs-h, 54px));
-    bottom: auto;
+    top: auto;
+    bottom: var(--jh-shell-mobile-tabs-h, 54px);
     left: 0;
-    transform: translateY(-100%);
-    right: auto;
+    right: 0;
+    transform: none;
     width: 100vw;
     min-height: 64px;
     max-width: 100vw;
@@ -1841,12 +1836,11 @@ body.jh-immersive-active.jh-stage-side-atlas .jh-stage-modal-card {
   .jh-stage-mobile-tabs {
     position: fixed;
     left: 0;
-    right: auto;
-    top: calc(100vh - var(--jh-shell-mobile-tabs-h, 58px));
-    top: calc(var(--jh-vh, 100dvh) - var(--jh-shell-mobile-tabs-h, 58px));
-    bottom: auto;
+    right: 0;
+    top: auto;
+    bottom: 0;
     width: 100vw;
-    height: var(--jh-shell-mobile-tabs-h, 58px);
+    height: var(--jh-shell-mobile-tabs-h, 54px);
     z-index: 9940;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1884,12 +1878,11 @@ body.jh-immersive-active.jh-stage-side-atlas .jh-stage-modal-card {
   .jh-stage-mobile-sheet {
     position: fixed;
     left: 0;
-    right: auto;
-    top: var(--jh-shell-topbar-h, 48px);
-    bottom: auto;
+    right: 0;
+    top: var(--jh-shell-topbar-h, 40px);
+    bottom: var(--jh-shell-mobile-tabs-h, 54px);
     width: 100vw;
-    height: calc(100vh - var(--jh-shell-topbar-h, 48px) - var(--jh-shell-mobile-tabs-h, 58px));
-    height: calc(var(--jh-vh, 100dvh) - var(--jh-shell-topbar-h, 48px) - var(--jh-shell-mobile-tabs-h, 58px));
+    height: auto;
     z-index: 9935;
     display: flex;
     flex-direction: column;
@@ -2398,13 +2391,9 @@ body.jh-immersive-active .jh-floor-snap-btn:hover {
 /* 历史楼层只读快照弹窗 */
 .jh-fsnap-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: auto;
-  bottom: auto;
+  inset: 0;
   width: 100vw;
-  height: 100vh;
-  height: var(--jh-vh, 100dvh);
+  height: auto;
   box-sizing: border-box;
   z-index: 2147483200;
   display: flex;
@@ -2550,13 +2539,13 @@ body.jh-immersive-active .jh-floor-snap-btn:hover {
 
 @media (max-width: 767px) {
   body.jh-immersive-active .jh-global-hud-bar {
-    top: calc(100vh - var(--jh-shell-composer-h, 66px) - var(--jh-shell-mobile-tabs-h, 54px) - 4px);
-    top: calc(var(--jh-vh, 100dvh) - var(--jh-shell-composer-h, 66px) - var(--jh-shell-mobile-tabs-h, 54px) - 4px);
+    top: auto;
+    bottom: calc(var(--jh-shell-composer-h, 66px) + var(--jh-shell-mobile-tabs-h, 54px) + 4px);
     left: 0;
-    transform: translateY(-100%);
+    right: 0;
+    transform: none;
     width: 100vw;
     border-radius: 0;
-    bottom: auto;
     padding: 2px 10px;
     gap: 6px;
   }
@@ -2681,19 +2670,21 @@ body.jh-immersive-active .jh-stage-mobile-sheet {
   }
 
   body.jh-immersive-active.jh-keyboard-open .jh-global-hud-bar {
-    top: calc(100dvh - var(--jh-kb-inset, 0px) - var(--jh-shell-composer-h) - 4px);
+    top: auto;
+    bottom: calc(var(--jh-kb-inset, 0px) + var(--jh-shell-composer-h, 66px) + 4px);
+    transform: none;
   }
 
   body.jh-immersive-active.jh-immersive-stage.jh-keyboard-open #sheld,
   body.jh-immersive-active.jh-immersive-stage.jh-stage-side-open.jh-keyboard-open #sheld {
-    height: calc(100dvh - var(--jh-shell-topbar-h, 40px) - var(--jh-shell-composer-h) - var(--jh-shell-hud-h) - 12px - var(--jh-kb-inset, 0px)) !important;
+    bottom: calc(var(--jh-kb-inset, 0px) + var(--jh-shell-composer-h, 64px) + var(--jh-shell-hud-h, 28px) + 6px) !important;
+    height: auto !important;
   }
 
   body.jh-immersive-active.jh-keyboard-open .jh-stage-composer {
-    top: calc(100vh - var(--jh-kb-inset, 0px));
-    top: calc(100dvh - var(--jh-kb-inset, 0px));
-    bottom: auto;
-    transform: translateY(-100%);
+    top: auto;
+    bottom: var(--jh-kb-inset, 0px);
+    transform: none;
   }
 }
 
@@ -5355,8 +5346,31 @@ body.jh-stage-side-open .jh-galgame-dock {
 }
 
 #jinhe-immersive-stage { --jh-stage-build: 8.5.0; }
-body.jh-immersive-stage:not(.jh-stage-scenery):not(.jh-stage-quiet) #jinhe-stage-composer.jh-composer-repaired,
-body.jh-immersive-stage:not(.jh-stage-scenery):not(.jh-stage-quiet) #jinhe-stage-composer.jh-composer-repaired :is(.jh-stage-input-row, .jh-stage-input-actions, #jinhe-stage-input, .jh-stage-input-actions button:last-child) {
+body.jh-immersive-stage:not(.jh-stage-scenery):not(.jh-stage-quiet) #jinhe-stage-composer.jh-composer-repaired {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  top: auto !important;
+  bottom: 6px !important;
+  transform: none !important;
+  z-index: 9945 !important;
+  display: flex !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+@media (max-width: 767px) {
+  body.jh-immersive-stage:not(.jh-stage-scenery):not(.jh-stage-quiet) #jinhe-stage-composer.jh-composer-repaired {
+    bottom: var(--jh-shell-mobile-tabs-h, 54px) !important;
+  }
+  body.jh-immersive-stage.jh-keyboard-open:not(.jh-stage-scenery):not(.jh-stage-quiet) #jinhe-stage-composer.jh-composer-repaired {
+    bottom: var(--jh-kb-inset, 0px) !important;
+  }
+}
+body.jh-immersive-stage:not(.jh-stage-scenery):not(.jh-stage-quiet) #jinhe-stage-composer.jh-composer-repaired .jh-stage-input-row,
+body.jh-immersive-stage:not(.jh-stage-scenery):not(.jh-stage-quiet) #jinhe-stage-composer.jh-composer-repaired .jh-stage-input-actions,
+body.jh-immersive-stage:not(.jh-stage-scenery):not(.jh-stage-quiet) #jinhe-stage-composer.jh-composer-repaired #jinhe-stage-input,
+body.jh-immersive-stage:not(.jh-stage-scenery):not(.jh-stage-quiet) #jinhe-stage-composer.jh-composer-repaired .jh-stage-input-actions button:last-child {
   display: flex !important;
   visibility: visible !important;
   opacity: 1 !important;

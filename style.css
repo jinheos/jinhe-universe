@@ -3151,7 +3151,7 @@ body.jh-immersive-active.jh-immersive-stage.jh-read-novel #chat .mes[is_user="tr
 
 /* [OS 6.45 核心护栏] 无 :has() 兼容静读模式保护规则（留在首屏确保立即可用） */
 body.jh-immersive-stage.jh-stage-quiet #sheld,
-body.jh-immersive-stage:has(.jh-quiet) #sheld { height:calc(var(--jh-vh,100dvh) - var(--jh-shell-topbar-h)) !important; width:100vw !important; }
+body.jh-immersive-stage:has(.jh-quiet) #sheld { bottom:0 !important; height:auto !important; width:100vw !important; }
 body.jh-immersive-stage.jh-stage-quiet #chat,
 body.jh-immersive-stage:has(.jh-quiet) #chat { padding-top:16px !important; }
 body.jh-immersive-stage.jh-stage-quiet #chat .mes:not([is_user="true"]) .ch_name,

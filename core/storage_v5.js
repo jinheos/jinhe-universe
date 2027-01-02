@@ -8,8 +8,13 @@
  * 4. 声明兼容与保守任务注册：100% 兼容旧版声明 v1 / runtimeV4.version === 1；新模块缺字段时绝不注册任务。
  */
 
-import { exportFullBackup, inspectFullBackup, restoreFullBackup } from './backup_v4.js';
 import { parseCardDeclaration } from './registry.js';
+
+let _backupV4Promise = null;
+function loadBackupV4() {
+  if (!_backupV4Promise) _backupV4Promise = import('./backup_v4.js');
+  return _backupV4Promise;
+}
 import {
   ALL_V5_STORES,
   DEFAULT_BRANCH_KEY,
@@ -77,6 +82,7 @@ export async function preflightUpgradeToV5(store) {
   const missingV5Tables = V5_EXTRA_STORES.filter((t) => !(typeof store.hasStoreTable === 'function' && store.hasStoreTable(t)));
 
   // 试跑只读备份体检，提前发现远程账本或损坏石碑
+  const { exportFullBackup, inspectFullBackup } = await loadBackupV4();
   const dryBackup = await exportFullBackup(store, { includeMedia: true, includePrivate: true });
   if (!dryBackup.ok) {
     return {
@@ -149,6 +155,7 @@ export async function runControlledUpgradeToV5({
   }
 
   // Step 2: 升级前强制生成完整备份快照（带 SHA-256 校验和）
+  const { exportFullBackup, restoreFullBackup } = await loadBackupV4();
   const backupRes = await exportFullBackup(store, { includeMedia: true, includePrivate: true });
   if (!backupRes.ok) {
     return {

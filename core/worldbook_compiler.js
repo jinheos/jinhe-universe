@@ -12,7 +12,18 @@
  */
 
 import { scrubLuanhongLeak } from './luanhong_gate.js';
-import { sanitizeAnnalsText } from './annals_schema.js';
+import { sanitizeLoreText } from './protocol_v1.js';
+
+function sanitizeAnnalsText(raw, maxLen = Infinity) {
+  const limit = Number.isFinite(maxLen) ? maxLen : Infinity;
+  const base = sanitizeLoreText(String(raw ?? ''), limit);
+  const cleaned = base
+    .replace(/\{\{[^}]*\}\}/g, '')
+    .replace(/<%[\s\S]*?%>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return Number.isFinite(limit) ? cleaned.slice(0, limit) : cleaned;
+}
 
 export const MANAGED_COMMENT_PREFIX = '[金河史志';
 export const MAX_BACKDROP_CHARS = 100;

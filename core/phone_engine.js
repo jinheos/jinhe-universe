@@ -15,7 +15,7 @@
  */
 
 import { evaluateLuanhongVisibility, scrubLuanhongLeak } from './luanhong_gate.js';
-import { formatMinorAmount, getRecentLedgerSummary } from './ledger_engine.js';
+import { formatMinorAmount, getRecentLedgerSummary } from './ledger_format.js';
 import { DEFAULT_PHONE_DOMAINS, resolveCardPhoneContract } from './registry.js';
 import { stripReasoningTags } from './scribe_assistants.js';
 

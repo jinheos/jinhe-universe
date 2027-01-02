@@ -8,12 +8,37 @@
  */
 
 import { buildSupportReport, runDiagnostics } from '../../core/doctor.js';
-import {
-  describeFullBackupScope,
-  exportFullBackup,
-  inspectFullBackup,
-  restoreFullBackup,
-} from '../../core/backup_v4.js';
+import { STORE_NAMES } from '../../core/store.js';
+
+const BACKUP_FORMAT = 'jinhe-plugin-backup';
+const BACKUP_VERSION = 1;
+let _backupV4Promise = null;
+function loadBackupV4() {
+  if (!_backupV4Promise) _backupV4Promise = import('../../core/backup_v4.js');
+  return _backupV4Promise;
+}
+
+function describeFullBackupScope({ includeMedia = true, includePrivate = true } = {}) {
+  const isPartial = !includeMedia || !includePrivate;
+  return {
+    format: BACKUP_FORMAT,
+    backupVersion: BACKUP_VERSION,
+    isPartial,
+    includedTables: [...STORE_NAMES],
+    includeMedia: Boolean(includeMedia),
+    includePrivate: Boolean(includePrivate),
+    excluded: [
+      'secrets',
+      'apiKeys',
+      'hostChatHistory',
+      'otherExtensions',
+      'reconstructableCache',
+    ],
+    summary: isPartial
+      ? '新版部分插件备份（已排除媒体或私密卷宗；绝不含 API 密钥、其他扩展与酒馆原始聊天）。'
+      : '新版完整插件备份（包含全部 13 张插件数据表与已选媒体原件；绝不含 API 密钥、其他扩展与酒馆原始聊天）。',
+  };
+}
 
 export function createBackupDoctorService({
   store,
@@ -54,18 +79,21 @@ export function createBackupDoctorService({
     },
 
     async export(options = {}, { requestId = null } = {}) {
+      const { exportFullBackup } = await loadBackupV4();
       const res = await exportFullBackup(store, options);
       if (!res.ok) return errResp(requestId, res.error?.code || 'BACKUP_EXPORT_FAILED', res.error?.message || '备份导出失败');
       return okResp(requestId, res.data);
     },
 
     async inspect(bundle, options = {}, { requestId = null } = {}) {
+      const { inspectFullBackup } = await loadBackupV4();
       const res = await inspectFullBackup(bundle, options);
       if (!res.ok) return errResp(requestId, res.error?.code || 'BACKUP_INSPECT_FAILED', res.error?.message || '备份校验失败');
       return okResp(requestId, res.data);
     },
 
     async restore(bundle, options = {}, { requestId = null } = {}) {
+      const { restoreFullBackup } = await loadBackupV4();
       const res = await restoreFullBackup(store, bundle, options);
       if (!res.ok) {
         return errResp(requestId, res.error?.code || 'RESTORE_FAILED', res.error?.message || '恢复失败', false, {

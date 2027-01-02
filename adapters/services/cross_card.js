@@ -1,7 +1,12 @@
 import { createSameEraAuthorization } from '../../core/registry.js';
-import { buildSameEraPublicPreview } from '../../core/context_radar.js';
 import { resolveSourceValidity } from '../../core/source_validity.js';
 import { pruneInvalidCommitments } from '../../core/memo_goals_engine.js';
+
+let _contextRadarPromise = null;
+function loadContextRadar() {
+  if (!_contextRadarPromise) _contextRadarPromise = import('../../core/context_radar.js');
+  return _contextRadarPromise;
+}
 
 const MODERN_PEERS = ['jinhe.modern.county', 'jinhe.modern.campus', 'jinhe.modern.carnation'];
 
@@ -136,6 +141,7 @@ export function createCrossCard({
     ) {
       return null;
     }
+    const { buildSameEraPublicPreview } = await loadContextRadar();
     return buildSameEraPublicPreview({
       sourceCardId: active.from.cardId,
       targetCardId: active.to.cardId,

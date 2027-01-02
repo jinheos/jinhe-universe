@@ -6,9 +6,8 @@ import { computeMessageContentHash as phoneSourceHash } from '../core/source_val
  * 响应统一为 { ok, requestId, data, error }，支持基于 requestId 的严格幂等回执。
  */
 
-import { decodeStoneV1, encodeStoneV1, sha256Hex, toCanonicalJson, utf8ToBytes } from '../core/protocol_v1.js';
+import { sha256Hex, toCanonicalJson, utf8ToBytes } from '../core/protocol_v1.js';
 import {
-  cardCapabilities,
   CARD_REGISTRY,
   computeVoyageRoute,
   DEFAULT_RUNTIME_AUTHORITY,
@@ -28,7 +27,7 @@ import {
   resolveEffectiveBehavior,
 } from '../core/store.js';
 import { buildHistoricalDistortions, resolveStoneForCard } from '../core/transformer.js';
-import { buildSceneContext, resolveMemoryBudget } from '../core/context_radar.js';
+import { resolveMemoryBudget } from '../core/memory_budget.js';
 import {
   createSnapshotGuard,
   diagnoseFloorVariableState,
@@ -86,25 +85,9 @@ async function withVaultLock(lockKey, fn) {
 import { evaluateLuanhongVisibility, scrubLuanhongLeak } from '../core/luanhong_gate.js';
 import { AI_ROUTER_FEATURES, buildScribeConfigWithRoute, normalizeAiRouterConfig, resolveFeatureAiRoute } from '../core/ai_router.js';
 import {
-  ANNALS_MAX_TOKEN_PRESETS,
-  buildDeterministicEraCanon,
-  appendRelicDetail,
-  relicDetail,
-  computeSealSha256,
-  DIRECTION_PRESETS,
-  FORBIDDEN_SEAL_CARDS,
-  normalizeAnnalsPromptConfig,
-  normalizeChronicleSeal,
-  normalizeCustomDirection,
-  normalizeEraEvolutionCanon,
-} from '../core/annals_schema.js';
-import {
-  classifyScribeDegradeReason,
   listHostPromptPresets,
   normalizeMemoryPromptsConfig,
-  readHostPromptPreset,
 } from '../core/memory_prompts.js';
-import { exportPresetBundle, parsePresetBundle } from '../core/preset_bundle.js';
 import {
   applyFeaturePromptPreset,
   BUDGET_FEATURE_SPECS,
@@ -124,22 +107,17 @@ import {
   stripReasoningTags,
 } from '../core/scribe_assistants.js';
 import {createCrossCard} from './services/cross_card.js';
-import { createChronicleEngine, dedupeMemoryInjections } from '../core/chronicle.js';
+import { createChronicleEngine } from '../core/chronicle.js';
 import { computeProposalFingerprint, parseJinheBubbleCards, stripJinheMetaBlocks } from '../core/bubble_renderer.js';
 import {
-  adoptLegacyCountyConfig,
   ASPECT_RATIOS,
   buildStudioPrompt,
   canDeleteMediaAsset,
   createDerivedThumbnailSpec,
-  DEFAULT_CARD_STYLES,
   executeImageGeneration,
-  extractCardSubjects,
   importMediaAsset,
-  MEDIA_CHANNELS,
   MediaSecretVault,
   normalizeMediaHubConfig,
-  MAX_GALLERY_DATA_URL_CHARS,
   MAX_GALLERY_INLINE_DATA_URL_CHARS,
   normalizePortraitGalleryItem,
   resolveActorMediaAsset,
@@ -148,30 +126,12 @@ import {
   verifyMediaBundleRestore,
 } from '../core/media_hub.js';
 import { createMediaPackRegistry } from '../core/media_pack_loader.js';
-import {
-  COUNTY_BUILTIN_PORTRAIT_MANIFEST,
-  COUNTY_DEFAULT_PORTRAITS,
-  resolveCountyBuiltinPortrait,
-  resolveCountyPresetDna,
-} from '../core/county_portrait_pool.js';
+import { COUNTY_BUILTIN_PORTRAIT_MANIFEST } from '../core/county_portrait_pool.js';
 import { rollCompositeEvent, runDualSpeedSandbox, SANDBOX_SAMPLE_RULES } from '../core/sandbox_sim.js';
 import {
-  commitLedgerAction,
-  createLedger,
   formatMinorAmount,
-  getRecentLedgerSummary,
-  lookupLedgerReceipt,
   parseMajorAmountToMinor,
-  reverseLedgerAction,
-  rollbackLedgerToRevision,
-} from '../core/ledger_engine.js';
-import {
-  buildOnionBondSlice,
-  detectShurabaSparks,
-  normalizeBondRecord,
-  normalizeDirectedRelation,
-  queryDirectedRelations,
-} from '../core/bond_network.js';
+} from '../core/ledger_format.js';
 
 import {
   aggregateEnabledPacks,
@@ -257,49 +217,14 @@ import {
   validateLightCardDeclaration,
 } from '../core/light_card_engine.js';
 import {
-  buildTimelineTree,
-  buildUniverseSummary,
-  makeTimelineNodeKey,
-  normalizeTimelineNode,
-  normalizeUniverse,
-} from '../core/multiverse.js';
-import {
-  addCharacterPortrait,
-  applyCharacterOutfit,
-  applyPromptPresetToPrompt,
-  applyVisualDiffChanges,
-  buildCharacterPortraitPrompt,
-  withFixedDna,
-  buildVisualDiffExtractionMessages,
-  BUILT_IN_OUTFIT_TEMPLATES,
-  BUILT_IN_PROMPT_PRESETS,
   CHARACTER_STUDIO_KEY_PREFIX,
   CHARACTER_VISUAL_GROUPS,
-  createBlankCharacterRecord,
-  bindOutfitPreviewImage,
-  deleteCharacterOutfit,
-  resolveStudioCardScope,
-  toggleCharacterOutfitFavorite,
-  extractLocalDnaSuggestion,
-  extractLocalVisualDiffCandidates,
-  listCharacterOutfits,
-  mergePromptPresets,
   normalizeActorKey,
-  normalizeCharacterRecord,
-  normalizeCharacterStudioStore,
-  buildStudioRoster,
-  normalizePromptPreset,
-  parseVisualDiffCandidates,
   PORTRAIT_EMOTIONS,
   PORTRAIT_PRESETS,
   PORTRAIT_THEMES,
-  PROTAGONIST_ACTOR_KEY,
-  removeCharacterPortrait,
-  resolveDisplayedPortrait,
-  saveCharacterOutfit,
-  setCurrentPortrait,
-  toggleRandomPoolPortrait,
-} from '../core/character_studio.js';
+  resolveStudioCardScope,
+} from '../core/character_studio_constants.js';
 
 const ACHIEVEMENT_CATEGORIES = [
   { id: 'stones', label: '刻碑传世篇' },
@@ -319,6 +244,10 @@ const bridgeDomainLoader = createLazyModuleLoader({
   dossier_engine: () => import('../core/dossier_engine.js'),
   private_visit_engine: () => import('../core/private_visit_engine.js'),
   annals_lineage_graph: () => import('../core/annals_lineage_graph.js'),
+  annals_schema: () => import('../core/annals_schema.js'),
+  bond_network: () => import('../core/bond_network.js'),
+  character_studio: () => import('../core/character_studio.js'),
+  preset_bundle: () => import('../core/preset_bundle.js'),
   era_evolution_engine: () => import('../core/era_evolution_engine.js'),
   worldbook_sync: () => import('./services/worldbook_sync.js'),
   worldbook_compiler: () => import('../core/worldbook_compiler.js'),
@@ -1026,13 +955,18 @@ export function createJinheUniverseAPI({
     };
   }
 
-  function lazyService(load, dependencies) {
+  function lazyService(load, dependencies, { onStale = null } = {}) {
     let service;
     return async (receiver, method, args) => {
       if (!service) {
+        const epochAtStart = sessionEpoch;
         const guard = captureChatScope(getSessionContext());
         const mod = await load();
-        if (!guard.isCurrent(getSessionContext())) return errResp(null,'STALE_SESSION','会话已切换，请重新打开');
+        if (sessionEpoch !== epochAtStart || !guard.isCurrent(getSessionContext())) {
+          return typeof onStale === 'function'
+            ? onStale(method, args)
+            : errResp(null, 'STALE_SESSION', '会话已切换，请重新打开');
+        }
         service ||= mod.createService(dependencies());
       }
       return service[method].apply(receiver, args);
@@ -1046,6 +980,16 @@ export function createJinheUniverseAPI({
   const loadLedger = lazyService(() => import('./deferred_ledger.js'), () => ({ getSessionContext, hostMode, resolveCurrentRuntime, errResp, resolveScopedChatKey, store, okResp, getCardSettlementMap }));
   const loadWanxiang = lazyService(() => import('./deferred_wanxiang.js'), () => ({ getSessionContext, errResp, api, store, scribeAssistants, runRoutedCompletion, okResp, sessionMemory, loadDomain, getSTContext }));
   const loadAnnals = lazyService(() => import('./deferred_annals.js'), () => ({ getSessionContext, errResp, hostMode, resolveScopedChatKey, store, loadDomain, runRoutedCompletion, scribeAssistants, draftScopes, okResp, currentCapabilities, getSTContext, api }));
+  const loadMultiverse = lazyService(() => import('./deferred_multiverse.js'), () => ({ api, errResp, getSessionContext, okResp, resolveScopedChatKey, store }));
+  const loadHeritage = lazyService(() => import('./deferred_heritage.js'), () => ({ currentCapabilities, errResp, getSessionContext, getSessionEpoch: () => sessionEpoch, hostMode, okResp, store, withIdempotency }));
+  const loadChronicle = lazyService(() => import('./deferred_chronicle.js'), () => ({ chronicleEngine, errResp, getSTContext, getSessionContext, getSessionEpoch: () => sessionEpoch, loadDomain, okResp, resolveScopedChatKey, scribeAssistants, store }));
+  const loadMemoryVault = lazyService(() => import('./deferred_memoryVault.js'), () => ({ errResp, getSTContext, getSessionContext, getSessionEpoch: () => sessionEpoch, hostMode, loadDomain, okResp, resolveScopedChatKey, resolveScopedMemoryBudgets, runRoutedCompletion, scribeAssistants, store, withVaultLock }));
+  const loadPhone = lazyService(() => import('./deferred_phone.js'), () => ({ api, errResp, feedPending, getSTContext, getSessionContext, livingWorldStateByScope, loadDomain, okResp, persistScope, phoneInstantMessagesByScope, phoneQueuedDraftsByScope, resolveScopedChatKey, runPhoneAiCompletion, runRoutedCompletion, scribeAssistants, shellEngine, store }));
+  const loadContext = lazyService(
+    () => import('./deferred_context.js'),
+    () => ({ chronicleEngine, crossCard, currentCapabilities, getSessionContext, getSessionEpoch: () => sessionEpoch, hostMode, loadDomain, okResp, resolveScopedChatKey, resolveScopedMemoryBudgets, setLastTelemetry: (t) => { lastTelemetry = t; }, store }),
+    { onStale: (_method, args) => okResp(args?.[1]?.requestId || null, { promptText: '', items: [], stale: true, telemetry: null }) },
+  );
   const api = {
     sessionMemory,
     extensions: { v1: Object.freeze({ currentOffer: () => null, offer: () => false, resolveOffer: async () => null }) },
@@ -1422,201 +1366,11 @@ export function createJinheUniverseAPI({
     },
 
     heritage: {
-      /**
-       * 预览刻碑草稿（只校验、算指纹与失真预览，绝不写入）
-       */
-      async preview(stoneDraft, { requestId = null } = {}) {
-        const encoded = await encodeStoneV1(stoneDraft);
-        if (!encoded.ok) {
-          return errResp(requestId, encoded.error.code, encoded.error.message, false, {
-            errors: encoded.error.errors,
-          });
-        }
-        return okResp(requestId, {
-          ...encoded.data,
-          distortions: buildHistoricalDistortions(encoded.data.stone),
-        });
-      },
-
-      /**
-       * 正式刻碑（幂等写库，仅存入本机收藏，绝不自动改绑其他旧聊天）
-       */
-      async publish(stoneObj, { expectedParent = undefined, requestId = null } = {}) {
-        const epochAtStart = sessionEpoch;
-        const startCtx = hostMode ? getSessionContext() : null;
-        return withIdempotency(requestId, 'heritage.publish', { stoneObj, expectedParent }, async () => {
-          // 内核级隐私红线拦截：凡 canPublish === false 的卡片严禁导出公开石碑；《康乃馨俱乐部》允许发布公开街区石碑但强制剥离私密/会员字段
-          const srcCardId = stoneObj?.source?.cardId || (hostMode ? startCtx?.cardId : null);
-          const srcMeta = getCardMeta(srcCardId);
-          if (srcMeta && srcMeta.canPublish === false) {
-            return errResp(
-              requestId,
-              'FORBIDDEN_PUBLISH',
-              `卡片「${srcMeta.title}」已锁定隐私保护红线，禁止刻录公开石碑`,
-              false,
-            );
-          }
-          if (hostMode) {
-            const ctx = getSessionContext();
-            if (
-              sessionEpoch !== epochAtStart ||
-              !ctx.cardId ||
-              !ctx.chatKey ||
-              ctx.isGroup ||
-              ctx.source === 'group_disabled' ||
-              (startCtx && (ctx.cardId !== startCtx.cardId || ctx.chatKey !== startCtx.chatKey))
-            ) {
-              return errResp(requestId, 'WRONG_SESSION', '仅允许在有效且未切换的单人会话中刻录石碑', false);
-            }
-            const curMeta = getCardMeta(ctx.cardId);
-            if (curMeta && curMeta.canPublish === false) {
-              return errResp(requestId, 'FORBIDDEN_PUBLISH', `当前卡片「${curMeta.title}」禁止刻录公开石碑`, false);
-            }
-            if (stoneObj?.source?.cardId && stoneObj.source.cardId !== ctx.cardId) {
-              return errResp(requestId, 'WRONG_SESSION', '石碑来源卡片与当前会话卡片不一致，已拒绝跨卡刻碑', false);
-            }
-            if (!currentCapabilities().includes('heritage.publish')) {
-              return errResp(requestId, 'NOT_ENABLED', '当前会话未启用 heritage.publish 刻碑能力', false);
-            }
-            // 写入前再次核验会话未发生切换且能力仍在
-            const latestCtx = getSessionContext();
-            if (
-              sessionEpoch !== epochAtStart ||
-              latestCtx.cardId !== ctx.cardId ||
-              latestCtx.chatKey !== ctx.chatKey ||
-              !currentCapabilities().includes('heritage.publish')
-            ) {
-              return errResp(requestId, 'WRONG_SESSION', '刻碑前检测到会话或授权状态变化，已取消写入', false);
-            }
-          }
-          const verifySession = hostMode
-            ? () => {
-                const cur = getSessionContext();
-                return (
-                  sessionEpoch === epochAtStart &&
-                  Boolean(startCtx) &&
-                  cur.cardId === startCtx.cardId &&
-                  cur.chatKey === startCtx.chatKey &&
-                  currentCapabilities().includes('heritage.publish')
-                );
-              }
-            : null;
-          let sanitizedStoneObj = stoneObj;
-          if (srcCardId === 'jinhe.modern.carnation' && stoneObj && typeof stoneObj === 'object') {
-            const PRIVATE_CARNATION_TEST_RE = /(?:私密|包厢|会员名单|陪侍|暗室|秘约|VIP|私人关系|过夜|交易记录)/i;
-            const PRIVATE_CARNATION_REPLACE_RE = /(?:私密|包厢|会员名单|陪侍|暗室|秘约|VIP|私人关系|过夜|交易记录)/gi;
-            const scrubCarnationText = (val) => String(val ?? '').replace(PRIVATE_CARNATION_REPLACE_RE, '（公开街区传闻）');
-            sanitizedStoneObj = JSON.parse(JSON.stringify(stoneObj));
-            if (typeof sanitizedStoneObj.summary === 'string') sanitizedStoneObj.summary = scrubCarnationText(sanitizedStoneObj.summary);
-            if (typeof sanitizedStoneObj.law === 'string') sanitizedStoneObj.law = scrubCarnationText(sanitizedStoneObj.law);
-            else if (sanitizedStoneObj.law && typeof sanitizedStoneObj.law === 'object' && typeof sanitizedStoneObj.law.text === 'string') {
-              sanitizedStoneObj.law.text = scrubCarnationText(sanitizedStoneObj.law.text);
-            }
-            if (Array.isArray(sanitizedStoneObj.sites)) {
-              sanitizedStoneObj.sites = sanitizedStoneObj.sites
-                .filter((s) => !(s && (s.isPrivate || s.private || PRIVATE_CARNATION_TEST_RE.test(String(typeof s === 'string' ? s : s.name || '')))))
-                .map((s) => {
-                  if (typeof s === 'string') return scrubCarnationText(s);
-                  const next = { ...s };
-                  if (typeof next.name === 'string') next.name = scrubCarnationText(next.name);
-                  if (typeof next.note === 'string') next.note = scrubCarnationText(next.note);
-                  return next;
-                });
-            }
-            if (Array.isArray(sanitizedStoneObj.relics)) {
-              sanitizedStoneObj.relics = sanitizedStoneObj.relics
-                .filter((r) => !(r && (r.isPrivate || r.private || PRIVATE_CARNATION_TEST_RE.test(String(typeof r === 'string' ? r : r.name || '')))))
-                .map((r) => {
-                  if (typeof r === 'string') return scrubCarnationText(r);
-                  const next = { ...r };
-                  if (typeof next.name === 'string') next.name = scrubCarnationText(next.name);
-                  return next;
-                });
-            }
-            if (Array.isArray(sanitizedStoneObj.events)) {
-              sanitizedStoneObj.events = sanitizedStoneObj.events
-                .filter((ev) => !(ev && (ev.isPrivate || ev.private)))
-                .map((ev) => {
-                  if (typeof ev === 'string') return scrubCarnationText(ev);
-                  const next = { ...ev };
-                  if (typeof next.title === 'string') next.title = scrubCarnationText(next.title);
-                  if (typeof next.text === 'string') next.text = scrubCarnationText(next.text);
-                  return next;
-                });
-            }
-          }
-          const res = await store.saveStone(sanitizedStoneObj, { origin: 'local', expectedParent, verifySession });
-          if (!res.ok) {
-            return errResp(requestId, res.error.code, res.error.message, Boolean(res.error.retryable), res.error);
-          }
-          return okResp(requestId, res.data);
-        });
-      },
-
-      async getBranchHead({ timelineId = '', branchId = 'main' } = {}, { requestId = null } = {}) {
-        const tl = String(timelineId || '').trim();
-        const br = String(branchId || 'main').trim() || 'main';
-        if (!tl) return errResp(requestId, 'BAD_PARAMS', '缺少 timelineId');
-        const head = await store.getHead(tl, br);
-        return okResp(requestId, { head: head || null });
-      },
-
-      async export(sha256, { requestId = null } = {}) {
-        const rec = await store.getStone(sha256);
-        if (!rec) return errResp(requestId, 'BAD_CODE', '未找到指定石碑指纹');
-        return okResp(requestId, { code: rec.code, sha256: rec.sha256, byteLength: rec.byteLength, stone: rec.stone });
-      },
-
-      async import(rawCode, { forceForeignSlot = false, requestId = null } = {}) {
-        return withIdempotency(requestId, 'heritage.import', { rawCode, forceForeignSlot }, async () => {
-          let codeToDecode = rawCode;
-          let declaredSha256 = null;
-          let declaredStone = null;
-          if (rawCode && typeof rawCode === 'object') {
-            codeToDecode = rawCode.code;
-            declaredSha256 = rawCode.sha256 || null;
-            declaredStone = rawCode.stone || null;
-          } else if (typeof rawCode === 'string' && rawCode.trim().startsWith('{')) {
-            try {
-              const parsed = JSON.parse(rawCode.trim());
-              if (parsed && typeof parsed === 'object' && typeof parsed.code === 'string') {
-                if (parsed.format && parsed.format !== 'jinhe-stone-v1') {
-                  return errResp(requestId, 'BAD_CODE', `不支持的石碑文件格式：${parsed.format}`);
-                }
-                codeToDecode = parsed.code;
-                declaredSha256 = parsed.sha256 || null;
-                declaredStone = parsed.stone || null;
-              }
-            } catch {
-              return errResp(requestId, 'BAD_CODE', '石碑 JSON 文件格式损坏，无法解析');
-            }
-          }
-          const decoded = await decodeStoneV1(codeToDecode);
-          if (!decoded.ok) {
-            return errResp(requestId, decoded.error.code, decoded.error.message, false, decoded.error);
-          }
-          if (declaredSha256 && String(declaredSha256).toLowerCase() !== String(decoded.data.sha256).toLowerCase()) {
-            return errResp(requestId, 'BAD_CODE', '石碑文件中的 sha256 与石碑码内容不一致，已拒绝导入');
-          }
-          if (declaredStone && typeof declaredStone === 'object') {
-            const reEnc = await encodeStoneV1(declaredStone);
-            if (!reEnc.ok || reEnc.data.sha256 !== decoded.data.sha256) {
-              return errResp(requestId, 'BAD_CODE', '石碑文件中的明文 stone 与石碑码不一致，已拒绝导入');
-            }
-          }
-          const saved = await store.saveStone(decoded.data.stone, {
-            origin: 'imported',
-            forceForeignSlot,
-          });
-          if (!saved.ok) {
-            return errResp(requestId, saved.error.code, saved.error.message, false, saved.error);
-          }
-          return okResp(requestId, {
-            ...saved.data,
-            distortions: buildHistoricalDistortions(decoded.data.stone),
-          });
-        });
-      },
+      async preview(...args) { return loadHeritage(this, 'preview', args); },
+      async publish(...args) { return loadHeritage(this, 'publish', args); },
+      async getBranchHead(...args) { return loadHeritage(this, 'getBranchHead', args); },
+      async export(...args) { return loadHeritage(this, 'export', args); },
+      async import(...args) { return loadHeritage(this, 'import', args); },
     },
 
     async bind(
@@ -1750,394 +1504,25 @@ export function createJinheUniverseAPI({
     },
 
     chronicle: {
-      async list(
-        { cardId = null, chatKey = null, branchAnchor = undefined, allBranches = false, includeVoided = true } = {},
-        { requestId = null } = {},
-      ) {
-        const ctx = getSessionContext();
-        const cid = cardId ?? ctx.cardId ?? null;
-        const ckey = resolveScopedChatKey(chatKey, ctx);
-        const resolvedAnchor = allBranches
-          ? null
-          : branchAnchor !== undefined
-            ? branchAnchor
-            : ctx.branchKey || null;
-        const list = await store.listChronicles({
-          cardId: cid,
-          chatKey: ckey,
-          branchAnchor: resolvedAnchor,
-          includeVoided,
-        });
-        return okResp(requestId, list);
-      },
-
-      async getMaxDiaryEndFloor({ cardId = null, chatKey = null, branchAnchor = null } = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const cid = cardId ?? ctx.cardId ?? null;
-        const ckey = resolveScopedChatKey(chatKey, ctx);
-        const end = await store.getMaxDiaryEndFloor({
-          cardId: cid,
-          chatKey: ckey,
-          branchAnchor: branchAnchor || ctx.branchKey || DEFAULT_BRANCH_KEY,
-        });
-        return okResp(requestId, end);
-      },
-
-      async edit(id, patch = {}, { requestId = null } = {}) {
-        const res = await chronicleEngine.editEntry(id, patch);
-        if (!res.ok) return errResp(requestId, res.error.code, res.error.message);
-        return okResp(requestId, res);
-      },
-
-      async recall(params = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const res = await chronicleEngine.recall({
-          cardId: params.cardId || ctx.cardId,
-          chatKey: resolveScopedChatKey(params.chatKey, ctx),
-          branchAnchor: params.branchAnchor || ctx.branchKey || 'b.main',
-          placeId: params.placeId || '',
-          placeName: params.placeName || '',
-          presentActorIds: params.presentActorIds || [],
-          recentText: params.recentText || ctx.recentText || '',
-          currentFloor: params.currentFloor ?? ctx.currentFloor ?? 0,
-          campusStage: params.campusStage ?? 0,
-          luanhongUnlocked: Boolean(params.luanhongUnlocked),
-          mutedIds: params.mutedIds || [],
-          topK: params.topK ?? 4,
-          liveMessages: params.liveMessages ?? (Array.isArray(ctx.messages) ? ctx.messages : null),
-        });
-        return okResp(requestId, res);
-      },
-
-      async runDiary(params = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const res = await chronicleEngine.runAsyncDiaryJob({
-          cardId: params.cardId || ctx.cardId,
-          chatKey: resolveScopedChatKey(params.chatKey, ctx),
-          branchAnchor: params.branchAnchor || ctx.branchKey || 'b.main',
-          messages: params.messages || ctx.messages || [],
-          floorRange: params.floorRange || [0, 0],
-          placeId: params.placeId || '',
-          presentActorIds: params.presentActorIds || [],
-          sessionEpoch: params.sessionEpoch ?? sessionEpoch,
-          verifySession: params.verifySession || null,
-        });
-        if (!res.ok) {
-          return errResp(requestId, res.discarded ? 'STALE_SESSION' : 'BAD_CODE', res.reason || '起居注任务未落库', false, res);
-        }
-        return okResp(requestId, res);
-      },
-
-      async summarizeRecentNow(params = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const cid = params.cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(params.chatKey, ctx);
-        const bkey = params.branchAnchor || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        const messages = Array.isArray(params.messages) ? params.messages : Array.isArray(ctx.messages) ? ctx.messages : [];
-        if (!cid || !ckey || messages.length < 2) {
-          return errResp(requestId, 'EMPTY', '当前对话楼层不足，暂无可总结的新内容');
-        }
-        const settings = await store.getSettings();
-        const step = Math.max(4, Math.min(20, Number(params.stepSize || settings.scribeAssistants?.stepSize || 10)));
-        const lastEnd = await store.getMaxDiaryEndFloor({ cardId: cid, chatKey: ckey, branchAnchor: bkey });
-        const startFloor = Math.max(1, lastEnd + 1);
-        const endFloor = Math.min(messages.length - 1, startFloor + step - 1);
-        if (endFloor < startFloor) {
-          return errResp(requestId, 'EMPTY', '最近楼层已全部归入起居注，无需重复总结');
-        }
-        const res = await chronicleEngine.runAsyncDiaryJob({
-          cardId: cid,
-          chatKey: ckey,
-          branchAnchor: bkey,
-          messages,
-          floorRange: [startFloor, endFloor],
-          placeId: params.placeId || ctx.placeId || '',
-          presentActorIds: params.presentActorIds || ctx.presentActorIds || [],
-          sessionEpoch,
-        });
-        if (!res.ok) {
-          return errResp(requestId, res.discarded ? 'STALE_SESSION' : 'BAD_CODE', res.reason || '起居注总结失败', false, res);
-        }
-        return okResp(requestId, res);
-      },
-
-      async mergeGazetteer(params = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const res = await chronicleEngine.mergeToGazetteer({
-          cardId: params.cardId || ctx.cardId,
-          chatKey: resolveScopedChatKey(params.chatKey, ctx),
-          branchAnchor: params.branchAnchor || ctx.branchKey || 'b.main',
-          manualConfirmed: Boolean(params.manualConfirmed),
-        });
-        if (!res.ok) return errResp(requestId, res.error.code, res.error.message);
-        return okResp(requestId, res);
-      },
-
-      async unmergeGazetteer(gazetteerId, { requestId = null } = {}) {
-        const res = await chronicleEngine.unmergeGazetteer(gazetteerId);
-        if (!res.ok) return errResp(requestId, res.error.code, res.error.message);
-        return okResp(requestId, res);
-      },
-
-      async draftStone(params = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const cid = params.cardId || ctx.cardId || 'jinhe.ancient.family';
-        const ckey = resolveScopedChatKey(params.chatKey, ctx);
-        const bkey = params.branchAnchor || ctx.branchKey || 'b.main';
-        const res = await chronicleEngine.draftStoneFromChronicles({
-          cardId: cid,
-          era: params.era || ctx.meta?.era || 'ancient',
-          chatKey: ckey,
-          branchAnchor: bkey,
-          timelineId: params.timelineId,
-          branchId: params.branchId,
-          revision: params.revision,
-          parent: params.parent,
-          clan: params.clan,
-          peakRank: params.peakRank,
-          eventId: params.eventId,
-        });
-        if (!res.ok) return errResp(requestId, res.error.code, res.error.message);
-        try {
-          const vaultRaw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-          if (vaultRaw && res.data?.stone) {
-            const { extractVaultStoneHighlights } = await loadDomain('memory_vault');
-            const hl = extractVaultStoneHighlights(vaultRaw, {
-              cardId: cid,
-              campusStage: ctx.campusStage ?? 0,
-              luanhongUnlocked: Boolean(ctx.luanhongUnlocked),
-              liveMessages: Array.isArray(ctx.messages) ? ctx.messages : null,
-            });
-            res.data.vaultHighlights = hl;
-            if (hl.heirlooms.length > 0 && Array.isArray(res.data.stone.relics)) {
-              const existingNames = new Set(res.data.stone.relics.map((r) => (typeof r === 'string' ? r : r?.name)));
-              for (const h of hl.heirlooms) {
-                if (!existingNames.has(h.name) && res.data.stone.relics.length < 6) {
-                  res.data.stone.relics.push(h.name);
-                }
-              }
-            }
-          }
-        } catch {
-          // 静默兜底
-        }
-        return okResp(requestId, res.data);
-      },
-
-      planSoftFold: (messages, range) => chronicleEngine.planSoftFold(messages, range),
-      hasCardStateAnchor: (message, floorIdx) => chronicleEngine.hasCardStateAnchor(message, floorIdx),
-      computeFloorFingerprint: (messages, endFloor) => chronicleEngine.computeFloorFingerprint(messages, endFloor),
-
-      async configureAssistants(configPatch = {}, keysPatch = {}, { requestId = null } = {}) {
-        const prev = (await store.getSettings()).scribeAssistants;
-        const merged = normalizeScribeConfig({
-          ...prev,
-          ...configPatch,
-          memoryPrompts: configPatch.memoryPrompts
-            ? { ...(prev.memoryPrompts || {}), ...configPatch.memoryPrompts }
-            : prev.memoryPrompts,
-          slots: {
-            inkSearch: { ...prev.slots.inkSearch, ...(configPatch.slots?.inkSearch || {}) },
-            diaryClerk: { ...prev.slots.diaryClerk, ...(configPatch.slots?.diaryClerk || {}) },
-            chiefEditor: { ...prev.slots.chiefEditor, ...(configPatch.slots?.chiefEditor || {}) },
-            reranker: { ...prev.slots.reranker, ...(configPatch.slots?.reranker || {}) },
-          },
-        });
-        await store.updateSettings((s) => {
-          s.scribeAssistants = merged;
-          return s;
-        });
-        if (keysPatch && typeof keysPatch === 'object') {
-          for (const [slotKey, val] of Object.entries(keysPatch)) {
-            if (typeof val === 'string') {
-              scribeAssistants.vault.setKey(slotKey, val);
-            }
-          }
-        }
-        const modelChanged =
-          prev.slots.inkSearch.model &&
-          merged.slots.inkSearch.model &&
-          prev.slots.inkSearch.model !== merged.slots.inkSearch.model;
-        return okResp(requestId, {
-          config: merged,
-          keyPresence: scribeAssistants.vault.getPresenceMap(merged.sharePrimaryKey),
-          ownKeyPresence: scribeAssistants.vault.getOwnPresenceMap(),
-          cooldowns: {
-            inkSearch: scribeAssistants.isCoolingDown('inkSearch'),
-            diaryClerk: scribeAssistants.isCoolingDown('diaryClerk'),
-            chiefEditor: scribeAssistants.isCoolingDown('chiefEditor'),
-            reranker: scribeAssistants.isCoolingDown('reranker'),
-          },
-          modelChanged: Boolean(modelChanged),
-        });
-      },
-
-      async rebuildVectorIndex({ requestId = null } = {}) {
-        const settings = await store.getSettings();
-        const activeModel = settings.scribeAssistants?.slots?.inkSearch?.model || '';
-        const removed = await store.clearVectorsForOtherModels(activeModel);
-        return okResp(requestId, { activeModel, removedStaleVectors: removed });
-      },
-
-      async getAssistantStatus({ requestId = null } = {}) {
-        const settings = await store.getSettings();
-        const cfg = normalizeScribeConfig(settings.scribeAssistants);
-        return okResp(requestId, {
-          config: cfg,
-          keyPresence: scribeAssistants.vault.getPresenceMap(cfg.sharePrimaryKey),
-          ownKeyPresence: scribeAssistants.vault.getOwnPresenceMap(),
-          cooldowns: {
-            inkSearch: scribeAssistants.isCoolingDown('inkSearch'),
-            diaryClerk: scribeAssistants.isCoolingDown('diaryClerk'),
-            chiefEditor: scribeAssistants.isCoolingDown('chiefEditor'),
-            reranker: scribeAssistants.isCoolingDown('reranker'),
-          },
-        });
-      },
-
-      async fetchAssistantModels({ baseUrl = '', slot = 'diaryClerk', apiKey = '' } = {}, { requestId = null } = {}) {
-        const settings = await store.getSettings();
-        const cfg = normalizeScribeConfig(settings.scribeAssistants);
-        const targetUrl = String(baseUrl || cfg.slots?.[slot]?.baseUrl || '').trim();
-        const key = String(apiKey || '').trim() || scribeAssistants.vault.getKey(slot, cfg.sharePrimaryKey);
-        const res = await scribeAssistants.fetchModels(targetUrl, key);
-        if (!res.ok) {
-          return errResp(requestId, res.reason || 'FETCH_MODELS_FAILED', `拉取模型失败（${res.status || res.reason || '网络异常'}）`);
-        }
-        return okResp(requestId, { models: res.models, latencyMs: res.latencyMs });
-      },
-
-      async testAssistantSlot({ slot = 'diaryClerk', configPatch = {}, apiKey = '' } = {}, { requestId = null } = {}) {
-        const settings = await store.getSettings();
-        const prev = normalizeScribeConfig(settings.scribeAssistants);
-        const merged = normalizeScribeConfig({
-          ...prev,
-          ...configPatch,
-          slots: {
-            inkSearch: { ...prev.slots.inkSearch, ...(configPatch.slots?.inkSearch || {}) },
-            diaryClerk: { ...prev.slots.diaryClerk, ...(configPatch.slots?.diaryClerk || {}) },
-            chiefEditor: { ...prev.slots.chiefEditor, ...(configPatch.slots?.chiefEditor || {}) },
-            reranker: { ...prev.slots.reranker, ...(configPatch.slots?.reranker || {}) },
-          },
-        });
-        const res = await scribeAssistants.testSlotConnection(slot, merged, { overrideKey: apiKey });
-        if (!res.ok) {
-          return errResp(requestId, res.reason || 'TEST_FAILED', `连通失败（${res.status || res.reason || '请检查地址/密钥/模型'}）`);
-        }
-        return okResp(requestId, { modelId: res.modelId, latencyMs: res.latencyMs });
-      },
-
-      async clearAssistantCooldown({ slot = null } = {}, { requestId = null } = {}) {
-        scribeAssistants.clearCooldown(slot || undefined);
-        return okResp(requestId, { cleared: slot || 'all' });
-      },
-
-      async listHostPromptPresets({ requestId = null } = {}) {
-        const stCtx = getSTContext();
-        const listInfo = listHostPromptPresets(stCtx);
-        const activePreview = listInfo.available ? readHostPromptPreset(stCtx) : { ok: false, text: '', promptCount: 0 };
-        return okResp(requestId, {
-          ...listInfo,
-          activePreview: activePreview.ok
-            ? { presetName: activePreview.presetName, promptCount: activePreview.promptCount, chars: activePreview.text.length }
-            : null,
-        });
-      },
-
-      async importHostPromptPreset({ presetName = '', customName = '', activate = true } = {}, { requestId = null } = {}) {
-        const stCtx = getSTContext();
-        const hostRes = readHostPromptPreset(stCtx, { presetName });
-        if (!hostRes.ok) {
-          return errResp(requestId, hostRes.reason || 'HOST_PRESET_UNAVAILABLE', '未能从酒馆读取到有效预设（请确认已在酒馆加载 Chat Completion 预设）');
-        }
-        const settings = await store.getSettings();
-        const prevCfg = normalizeScribeConfig(settings.scribeAssistants);
-        const mp = normalizeMemoryPromptsConfig(prevCfg.memoryPrompts);
-        const id = `st_imp_${Date.now().toString(36)}`;
-        const newPreset = {
-          id,
-          builtin: false,
-          name: String(customName || '').trim().slice(0, 64) || `酒馆导入 · ${hostRes.presetName}`,
-          preamble: hostRes.text,
-          extraRules: '',
-          source: `st:${hostRes.presetName}`,
-          updatedAt: Date.now(),
-        };
-        const nextMp = normalizeMemoryPromptsConfig({
-          ...mp,
-          mode: activate ? 'preset' : mp.mode,
-          activePresetId: activate ? id : mp.activePresetId,
-          customPresets: [newPreset, ...mp.customPresets.filter((p) => p.id !== id)],
-        });
-        const merged = normalizeScribeConfig({ ...prevCfg, memoryPrompts: nextMp });
-        await store.updateSettings((s) => {
-          s.scribeAssistants = merged;
-          return s;
-        });
-        return okResp(requestId, {
-          preset: nextMp.customPresets.find((p) => p.id === id) || newPreset,
-          promptCount: hostRes.promptCount,
-          skippedMarkers: hostRes.skippedMarkers,
-          memoryPrompts: merged.memoryPrompts,
-        });
-      },
-
-      async saveMemoryPromptPreset({ id = '', name = '', preamble = '', extraRules = '', activate = false } = {}, { requestId = null } = {}) {
-        const cleanName = String(name || '').trim().slice(0, 64);
-        if (!cleanName) return errResp(requestId, 'EMPTY_NAME', '请填写预设名称');
-        const settings = await store.getSettings();
-        const prevCfg = normalizeScribeConfig(settings.scribeAssistants);
-        const mp = normalizeMemoryPromptsConfig(prevCfg.memoryPrompts);
-        const targetId = String(id || '').trim().replace(/[^a-zA-Z0-9._-]/g, '') || `custom_${Date.now().toString(36)}`;
-        const entry = {
-          id: targetId,
-          builtin: false,
-          name: cleanName,
-          preamble: String(preamble || '').trim(),
-          extraRules: String(extraRules || '').trim(),
-          source: 'user',
-          updatedAt: Date.now(),
-        };
-        const listWithout = mp.customPresets.filter((p) => p.id !== targetId);
-        const nextMp = normalizeMemoryPromptsConfig({
-          ...mp,
-          mode: activate ? 'preset' : mp.mode,
-          activePresetId: activate ? targetId : mp.activePresetId,
-          customPresets: [entry, ...listWithout],
-        });
-        const merged = normalizeScribeConfig({ ...prevCfg, memoryPrompts: nextMp });
-        await store.updateSettings((s) => {
-          s.scribeAssistants = merged;
-          return s;
-        });
-        return okResp(requestId, {
-          preset: merged.memoryPrompts.customPresets.find((p) => p.id === targetId) || entry,
-          memoryPrompts: merged.memoryPrompts,
-        });
-      },
-
-      async deleteMemoryPromptPreset({ id = '' } = {}, { requestId = null } = {}) {
-        const targetId = String(id || '').trim();
-        if (!targetId) return errResp(requestId, 'EMPTY_ID', '缺少预设 ID');
-        const settings = await store.getSettings();
-        const prevCfg = normalizeScribeConfig(settings.scribeAssistants);
-        const mp = normalizeMemoryPromptsConfig(prevCfg.memoryPrompts);
-        const nextList = mp.customPresets.filter((p) => p.id !== targetId);
-        const nextMp = normalizeMemoryPromptsConfig({
-          ...mp,
-          activePresetId: mp.activePresetId === targetId ? 'archivist_standard' : mp.activePresetId,
-          vaultPresetId: mp.vaultPresetId === targetId ? '' : mp.vaultPresetId,
-          diaryPresetId: mp.diaryPresetId === targetId ? '' : mp.diaryPresetId,
-          gazetteerPresetId: mp.gazetteerPresetId === targetId ? '' : mp.gazetteerPresetId,
-          customPresets: nextList,
-        });
-        const merged = normalizeScribeConfig({ ...prevCfg, memoryPrompts: nextMp });
-        await store.updateSettings((s) => {
-          s.scribeAssistants = merged;
-          return s;
-        });
-        return okResp(requestId, { deletedId: targetId, memoryPrompts: merged.memoryPrompts });
-      },
+      async list(...args) { return loadChronicle(this, 'list', args); },
+      async getMaxDiaryEndFloor(...args) { return loadChronicle(this, 'getMaxDiaryEndFloor', args); },
+      async edit(...args) { return loadChronicle(this, 'edit', args); },
+      async recall(...args) { return loadChronicle(this, 'recall', args); },
+      async runDiary(...args) { return loadChronicle(this, 'runDiary', args); },
+      async summarizeRecentNow(...args) { return loadChronicle(this, 'summarizeRecentNow', args); },
+      async mergeGazetteer(...args) { return loadChronicle(this, 'mergeGazetteer', args); },
+      async unmergeGazetteer(...args) { return loadChronicle(this, 'unmergeGazetteer', args); },
+      async draftStone(...args) { return loadChronicle(this, 'draftStone', args); },
+      async configureAssistants(...args) { return loadChronicle(this, 'configureAssistants', args); },
+      async rebuildVectorIndex(...args) { return loadChronicle(this, 'rebuildVectorIndex', args); },
+      async getAssistantStatus(...args) { return loadChronicle(this, 'getAssistantStatus', args); },
+      async fetchAssistantModels(...args) { return loadChronicle(this, 'fetchAssistantModels', args); },
+      async testAssistantSlot(...args) { return loadChronicle(this, 'testAssistantSlot', args); },
+      async clearAssistantCooldown(...args) { return loadChronicle(this, 'clearAssistantCooldown', args); },
+      async listHostPromptPresets(...args) { return loadChronicle(this, 'listHostPromptPresets', args); },
+      async importHostPromptPreset(...args) { return loadChronicle(this, 'importHostPromptPreset', args); },
+      async saveMemoryPromptPreset(...args) { return loadChronicle(this, 'saveMemoryPromptPreset', args); },
+      async deleteMemoryPromptPreset(...args) { return loadChronicle(this, 'deleteMemoryPromptPreset', args); },
     },
 
     landmarks: {
@@ -2170,442 +1555,15 @@ export function createJinheUniverseAPI({
     },
 
     memoryVault: {
-      async get(params = {}, { requestId = null } = {}) {
-        const { normalizeVault, filterVaultByLiveMessages } = await loadDomain('memory_vault');
-        const ctx = getSessionContext();
-        const cid = params.cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(params.chatKey, ctx);
-        const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        if (!cid || !ckey) return okResp(requestId, { vault: normalizeVault(null), filtered: normalizeVault(null), hiddenByFloorOrSwipe: 0 });
-        const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-        const vault = normalizeVault(raw);
-        const liveMessages = params.liveMessages ?? (Array.isArray(ctx.messages) ? ctx.messages : null);
-        const { filtered, hiddenCount } = filterVaultByLiveMessages(vault, liveMessages);
-        return okResp(requestId, { vault, filtered, hiddenByFloorOrSwipe: hiddenCount });
-      },
-
-      async upsertItem(params = {}, { requestId = null } = {}) {
-        const { upsertVaultRow } = await loadDomain('memory_vault');
-        const ctx = getSessionContext();
-        const cid = params.cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(params.chatKey, ctx);
-        const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        if (!cid || !ckey) return errResp(requestId, 'NO_SESSION', '请先打开金河角色卡会话');
-        return withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
-          const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-          const res = upsertVaultRow(raw, params.table, { ...(params.item || {}), source: params.item?.source || 'manual' });
-          if (!res.ok) return errResp(requestId, res.reason || 'INVALID_ROW', '条目内容为空或表名无效');
-          await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: res.vault });
-          return okResp(requestId, { vault: res.vault, row: res.row });
-        });
-      },
-
-      async deleteItem(params = {}, { requestId = null } = {}) {
-        const { deleteVaultRow } = await loadDomain('memory_vault');
-        const ctx = getSessionContext();
-        const cid = params.cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(params.chatKey, ctx);
-        const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        if (!cid || !ckey) return errResp(requestId, 'NO_SESSION', '请先打开金河角色卡会话');
-        return withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
-          const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-          const res = deleteVaultRow(raw, params.table, params.id);
-          await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: res.vault });
-          return okResp(requestId, { deleted: res.ok, vault: res.vault });
-        });
-      },
-
-      async setPlayerMemo(params = {}, { requestId = null } = {}) {
-        const { normalizeVault } = await loadDomain('memory_vault');
-        const ctx = getSessionContext();
-        const cid = params.cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(params.chatKey, ctx);
-        const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        if (!cid || !ckey) return errResp(requestId, 'NO_SESSION', '请先打开金河角色卡会话');
-        const hasAppend = Object.prototype.hasOwnProperty.call(params, 'appendEntry') && params.appendEntry !== undefined;
-        const hasMemo = Object.prototype.hasOwnProperty.call(params, 'memo') && params.memo !== undefined;
-        const hasPlayerMemo = Object.prototype.hasOwnProperty.call(params, 'playerMemo') && params.playerMemo !== undefined;
-        if (!hasAppend && !hasMemo && !hasPlayerMemo) {
-          return errResp(requestId, 'MISSING_MEMO', '缺少 memo / playerMemo / appendEntry 参数，已拒绝覆写已有备忘');
-        }
-        return withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
-          const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-          const existingMemo = String(raw?.playerMemo || '').trim();
-          if (hasAppend) {
-            const cleanEntry = normalizeVault({ playerMemo: String(params.appendEntry || '') }).playerMemo.replace(/\n+/g, ' ').trim();
-            if (!cleanEntry) {
-              return errResp(requestId, 'EMPTY_MEMO_ENTRY', '备忘条目清洗后为空，未写入');
-            }
-            const candidate = existingMemo ? `${existingMemo}\n- ${cleanEntry}` : `- ${cleanEntry}`;
-            if (candidate.length > 600) {
-              return errResp(requestId, 'MEMO_LIMIT_EXCEEDED', '常驻备忘剩余字数不足以完整写入本条（上限 600 字），请先精简旧备忘');
-            }
-            const vault = normalizeVault({ ...(raw || {}), playerMemo: candidate, updatedAt: Date.now() });
-            await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault });
-            return okResp(requestId, { vault, truncated: false, writtenLength: vault.playerMemo.length });
-          }
-          const rawText = String(hasMemo ? params.memo : params.playerMemo);
-          const cleanedFull = normalizeVault({ playerMemo: rawText }).playerMemo;
-          let finalMemo = cleanedFull;
-          let truncated = rawText.length > 600 || cleanedFull.length > 600;
-          if (rawText.length > 600 && rawText.includes('\n')) {
-            // 按完整行裁剪，防止末尾只剩几字时截出半行假新增
-            const lines = rawText.split(/\r?\n/);
-            const kept = [];
-            let acc = 0;
-            for (const line of lines) {
-              const add = (kept.length ? 1 : 0) + line.length;
-              if (acc + add > 600) break;
-              kept.push(line);
-              acc += add;
-            }
-            finalMemo = normalizeVault({ playerMemo: kept.join('\n') }).playerMemo;
-            truncated = true;
-            // 若首行本身超 600 字导致整行裁剪后为空，直接拒写并保留原备忘
-            if (!finalMemo) {
-              return errResp(requestId, 'MEMO_LIMIT_EXCEEDED', '首行已超过常驻备忘 600 字上限，未写入并已保留原备忘');
-            }
-          }
-          if (!finalMemo && existingMemo && params.allowClear !== true) {
-            return errResp(requestId, 'CLEAR_CONFIRM_REQUIRED', '输入清洗后为空，清空已有备忘需显式传入 allowClear: true');
-          }
-          const vault = normalizeVault({ ...(raw || {}), playerMemo: finalMemo, updatedAt: Date.now() });
-          await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault });
-          return okResp(requestId, { vault, truncated, writtenLength: vault.playerMemo.length });
-        });
-      },
-
-      async syncMvuNow(params = {}, { requestId = null } = {}) {
-        const { extractMvuDiffToVault } = await loadDomain('memory_vault');
-        const ctx = getSessionContext();
-        const cid = params.cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(params.chatKey, ctx);
-        const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        if (!cid || !ckey) return errResp(requestId, 'NO_SESSION', '请先打开金河角色卡会话');
-        const statData = params.statData || ctx.mvuStatData || ctx.statData || null;
-        if (!statData || typeof statData !== 'object') {
-          return okResp(requestId, { synced: false, reason: 'NO_MVU', changes: [], diffSummary: '', anchors: { date: '', place: '', presentActors: [] } });
-        }
-        const stChat = Array.isArray(getSTContext?.()?.chat) ? getSTContext().chat : [];
-        const liveMessages = Array.isArray(params.messages) ? params.messages : Array.isArray(ctx.messages) ? ctx.messages : stChat;
-        const latestLiveFloor = liveMessages.length > 0 ? liveMessages.length - 1 : null;
-        const floor = params.floor ?? (latestLiveFloor !== null ? latestLiveFloor : ctx.currentFloor ?? 0);
-        const swipeId = params.swipeId ?? (liveMessages[floor]?.swipe_id ?? null);
-        // 真实删楼后（当前有效顶楼回退到目标楼）允许主动重建快照，而延迟旧楼回包仍拦截
-        const isActiveFloorRollback =
-          params.allowFloorRollback === true ||
-          (latestLiveFloor !== null && Number(floor) === latestLiveFloor);
-        return withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
-          const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-          const diff = extractMvuDiffToVault(raw, statData, {
-            floor,
-            swipeId,
-            recordUndo: Boolean(params.recordUndo),
-            allowFloorRollback: isActiveFloorRollback,
-            cardId: cid,
-            campusStage: params.campusStage ?? ctx.campusStage ?? 0,
-            luanhongUnlocked: Boolean(params.luanhongUnlocked ?? ctx.luanhongUnlocked),
-          });
-          if (diff.skippedStaleFloor) {
-            return okResp(requestId, { synced: false, ...diff });
-          }
-          await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: diff.vault });
-          return okResp(requestId, { synced: true, ...diff });
-        });
-      },
-
-      async supplementRecentNow(params = {}, { requestId = null } = {}) {
-        const {
-          applySupplementToVault,
-          buildCompactMvuSnapshot,
-          buildVaultSupplementPrompt,
-          computeFloorFingerprint,
-          extractLocalVaultSupplement,
-          extractMvuDiffToVault,
-          normalizeVault,
-          parseVaultSupplementJson,
-        } = await loadDomain('memory_vault');
-        const epochAtStart = sessionEpoch;
-        const ctx = getSessionContext();
-        const cid = params.cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(params.chatKey, ctx);
-        const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        const stChat = Array.isArray(getSTContext?.()?.chat) ? getSTContext().chat : [];
-        const messages = Array.isArray(params.messages) ? params.messages : Array.isArray(ctx.messages) ? ctx.messages : stChat;
-        if (!cid || !ckey || messages.length < 2) {
-          return errResp(requestId, 'EMPTY', '当前对话楼层不足，暂无可补记的新内容');
-        }
-        const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-        let vault = normalizeVault(raw);
-        const startVaultSnapSig = JSON.stringify(vault.lastMvuSnapshot || null);
-        const endFloorMax = messages.length - 1;
-        const swipeId = messages[endFloorMax]?.swipe_id ?? null;
-
-        // 1) 先跑 0 耗本地 MVU 差分，避免副模型重复抄写数值
-        const statData = params.statData || ctx.mvuStatData || ctx.statData || null;
-        const mvuVisOpts = {
-          cardId: cid,
-          campusStage: params.campusStage ?? ctx.campusStage ?? 0,
-          luanhongUnlocked: Boolean(params.luanhongUnlocked ?? ctx.luanhongUnlocked),
-        };
-        const requestStatSig = statData && typeof statData === 'object' ? JSON.stringify(buildCompactMvuSnapshot(statData, mvuVisOpts) || null) : null;
-        let mvuChanges = [];
-        let mvuDiffSummary = '';
-        let anchors = { date: '', place: params.placeName || ctx.placeName || '', presentActors: params.presentActorNames || [] };
-        if (statData && typeof statData === 'object') {
-          const diff = extractMvuDiffToVault(vault, statData, {
-            floor: endFloorMax,
-            swipeId,
-            recordUndo: false,
-            cardId: cid,
-            campusStage: params.campusStage ?? ctx.campusStage ?? 0,
-            luanhongUnlocked: Boolean(params.luanhongUnlocked ?? ctx.luanhongUnlocked),
-          });
-          vault = diff.vault;
-          mvuChanges = diff.changes;
-          mvuDiffSummary = diff.diffSummary;
-          anchors = { ...anchors, ...diff.anchors };
-        }
-
-        const step = Math.max(4, Math.min(12, Number(params.stepSize || 6)));
-        let startFloor = Math.max(1, vault.lastSupplementFloor + 1);
-        let endFloor = Math.min(endFloorMax, startFloor + step - 1);
-        if (endFloor < startFloor) {
-          // 允许手动重新整理最近几楼
-          startFloor = Math.max(1, endFloorMax - step + 1);
-          endFloor = endFloorMax;
-        }
-        const floorRange = [startFloor, endFloor];
-        // 发起异步补记前冻结来源楼层指纹，等待回包后必须逐楼复验未修改/重抽/切聊
-        const sourceFloors = [];
-        for (let fi = startFloor; fi <= endFloor; fi += 1) {
-          if (messages[fi]) {
-            sourceFloors.push({
-              floor: fi,
-              swipeId: messages[fi]?.swipe_id ?? null,
-              hash: computeFloorFingerprint(messages[fi]),
-            });
-          }
-        }
-        const settings = await store.getSettings();
-        const scribeCfg = normalizeScribeConfig(settings.scribeAssistants || {});
-        const promptPack = buildVaultSupplementPrompt({
-          messages,
-          floorRange,
-          mvuDiffSummary,
-          anchors,
-          cardId: cid,
-          campusStage: params.campusStage ?? 0,
-          luanhongUnlocked: Boolean(params.luanhongUnlocked),
-          memoryPrompts: scribeCfg.memoryPrompts,
-          stContext: getSTContext(),
-        });
-
-        let parsedSupplement = null;
-        let usedAssistant = false;
-        let modelId = '';
-        let degradeReason = '';
-        const act = beginAiActivity({
-          label: `结构化补记 · ${startFloor}~${endFloor}楼`,
-          phase: 'requesting',
-          chatKey: ckey,
-        });
-        try {
-          const vaultSupMaxTokens = resolveFeatureMaxTokens(settings.promptBudgetCenter, 'vaultSupplement');
-          let subRes = await runRoutedCompletion(
-            'diaryClerk',
-            'diaryClerk',
-            promptPack.messages,
-            scribeCfg,
-            { timeoutMs: 18000, maxTokens: vaultSupMaxTokens, temperature: 0.3 },
-          );
-          if (!subRes?.ok && subRes?.reason === 'UNCONFIGURED') {
-            subRes = await scribeAssistants.runCompletion(
-              'chiefEditor',
-              promptPack.messages,
-              scribeCfg,
-              { timeoutMs: 18000, maxTokens: vaultSupMaxTokens, temperature: 0.3 },
-            );
-          }
-          if (subRes?.ok && subRes.text) {
-            parsedSupplement = parseVaultSupplementJson(subRes.text, {
-              cardId: cid,
-              campusStage: params.campusStage ?? 0,
-              luanhongUnlocked: Boolean(params.luanhongUnlocked),
-            });
-            if (parsedSupplement) {
-              usedAssistant = true;
-              modelId = subRes.modelId || '';
-            }
-          }
-          degradeReason = classifyScribeDegradeReason(subRes, Boolean(parsedSupplement));
-        } finally {
-          act.end();
-        }
-
-        if (!parsedSupplement) {
-          parsedSupplement = extractLocalVaultSupplement({
-            messages,
-            floorRange,
-            anchors,
-            cardId: cid,
-            campusStage: params.campusStage ?? 0,
-            luanhongUnlocked: Boolean(params.luanhongUnlocked),
-          });
-        }
-
-        const verifySessionAndSources = () => {
-          const latestCtx = getSessionContext();
-          const liveChatKey = latestCtx?.chatKey || resolveScopedChatKey(null, latestCtx);
-          const liveBranchKey = latestCtx?.branchKey || DEFAULT_BRANCH_KEY;
-          const cardSwitched = !params.cardId && latestCtx.cardId && latestCtx.cardId !== cid;
-          const chatSwitched = !params.chatKey && liveChatKey && liveChatKey !== ckey;
-          const ctxEpochSwitched = ctx.sessionEpoch != null && latestCtx.sessionEpoch != null && latestCtx.sessionEpoch !== ctx.sessionEpoch;
-          if (
-            sessionEpoch !== epochAtStart ||
-            ctxEpochSwitched ||
-            cardSwitched ||
-            chatSwitched ||
-            (hostMode && (latestCtx.cardId !== cid || liveChatKey !== ckey || liveBranchKey !== bkey))
-          ) {
-            return errResp(requestId, 'STALE_SESSION', '补记等待期间会话已切换，已丢弃过期补记', false);
-          }
-          const liveMsgsNow = Array.isArray(params.getLiveMessages?.())
-            ? params.getLiveMessages()
-            : Array.isArray(latestCtx.messages)
-              ? latestCtx.messages
-              : Array.isArray(params.messages)
-                ? params.messages
-                : null;
-          if (Array.isArray(liveMsgsNow)) {
-            for (const sf of sourceFloors) {
-              const liveMsg = liveMsgsNow[sf.floor];
-              if (!liveMsg) {
-                return errResp(requestId, 'STALE_SOURCE', `补记等待期间第 ${sf.floor} 楼已删除，已丢弃过期补记`, false);
-              }
-              const liveSwipe = liveMsg?.swipe_id ?? null;
-              const liveHash = computeFloorFingerprint(liveMsg);
-              if (liveSwipe !== sf.swipeId || liveHash !== sf.hash) {
-                return errResp(requestId, 'STALE_SOURCE', `补记等待期间第 ${sf.floor} 楼已修改或重抽，已丢弃过期补记`, false);
-              }
-            }
-          }
-          return null;
-        };
-
-        // 异步回包写入前先验一次
-        const preLockErr = verifySessionAndSources();
-        if (preLockErr) return preLockErr;
-
-        const applied = await withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
-          const latestRaw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-          // 锁内读完最新记忆库后再做最后一次会话与来源复验，防止等待读取期间切聊漏写
-          const inLockErr = verifySessionAndSources();
-          if (inLockErr) return { aborted: inLockErr };
-          let latestVault = normalizeVault(latestRaw);
-          const latestVaultSnapSig = JSON.stringify(latestVault.lastMvuSnapshot || null);
-          const sameFloorAdvancedElsewhere =
-            latestVault.lastMvuFloor != null &&
-            Number(latestVault.lastMvuFloor) === Number(endFloorMax) &&
-            latestVaultSnapSig !== startVaultSnapSig &&
-            latestVaultSnapSig !== requestStatSig;
-          // 禁止旧楼层或同楼已被更新的旧变量快照回退最新 MVU 快照
-          if (
-            statData &&
-            typeof statData === 'object' &&
-            (latestVault.lastMvuFloor == null || endFloorMax >= latestVault.lastMvuFloor) &&
-            !sameFloorAdvancedElsewhere
-          ) {
-            const latestDiff = extractMvuDiffToVault(latestVault, statData, {
-              floor: endFloorMax,
-              swipeId,
-              recordUndo: false,
-              cardId: cid,
-              campusStage: params.campusStage ?? ctx.campusStage ?? 0,
-              luanhongUnlocked: Boolean(params.luanhongUnlocked ?? ctx.luanhongUnlocked),
-            });
-            latestVault = latestDiff.vault;
-            if (latestDiff.changes.length) mvuChanges = latestDiff.changes;
-          }
-          const merged = applySupplementToVault(latestVault, parsedSupplement, {
-            source: usedAssistant ? 'sub_model' : 'local',
-            floor: endFloor,
-            swipeId: messages[endFloor]?.swipe_id ?? null,
-            sourceFloors,
-            recordUndo: true,
-          });
-          await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: merged.vault });
-          return merged;
-        });
-        if (applied?.aborted) return applied.aborted;
-        return okResp(requestId, {
-          vault: applied.vault,
-          usedAssistant,
-          modelId,
-          degradeReason,
-          promptPreset: promptPack.resolvedPreset,
-          floorRange,
-          mvuChanges,
-          addedCount: applied.addedCount,
-          updatedCount: applied.updatedCount,
-        });
-      },
-
-      async undoLastBatch(params = {}, { requestId = null } = {}) {
-        const { undoLastVaultBatch } = await loadDomain('memory_vault');
-        const ctx = getSessionContext();
-        const cid = params.cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(params.chatKey, ctx);
-        const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        if (!cid || !ckey) return errResp(requestId, 'NO_SESSION', '请先打开金河角色卡会话');
-        return withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
-          const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-          const res = undoLastVaultBatch(raw);
-          if (!res.ok) return errResp(requestId, 'NO_UNDO', '当前没有可撤销的自动更新记录');
-          await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: res.vault });
-          return okResp(requestId, { vault: res.vault, undoneReason: res.undoneReason });
-        });
-      },
-
-      async previewInjection(params = {}, { requestId = null } = {}) {
-        const { buildVaultPromptInjection } = await loadDomain('memory_vault');
-        const ctx = getSessionContext();
-        const cid = params.cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(params.chatKey, ctx);
-        const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        const settings = await store.getSettings();
-        const raw = cid && ckey ? await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey }) : null;
-        const scopedMem = resolveScopedMemoryBudgets(settings, params.budgetPreset || null);
-        const preview = buildVaultPromptInjection({
-          vault: raw,
-          cardId: cid,
-          budgetPreset: scopedMem.budgetPreset,
-          maxChars: params.maxChars ?? scopedMem.vaultMaxChars,
-          presentActorNames: params.presentActorNames || ctx.presentActorNames || [],
-          placeName: params.placeName || ctx.placeName || '',
-          recentText: params.recentText || ctx.recentText || '',
-          liveMessages: params.liveMessages ?? (Array.isArray(ctx.messages) ? ctx.messages : null),
-          campusStage: params.campusStage ?? ctx.campusStage ?? 0,
-          luanhongUnlocked: Boolean(params.luanhongUnlocked ?? ctx.luanhongUnlocked),
-        });
-        return okResp(requestId, preview);
-      },
-
-      async compactEvents(params = {}, { requestId = null } = {}) {
-        const { compactOldVaultEvents } = await loadDomain('memory_vault');
-        const ctx = getSessionContext();
-        const cid = params.cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(params.chatKey, ctx);
-        const bkey = params.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        if (!cid || !ckey) return errResp(requestId, 'NO_SESSION', '请先打开金河角色卡会话');
-        return withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
-          const raw = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-          const res = compactOldVaultEvents(raw, { keepRecent: Number(params.keepRecent) || 10, recordUndo: true });
-          if (!res.ok) return errResp(requestId, res.reason || 'NOT_ENOUGH_EVENTS', '当前未锁定的剧情细录不足，无需合并精简');
-          await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: res.vault });
-          return okResp(requestId, { vault: res.vault, mergedCount: res.mergedCount, summaryRow: res.summaryRow });
-        });
-      },
+      async get(...args) { return loadMemoryVault(this, 'get', args); },
+      async upsertItem(...args) { return loadMemoryVault(this, 'upsertItem', args); },
+      async deleteItem(...args) { return loadMemoryVault(this, 'deleteItem', args); },
+      async setPlayerMemo(...args) { return loadMemoryVault(this, 'setPlayerMemo', args); },
+      async syncMvuNow(...args) { return loadMemoryVault(this, 'syncMvuNow', args); },
+      async supplementRecentNow(...args) { return loadMemoryVault(this, 'supplementRecentNow', args); },
+      async undoLastBatch(...args) { return loadMemoryVault(this, 'undoLastBatch', args); },
+      async previewInjection(...args) { return loadMemoryVault(this, 'previewInjection', args); },
+      async compactEvents(...args) { return loadMemoryVault(this, 'compactEvents', args); },
     },
 
     relics: {
@@ -2625,210 +1583,7 @@ export function createJinheUniverseAPI({
     },
 
     context: {
-      async build(scene = {}, { requestId = null } = {}) {
-        const epochAtStart = sessionEpoch;
-        const ctx = getSessionContext();
-        const cid = scene.cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(scene.chatKey, ctx);
-        const bkey = scene.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        const settings = await store.getSettings();
-        const features = hostMode ? currentCapabilities() : null;
-        const effectiveBehavior = resolveEffectiveBehavior(settings, {
-          cardId: cid,
-          chatKey: ckey,
-          branchKey: bkey,
-          capabilities: features,
-          hostMode,
-        });
-        const applyBehavior = Boolean(hostMode || effectiveBehavior.configured || scene.respectBehavior);
-        const allowCrossEraHistory = applyBehavior ? effectiveBehavior.allowCrossEraHistory : true;
-
-        const binding = cid && ckey ? await store.getBinding(cid, ckey, bkey) : null;
-        const stoneRecord =
-          allowCrossEraHistory &&
-          binding &&
-          !binding.originalWorld &&
-          binding.rebindStatus !== 'pending_rebind' &&
-          binding.stoneSha256
-            ? await store.getStone(binding.stoneSha256)
-            : null;
-        const guestStoneRecords = [];
-        if (allowCrossEraHistory) {
-          for (const gh of settings.guestStoneHashes || []) {
-            const gr = await store.getStone(gh);
-            if (gr) guestStoneRecords.push(gr);
-          }
-        }
-        const mutedAll = Array.from(
-          new Set([...(settings.mutedEntityIds || []), ...(scene.mutedEntityIds || [])]),
-        );
-        // 同步通过《金河太史令》召回本局县志卷宗与起居注（按 cardId+chatKey+branchKey 严格隔离 + 超时熔断降级）
-        const scopedMem = resolveScopedMemoryBudgets(settings, scene.memoryBudget || null);
-        const activeBudget = scopedMem.radarBudget;
-        let chronicleRecall = { items: [], degraded: false, usedEmbedding: false, usedReranker: false };
-        const allowRecallByBehavior = applyBehavior ? effectiveBehavior.autoRecallChronicles : true;
-        if (cid && ckey && scene.includeChronicles !== false && allowRecallByBehavior) {
-          chronicleRecall = await chronicleEngine.recall({
-            cardId: cid,
-            chatKey: ckey,
-            branchAnchor: scene.branchAnchor || bkey || DEFAULT_BRANCH_KEY,
-            placeId: scene.placeId || '',
-            placeName: scene.placeName || '',
-            presentActorIds: scene.presentActorIds || [],
-            recentText: scene.recentText || '',
-            currentFloor: scene.currentFloor ?? ctx.currentFloor ?? 0,
-            campusStage: scene.campusStage ?? 0,
-            luanhongUnlocked: Boolean(scene.luanhongUnlocked),
-            mutedIds: mutedAll,
-            topK: activeBudget.chronicleMaxItems,
-            liveMessages: scene.messages ?? (Array.isArray(ctx.messages) ? ctx.messages : null),
-          });
-        }
-        const directorConfig = { ...settings.director };
-        if (features && !features.includes('relationship')) delete directorConfig.romanceMode;
-        if (features && !features.includes('economy')) delete directorConfig.economyStyle;
-        let annalsBuiltinWorldbook = null;
-        let annalsWorldbookMode = null;
-        let annalsFrequency = 'off';
-        if (cid && ckey) {
-          const wbBinding = await store.getWorldbookBinding({ cardId: cid, chatKey: ckey, branchKey: bkey });
-          if (wbBinding) {
-            annalsWorldbookMode = wbBinding.mode || null;
-            annalsFrequency = wbBinding.frequency || 'natural';
-            if (allowCrossEraHistory && !binding?.originalWorld && wbBinding.mode === 'builtin_b2' && wbBinding.frequency !== 'off' && wbBinding.canonKey) {
-              const lockedCanon = await store.getEraCanonByKey(wbBinding.canonKey);
-              if (lockedCanon) {
-                const lVis = evaluateLuanhongVisibility({
-                  cardId: cid,
-                  campusStage: scene.campusStage ?? 0,
-                  explicitlyUnlocked: Boolean(scene.luanhongUnlocked),
-                });
-                const { compileCanonToWorldbook } = await loadDomain('worldbook_compiler');
-                annalsBuiltinWorldbook = compileCanonToWorldbook(lockedCanon, {
-                  frequency: wbBinding.frequency,
-                  allowCrossEraHistory,
-                  originalWorld: Boolean(binding?.originalWorld),
-                  cardId: cid,
-                  luanhongSealed: cid === 'jinhe.modern.campus' && !lVis.canMentionName,
-                  visibility: lVis,
-                  unlockedSealedIds: wbBinding.unlockedSealedIds || [],
-                });
-              }
-            }
-          }
-        }
-        const telemetry = buildSceneContext({
-          cardId: cid,
-          stoneRecord,
-          guestStoneRecords,
-          binding,
-          placeId: scene.placeId || '',
-          placeName: scene.placeName || '',
-          recentText: scene.recentText || '',
-          directorConfig,
-          campusStage: scene.campusStage ?? 0,
-          luanhongUnlocked: Boolean(scene.luanhongUnlocked),
-          capsules: allowCrossEraHistory ? settings.capsules || [] : [],
-          chronicleItems: dedupeMemoryInjections(chronicleRecall.items || []),
-          mutedEntityIds: mutedAll,
-          pinnedEntityIds: scene.pinnedEntityIds || [],
-          allowCrossEraHistory,
-          memoryBudget: activeBudget,
-          annalsBuiltinWorldbook,
-          annalsWorldbookMode,
-          annalsFrequency,
-          annalsSeed: `${cid}::${ckey}::${scene.currentFloor ?? ctx.currentFloor ?? 0}`,
-        });
-        if (allowCrossEraHistory && binding?.injectEnabled !== false && !binding?.originalWorld && !telemetry.matchedItems?.length) {
-          const shared=await crossCard.preview({cardId:cid,chatKey:ckey,branchKey:bkey});
-          if(shared?.allowed && shared.promptText) {
-            telemetry.promptText=[telemetry.promptText,shared.promptText].filter(Boolean).join('\n');
-            telemetry.historyChars=shared.chars;
-            telemetry.totalChars=telemetry.promptText.length;
-            telemetry.estimatedTokens=Math.ceil(telemetry.totalChars/1.5);
-            telemetry.matchedItems=shared.items.map(item=>({...item,entityId:item.id,kind:'same_era',sourceLabel:'同代公开旁读'}));
-          }
-        }
-        // 叠加金河结构化记忆引擎 v2（有内容时按预算分层注入，空表或关闭模式严格 0 字）
-        if (cid && ckey && scene.includeChronicles !== false && allowRecallByBehavior) {
-          try {
-            const { extractMvuDiffToVault, buildVaultPromptInjection } = await loadDomain('memory_vault');
-            const liveStat = scene.statData || ctx.mvuStatData || ctx.statData || null;
-            const liveMsgs = scene.messages ?? (Array.isArray(ctx.messages) ? ctx.messages : null);
-            let rawVault = null;
-            if (liveStat && typeof liveStat === 'object') {
-              rawVault = await withVaultLock(`${cid}::${ckey}::${bkey}`, async () => {
-                let currentVault = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-                const curFloor = scene.currentFloor ?? (Array.isArray(liveMsgs) && liveMsgs.length ? liveMsgs.length - 1 : ctx.currentFloor ?? 0);
-                const curSwipe = Array.isArray(liveMsgs) && liveMsgs[curFloor] ? liveMsgs[curFloor].swipe_id ?? null : null;
-                const diff = extractMvuDiffToVault(currentVault, liveStat, {
-                  floor: curFloor,
-                  swipeId: curSwipe,
-                  recordUndo: false,
-                  cardId: cid,
-                  campusStage: scene.campusStage ?? ctx.campusStage ?? 0,
-                  luanhongUnlocked: Boolean(scene.luanhongUnlocked ?? ctx.luanhongUnlocked),
-                });
-                if (diff.changes.length > 0 || !currentVault?.lastMvuSnapshot) {
-                  if (sessionEpoch === epochAtStart) {
-                    currentVault = diff.vault;
-                    await store.saveMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey, vault: currentVault });
-                  }
-                }
-                return currentVault;
-              });
-            } else {
-              rawVault = await store.getMemoryVault({ cardId: cid, chatKey: ckey, branchKey: bkey });
-            }
-            if (rawVault) {
-              const vaultInj = buildVaultPromptInjection({
-                vault: rawVault,
-                budgetPreset: scopedMem.budgetPreset,
-                maxChars: scopedMem.vaultMaxChars,
-                presentActorNames: scene.presentActorNames || scene.presentActorIds || [],
-                placeName: scene.placeName || '',
-                recentText: scene.recentText || '',
-                liveMessages: liveMsgs,
-                cardId: cid,
-                campusStage: scene.campusStage ?? 0,
-                luanhongUnlocked: Boolean(scene.luanhongUnlocked),
-              });
-              if (vaultInj.promptText) {
-                telemetry.promptText = [telemetry.promptText, vaultInj.promptText].filter(Boolean).join('\n');
-                telemetry.chronicleChars = (telemetry.chronicleChars || 0) + vaultInj.totalChars;
-                telemetry.totalChars = telemetry.promptText.length;
-                telemetry.estimatedTokens = Math.ceil(telemetry.totalChars / 1.5);
-                telemetry.vaultSummary = {
-                  totalChars: vaultInj.totalChars,
-                  estimatedTokens: vaultInj.estimatedTokens,
-                  includedCount: vaultInj.included.length,
-                  blockedByEarmusiCount: vaultInj.blockedByEarmusi.length,
-                  hiddenByFloorOrSwipe: vaultInj.hiddenByFloorOrSwipe,
-                };
-              }
-            }
-          } catch {
-            // 结构化记忆读取异常时静默降级，绝不阻断主对话
-          }
-        }
-        telemetry.chronicleDegraded = Boolean(chronicleRecall.degraded);
-        telemetry.usedEmbedding = Boolean(chronicleRecall.usedEmbedding);
-        telemetry.usedReranker = Boolean(chronicleRecall.usedReranker);
-        telemetry.extraModelRequests =
-          (telemetry.usedEmbedding ? 1 : 0) + (telemetry.usedReranker ? 1 : 0);
-        telemetry.memoryMode = effectiveBehavior.memoryMode;
-        const liveNow = getSessionContext();
-        const sessionDrifted =
-          epochAtStart !== sessionEpoch ||
-          (liveNow?.cardId && cid && liveNow.cardId !== cid) ||
-          (liveNow?.chatKey && ckey && liveNow.chatKey !== ckey) ||
-          (liveNow?.branchKey && bkey && liveNow.branchKey !== bkey);
-        telemetry.stale = Boolean(sessionDrifted);
-        if (!telemetry.stale) {
-          lastTelemetry = telemetry;
-        }
-        return okResp(requestId, telemetry);
-      },
+      async build(...args) { return loadContext(this, 'build', args); },
     },
 
     countyControl: (() => {
@@ -2900,6 +1655,15 @@ export function createJinheUniverseAPI({
         } catch {
           return null;
         }
+      };
+      let countyMvuSvcPromise = null;
+      const loadCountyMvu = () => {
+        if (!countyMvuSvcPromise) {
+          countyMvuSvcPromise = import('./deferred_county_mvu.js').then((m) =>
+            m.createCountyMvuService({ writes, cloneJson, getPresetFilter, api, errResp }),
+          );
+        }
+        return countyMvuSvcPromise;
       };
 
       let phonePromise;
@@ -3234,424 +1998,14 @@ export function createJinheUniverseAPI({
           });
         },
 
-        async patchMvuVariables(
-          {
-            playerPatch = null,
-            returnProfilePatch = null,
-            contrabandPatch = null,
-            heistPatch = undefined,
-            assetsPatch = null,
-            scenePatch = null,
-            collectionPatch = null,
-            girlPatch = null,
-            propertyPatch = null,
-            pullRosterId = '',
-            safePathsPatch = null,
-            replaceStatData = null,
-          } = {},
-          options = {},
-        ) {
-          const { requestId = null } = options;
-          const target = writes.capture();
-          const error = writes.check(target, options);
-          if (error) return error;
-          const filter = getPresetFilter();
-          if (filter.hit(pullRosterId) || filter.blocked(girlPatch))
-            return errResp(requestId, 'HIDDEN_PRESET', '请先在预设人物管理中恢复此人。');
-          const originalStatData = JSON.parse(target.raw);
-          const statData = JSON.parse(target.raw);
-          const apply = async (data) => {
-            const failed = await writes.commit(target, data, { requestId, kind: 'patch' });
-            return failed || api.countyControl.getMvuSnapshot({ requestId });
-          };
-          if (replaceStatData && typeof replaceStatData === 'object' && !Array.isArray(replaceStatData)) {
-            const cleanObj = cloneJson(replaceStatData);
-            if (!cleanObj) return errResp(requestId, 'INVALID_JSON', '替换的 stat_data JSON 无效');
-            const guardMod = await import('../core/county_var_guard.js');
-            guardMod.preserveProtectedBranches(cleanObj, originalStatData);
-            return apply(cleanObj);
-          }
-
-          if (Array.isArray(safePathsPatch) && safePathsPatch.length > 0) {
-            const guardMod = await import('../core/county_var_guard.js');
-            const resGuard = guardMod.applySafePathPatches(statData, safePathsPatch);
-            if (!resGuard.ok && resGuard.applied === 0) {
-              return errResp(requestId, 'INVALID_PATCH', resGuard.errors.join('；') || '变量校验未通过');
-            }
-            if (resGuard.errors.length > 0) {
-              return errResp(requestId, 'PARTIAL_INVALID_PATCH', `存在不合法项，已中止写入防止出错：${resGuard.errors.slice(0, 3).join('；')}`);
-            }
-            return apply(statData);
-          }
-
-          if (playerPatch && typeof playerPatch === 'object') {
-            if (!statData.player || typeof statData.player !== 'object') statData.player = {};
-            if (playerPatch.cash !== undefined && Number.isFinite(Number(playerPatch.cash))) {
-              statData.player.cash = Math.max(0, Math.round(Number(playerPatch.cash)));
-            }
-            if (playerPatch.stamina !== undefined && Number.isFinite(Number(playerPatch.stamina))) {
-              statData.player.stamina = Math.max(0, Math.min(100, Math.round(Number(playerPatch.stamina))));
-            }
-            if (playerPatch.heat_level !== undefined && Number.isFinite(Number(playerPatch.heat_level))) {
-              statData.player.heat_level = Math.max(0, Math.min(5, Math.round(Number(playerPatch.heat_level))));
-            }
-            if (playerPatch.black_market_rep !== undefined && Number.isFinite(Number(playerPatch.black_market_rep))) {
-              statData.player.black_market_rep = Math.max(0, Math.min(100, Math.round(Number(playerPatch.black_market_rep))));
-            }
-            if (Array.isArray(playerPatch.items)) {
-              statData.player.items = playerPatch.items.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 60);
-            }
-          }
-
-          if (returnProfilePatch && typeof returnProfilePatch === 'object') {
-            const guardMod = await import('../core/county_var_guard.js');
-            if (!statData.player || typeof statData.player !== 'object') statData.player = {};
-            if (!statData.player.return_profile || typeof statData.player.return_profile !== 'object') {
-              statData.player.return_profile = {};
-            }
-            for (const f of guardMod.COUNTY_RETURN_PROFILE_FIELDS) {
-              if (typeof returnProfilePatch[f.key] === 'string') {
-                const v = returnProfilePatch[f.key].trim().slice(0, f.limit);
-                if (v) statData.player.return_profile[f.key] = v;
-                else delete statData.player.return_profile[f.key];
-              }
-            }
-          }
-
-          if (Array.isArray(contrabandPatch)) {
-            if (!statData.player || typeof statData.player !== 'object') statData.player = {};
-            statData.player.contraband = contrabandPatch
-              .filter((c) => c && typeof c === 'object' && String(c.name || '').trim())
-              .slice(0, 40)
-              .map((c, idx) => ({
-                id: /^[a-z0-9_-]{1,32}$/.test(String(c.id || '')) ? String(c.id) : `cb_${idx + 1}`,
-                name: String(c.name).trim().slice(0, 48),
-                qty: Math.max(1, Math.min(9999, Math.round(Number(c.qty) || 1))),
-                risk: Math.max(0, Math.min(5, Math.round(Number(c.risk) || 1))),
-                value: Math.max(0, Math.min(999999999, Math.round(Number(c.value) || 0))),
-              }));
-          }
-
-          if (heistPatch !== undefined) {
-            if (!statData.player || typeof statData.player !== 'object') statData.player = {};
-            if (heistPatch === null) {
-              statData.player.active_heist = null;
-            } else if (typeof heistPatch === 'object') {
-              const prev = statData.player.active_heist && typeof statData.player.active_heist === 'object'
-                ? statData.player.active_heist
-                : {};
-              const validStage = ['scout', 'prepare', 'hit', 'escape', 'done'].includes(heistPatch.stage)
-                ? heistPatch.stage
-                : (prev.stage || 'scout');
-              statData.player.active_heist = {
-                ...prev,
-                id: /^[a-z0-9_-]{1,32}$/.test(String(heistPatch.id || prev.id || '')) ? String(heistPatch.id || prev.id) : 'heist_custom',
-                kind: String(heistPatch.kind ?? prev.kind ?? '').trim().slice(0, 40),
-                stage: validStage,
-                target: String(heistPatch.target ?? prev.target ?? '').trim().slice(0, 60),
-                note: String(heistPatch.note ?? prev.note ?? '').trim().slice(0, 140),
-              };
-            }
-          }
-
-          if (assetsPatch && typeof assetsPatch === 'object') {
-            if (!statData.player || typeof statData.player !== 'object') statData.player = {};
-            if (!statData.player.assets || typeof statData.player.assets !== 'object') statData.player.assets = {};
-            if (typeof assetsPatch.property === 'string') {
-              statData.player.assets.property = assetsPatch.property.trim().slice(0, 60);
-            }
-            if (assetsPatch.monthly_cost !== undefined && Number.isFinite(Number(assetsPatch.monthly_cost))) {
-              statData.player.assets.monthly_cost = Math.max(0, Math.min(999999999, Math.round(Number(assetsPatch.monthly_cost))));
-            }
-            if (assetsPatch.due_day !== undefined && Number.isFinite(Number(assetsPatch.due_day))) {
-              statData.player.assets.due_day = Math.max(1, Math.min(999999, Math.round(Number(assetsPatch.due_day))));
-            }
-            if (Array.isArray(assetsPatch.occupants)) {
-              statData.player.assets.occupants = assetsPatch.occupants.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 20);
-            }
-          }
-
-          if (scenePatch && typeof scenePatch === 'object') {
-            if (!statData.scene || typeof statData.scene !== 'object') statData.scene = {};
-            if (typeof scenePatch.county_name === 'string' && scenePatch.county_name.trim()) {
-              statData.scene.county_name = scenePatch.county_name.trim().slice(0, 32);
-            }
-            if (typeof scenePatch.zone_id === 'string' && scenePatch.zone_id.trim()) {
-              statData.scene.zone_id = scenePatch.zone_id.trim().slice(0, 32);
-            }
-            if (scenePatch.encounter_lock !== undefined) {
-              statData.scene.encounter_lock = Boolean(scenePatch.encounter_lock);
-            }
-            if (Array.isArray(scenePatch.mode_participants)) {
-              statData.scene.mode_participants = scenePatch.mode_participants.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 20);
-            }
-            const nextTime = typeof scenePatch.time_slot === 'string' ? scenePatch.time_slot : scenePatch.time;
-            if (typeof nextTime === 'string' && nextTime.trim()) {
-              statData.scene.time_slot = nextTime.trim().slice(0, 48);
-              if (Object.hasOwn(statData.scene, 'time')) statData.scene.time = statData.scene.time_slot;
-            }
-            if (scenePatch.day !== undefined && Number.isFinite(Number(scenePatch.day))) {
-              statData.scene.day = Math.max(1, Math.round(Number(scenePatch.day)));
-            }
-            if (typeof scenePatch.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(scenePatch.date.trim())) {
-              statData.scene.date = scenePatch.date.trim();
-            }
-            if (typeof scenePatch.space_level === 'string' && ['L1', 'L2', 'L3'].includes(scenePatch.space_level)) {
-              statData.scene.space_level = scenePatch.space_level;
-            }
-            if (typeof scenePatch.content_mode === 'string' && ['SFW', 'NSFW'].includes(scenePatch.content_mode)) {
-              statData.scene.content_mode = scenePatch.content_mode;
-            }
-            if (typeof scenePatch.location_name === 'string' && scenePatch.location_name.trim()) {
-              statData.scene.location_name = scenePatch.location_name.trim().slice(0, 48);
-            }
-            if (typeof scenePatch.location_id === 'string' && scenePatch.location_id.trim()) {
-              statData.scene.location_id = scenePatch.location_id.trim().slice(0, 48);
-            }
-            if (typeof scenePatch.spot === 'string') {
-              statData.scene.spot = scenePatch.spot.trim().slice(0, 80);
-            }
-            if (typeof scenePatch.vibe_note === 'string') {
-              statData.scene.vibe_note = scenePatch.vibe_note.trim().slice(0, 120);
-            }
-          }
-
-          if (collectionPatch && typeof collectionPatch === 'object') {
-            if (!statData.collection || typeof statData.collection !== 'object') statData.collection = {};
-            if (collectionPatch.unlocked_dialects && typeof collectionPatch.unlocked_dialects === 'object') {
-              if (!statData.collection.unlocked_dialects || typeof statData.collection.unlocked_dialects !== 'object') {
-                statData.collection.unlocked_dialects = {};
-              }
-              for (const k of ['dongbei', 'zhongyuan', 'beijing', 'sichuan', 'cantonese', 'guangxi', 'mandarin']) {
-                if (collectionPatch.unlocked_dialects[k] !== undefined) {
-                  statData.collection.unlocked_dialects[k] = Boolean(collectionPatch.unlocked_dialects[k]);
-                }
-              }
-            }
-            if (collectionPatch.total_encountered !== undefined && Number.isFinite(Number(collectionPatch.total_encountered))) {
-              statData.collection.total_encountered = Math.max(0, Math.min(999, Math.round(Number(collectionPatch.total_encountered))));
-            }
-            if (Array.isArray(collectionPatch.recent_styles)) {
-              statData.collection.recent_styles = collectionPatch.recent_styles.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 12);
-            }
-          }
-
-          if (pullRosterId && statData.collection?.roster?.[pullRosterId]) {
-            if (!statData.active_girls || typeof statData.active_girls !== 'object') statData.active_girls = {};
-            const r = statData.collection.roster[pullRosterId];
-            const snapGirl = r.snapshot && typeof r.snapshot === 'object' ? cloneJson(r.snapshot) : {
-              id: pullRosterId,
-              name: r.name || pullRosterId,
-              dialect: r.dialect || 'mandarin',
-              dialect_label: r.dialect_label || '普通话',
-              hometown: r.hometown || '',
-              archetype: r.archetype || '',
-              affinity: Number(r.affinity ?? 20) || 20,
-            };
-            snapGirl.present = true;
-            statData.active_girls[pullRosterId] = snapGirl;
-          }
-
-          if (girlPatch && typeof girlPatch === 'object' && girlPatch.id) {
-            const gid = String(girlPatch.id);
-            const g = statData.active_girls?.[gid];
-            if (g && typeof g === 'object') {
-              const ensureObj = (k) => {
-                if (!g[k] || typeof g[k] !== 'object') g[k] = {};
-                return g[k];
-              };
-              const setStr = (target, key, val, max = 300) => {
-                if (typeof val === 'string') target[key] = val.trim().slice(0, max);
-              };
-              const setNum = (target, key, val, min, max) => {
-                if (val !== undefined && val !== '' && Number.isFinite(Number(val))) {
-                  target[key] = Math.max(min, Math.min(max, Math.round(Number(val))));
-                }
-              };
-
-              if (girlPatch.present !== undefined) g.present = Boolean(girlPatch.present);
-              setNum(g, 'affinity', girlPatch.affinity, 0, 100);
-              setStr(g, 'name', girlPatch.name, 40);
-              setStr(g, 'hometown', girlPatch.hometown, 40);
-              setStr(g, 'archetype', girlPatch.archetype, 40);
-              setStr(g, 'inner_voice', girlPatch.innerVoice ?? girlPatch.inner_voice, 180);
-              setStr(g, 'personality_contrast', girlPatch.personalityContrast ?? girlPatch.personality_contrast, 180);
-              setStr(g, 'interaction_style', girlPatch.interactionStyle ?? girlPatch.interaction_style, 180);
-
-              if (typeof girlPatch.dialectOverride === 'string') {
-                const dVal = girlPatch.dialectOverride.trim();
-                const DIALECT_LABELS = {
-                  dongbei: '东北话', zhongyuan: '中原河南话', beijing: '京腔', sichuan: '川渝话',
-                  cantonese: '粤语', guangxi: '广西口音', mandarin: '普通话',
-                };
-                if (!dVal) {
-                  delete g.dialect_override;
-                } else if (Object.hasOwn(DIALECT_LABELS, dVal)) {
-                  g.dialect = dVal;
-                  g.dialect_override = dVal;
-                  g.dialect_label = DIALECT_LABELS[dVal];
-                }
-              }
-
-              // 双层穿搭
-              if (
-                girlPatch.styleName !== undefined || girlPatch.outerWear !== undefined ||
-                girlPatch.innerSecret !== undefined || girlPatch.stripStage !== undefined
-              ) {
-                const of = ensureObj('outfit');
-                setStr(of, 'style_name', girlPatch.styleName, 40);
-                setStr(of, 'outer_wear', girlPatch.outerWear, 160);
-                setStr(of, 'inner_secret', girlPatch.innerSecret, 160);
-                setStr(of, 'strip_stage', girlPatch.stripStage, 80);
-              }
-
-              // 发情羞耻与体位
-              if (
-                girlPatch.arousal !== undefined || girlPatch.shame !== undefined ||
-                girlPatch.fetishXp !== undefined || girlPatch.currentReact !== undefined || girlPatch.posture !== undefined
-              ) {
-                const bs = ensureObj('body_status');
-                setNum(bs, 'arousal', girlPatch.arousal, 0, 100);
-                setNum(bs, 'shame', girlPatch.shame, 0, 100);
-                setStr(bs, 'fetish_xp', girlPatch.fetishXp, 160);
-                setStr(bs, 'current_react', girlPatch.currentReact, 220);
-                setStr(bs, 'posture', girlPatch.posture, 100);
-              }
-
-              // 名器全档
-              if (
-                girlPatch.devDegree !== undefined || girlPatch.meikiName !== undefined || girlPatch.meikiGrade !== undefined ||
-                girlPatch.tightness !== undefined || girlPatch.suction !== undefined || girlPatch.wetness !== undefined ||
-                girlPatch.orgasmCount !== undefined || girlPatch.creampieCount !== undefined ||
-                girlPatch.todayOrgasmCount !== undefined || girlPatch.todayCreampieCount !== undefined ||
-                girlPatch.perkTags !== undefined ||
-                girlPatch.outerShape !== undefined || girlPatch.innerTexture !== undefined ||
-                girlPatch.cervixTrait !== undefined || girlPatch.climaxReflex !== undefined || girlPatch.maxInsertSize !== undefined
-              ) {
-                const mk = ensureObj('meiki');
-                setStr(mk, 'name', girlPatch.meikiName, 48);
-                setStr(mk, 'grade', girlPatch.meikiGrade, 24);
-                setStr(mk, 'outer_shape', girlPatch.outerShape, 240);
-                setStr(mk, 'inner_texture', girlPatch.innerTexture, 240);
-                setStr(mk, 'cervix_trait', girlPatch.cervixTrait, 200);
-                setStr(mk, 'climax_reflex', girlPatch.climaxReflex, 220);
-                setStr(mk, 'max_insert_size', girlPatch.maxInsertSize, 120);
-                setNum(mk, 'tightness', girlPatch.tightness, 0, 100);
-                setNum(mk, 'suction', girlPatch.suction, 0, 100);
-                setNum(mk, 'wetness', girlPatch.wetness, 0, 100);
-                setNum(mk, 'orgasm_count', girlPatch.orgasmCount, 0, 9999);
-                setNum(mk, 'creampie_count', girlPatch.creampieCount, 0, 9999);
-                setNum(mk, 'today_orgasm_count', girlPatch.todayOrgasmCount, 0, 999);
-                setNum(mk, 'today_creampie_count', girlPatch.todayCreampieCount, 0, 999);
-                if (Array.isArray(girlPatch.perkTags)) {
-                  mk.perk_tags = girlPatch.perkTags.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 12);
-                }
-                if (girlPatch.devDegree !== undefined && Number.isFinite(Number(girlPatch.devDegree))) {
-                  const dd = Math.max(0, Math.min(100, Math.round(Number(girlPatch.devDegree))));
-                  mk.dev_degree = dd;
-                  mk.dev_stage = dd >= 70 ? '专属性器期' : dd >= 30 ? '熟稔期' : '生涩期';
-                }
-              }
-
-              // 宫腔与受孕全档
-              if (
-                girlPatch.semenVolume !== undefined || girlPatch.fillRate !== undefined || girlPatch.conceptionChance !== undefined ||
-                girlPatch.cycleStage !== undefined || girlPatch.wombTemp !== undefined ||
-                girlPatch.pregnancyState !== undefined || girlPatch.wombReact !== undefined
-              ) {
-                const wm = ensureObj('womb');
-                if (girlPatch.semenVolume !== undefined && Number.isFinite(Number(girlPatch.semenVolume))) {
-                  const vol = Math.max(0, Math.min(500, Math.round(Number(girlPatch.semenVolume))));
-                  wm.semen_volume = vol;
-                  wm.fill_rate = girlPatch.fillRate !== undefined && Number.isFinite(Number(girlPatch.fillRate))
-                    ? Math.max(0, Math.min(100, Math.round(Number(girlPatch.fillRate))))
-                    : (vol <= 0 ? 0 : Math.min(100, Math.round(vol * 1.15)));
-                  if (vol === 0 && !girlPatch.wombReact) wm.womb_react = '已清理清空，小腹轻盈安稳';
-                } else {
-                  setNum(wm, 'fill_rate', girlPatch.fillRate, 0, 100);
-                }
-                setNum(wm, 'conception_chance', girlPatch.conceptionChance, 0, 100);
-                setStr(wm, 'cycle_stage', girlPatch.cycleStage, 28);
-                setStr(wm, 'womb_temp', girlPatch.wombTemp, 60);
-                setStr(wm, 'pregnancy_state', girlPatch.pregnancyState, 60);
-                setStr(wm, 'womb_react', girlPatch.wombReact, 220);
-              }
-
-              // 肉体档案与情史
-              if (
-                girlPatch.figureSummary !== undefined || girlPatch.figure !== undefined || girlPatch.tattooPiercing !== undefined ||
-                girlPatch.sexExp !== undefined || girlPatch.experienceSummary !== undefined ||
-                girlPatch.sensitivityProfile !== undefined || girlPatch.fertilityState !== undefined ||
-                girlPatch.sexualHistory !== undefined ||
-                girlPatch.datingCount !== undefined || girlPatch.partnerCount !== undefined ||
-                girlPatch.spouseOrPartner !== undefined || girlPatch.debtStatus !== undefined
-              ) {
-                const bp = ensureObj('body_profile');
-                setStr(bp, 'figure_summary', girlPatch.figureSummary, 100);
-                setStr(bp, 'figure', girlPatch.figure, 260);
-                setStr(bp, 'tattoo_piercing', girlPatch.tattooPiercing, 180);
-                setStr(bp, 'sex_exp', girlPatch.sexExp, 200);
-                setStr(bp, 'experience_summary', girlPatch.experienceSummary, 400);
-                setStr(bp, 'sensitivity_profile', girlPatch.sensitivityProfile, 400);
-                setStr(bp, 'fertility_state', girlPatch.fertilityState, 120);
-                if (girlPatch.sexualHistory && typeof girlPatch.sexualHistory === 'object') {
-                  if (!bp.sexual_history || typeof bp.sexual_history !== 'object') bp.sexual_history = {};
-                  setStr(bp.sexual_history, 'basic', girlPatch.sexualHistory.basic, 400);
-                  setStr(bp.sexual_history, 'advanced', girlPatch.sexualHistory.advanced, 400);
-                  setStr(bp.sexual_history, 'extreme', girlPatch.sexualHistory.extreme, 400);
-                  setStr(bp.sexual_history, 'special', girlPatch.sexualHistory.special, 400);
-                }
-                setNum(bp, 'dating_count', girlPatch.datingCount, 0, 999);
-                setNum(bp, 'partner_count', girlPatch.partnerCount, 0, 999);
-                setStr(bp, 'spouse_or_partner', girlPatch.spouseOrPartner, 100);
-                setStr(bp, 'debt_status', girlPatch.debtStatus, 180);
-              }
-
-              // 日常生计
-              if (
-                girlPatch.work !== undefined || girlPatch.income !== undefined ||
-                girlPatch.routine !== undefined || girlPatch.availability !== undefined || girlPatch.location !== undefined
-              ) {
-                const dl = ensureObj('daily_life');
-                setStr(dl, 'work', girlPatch.work, 120);
-                setStr(dl, 'income', girlPatch.income, 120);
-                setStr(dl, 'routine', girlPatch.routine, 160);
-                setStr(dl, 'availability', girlPatch.availability, 120);
-                setStr(dl, 'location', girlPatch.location, 60);
-              }
-            }
-          }
-
-          if (propertyPatch && typeof propertyPatch === 'object' && propertyPatch.assetKey) {
-            if (!statData.player || typeof statData.player !== 'object') statData.player = {};
-            if (!statData.player.properties || typeof statData.player.properties !== 'object') {
-              statData.player.properties = {};
-            }
-            const ak = String(propertyPatch.assetKey).trim();
-            if (propertyPatch.owned === false) {
-              delete statData.player.properties[ak];
-            } else {
-              statData.player.properties[ak] = {
-                property: String(propertyPatch.propertyName || ak),
-                purchase_price: Math.max(1, Math.round(Number(propertyPatch.price) || 100000)),
-                occupants: Array.isArray(propertyPatch.occupants) ? propertyPatch.occupants : [],
-              };
-            }
-          }
-
-          return apply(statData);
+        async patchMvuVariables(...args) {
+          const svc = await loadCountyMvu();
+          return svc.patchMvuVariables(...args);
         },
 
-        async undoLastMvuPatch(options = {}) {
-          const { requestId = null } = options;
-          const target = writes.capture();
-          const error = writes.check(target, options);
-          if (error) return error;
-          if (!writes.canUndo(target)) {
-            return errResp(requestId, 'NOTHING_TO_UNDO', '当前回答没有可以安全撤销的记录。');
-          }
-          const failed = await writes.commit(target, writes.undoData(), { requestId, kind: 'undo' });
-          return failed || api.countyControl.getMvuSnapshot({ requestId });
+        async undoLastMvuPatch(...args) {
+          const svc = await loadCountyMvu();
+          return svc.undoLastMvuPatch(...args);
         },
 
         async ensureGameplayReady() {
@@ -4030,6 +2384,7 @@ export function createJinheUniverseAPI({
       },
 
       async _loadStore(cardId) {
+        const { normalizeCharacterStudioStore } = await loadDomain('character_studio');
         const cid = api.characterStudio._resolveScopeId(cardId);
         const live=getSessionContext();
         const key = `${store.userSpace}::${CHARACTER_STUDIO_KEY_PREFIX}${live?.instanceId?'instance_'+encodeURIComponent(live.instanceId):cid}`;
@@ -4038,6 +2393,7 @@ export function createJinheUniverseAPI({
       },
 
       async _saveStore(key, data) {
+        const { normalizeCharacterStudioStore } = await loadDomain('character_studio');
         await store.driver.put('settings', key, normalizeCharacterStudioStore(data));
       },
 
@@ -4094,48 +2450,6 @@ export function createJinheUniverseAPI({
         }
       },
 
-      _applyPresetDnaFallback(rec, cid) {
-        if (!rec || rec.role === 'protagonist') return rec;
-        const hasDna = Boolean(rec.charTags?.appearance || rec.charTags?.body);
-        if (hasDna) return rec;
-        const preset = cid === 'jinhe.modern.county' ? resolveCountyPresetDna(rec.name || rec.actorKey) : null;
-        if (preset) {
-          return {
-            ...rec,
-            summary: rec.summary || preset.summary || '',
-            useCharTags: true,
-            charTags: {
-              appearance: preset.appearance,
-              body: preset.body,
-              updatedAt: rec.charTags?.updatedAt || 0,
-            },
-            dnaPresetSource: 'county_worldbook',
-          };
-        }
-        const wbSnippet = api.characterStudio._readWorldbookCharacterSnippet(rec.name, { includeNsfw: false, maxChars: 650 });
-        if (wbSnippet || rec.summary) {
-          const suggested = extractLocalDnaSuggestion({
-            name: rec.name,
-            summary: `${rec.summary || ''} ${wbSnippet}`.trim(),
-            visualFields: rec.visualFields,
-          });
-          if (suggested?.appearance || suggested?.body) {
-            return {
-              ...rec,
-              summary: rec.summary || wbSnippet.slice(0, 140),
-              useCharTags: true,
-              charTags: {
-                appearance: suggested.appearance || '',
-                body: suggested.body || '',
-                updatedAt: rec.charTags?.updatedAt || 0,
-              },
-              dnaPresetSource: 'worldbook_auto',
-            };
-          }
-        }
-        return rec;
-      },
-
       async list(...args) { return loadCharacterStudio(this, 'list', args); },
 
       async manageRoster(...args) { return loadCharacterStudio(this, 'manageRoster', args); },
@@ -4164,6 +2478,7 @@ export function createJinheUniverseAPI({
 
       // ── 二期：画师串与正负向命名预设 ──
       async listPromptPresets({ requestId = null } = {}) {
+        const { mergePromptPresets } = await loadDomain('character_studio');
         const settings = await store.getSettings();
         const merged = mergePromptPresets(settings.characterPromptPresets);
         return okResp(requestId, {
@@ -4429,6 +2744,7 @@ export function createJinheUniverseAPI({
 
     bonds: {
       async upsert(rawBond = {}, { requestId = null } = {}) {
+        const { normalizeBondRecord } = await loadDomain('bond_network');
         const ctx = getSessionContext();
         const bkey = rawBond.branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
         const norm = normalizeBondRecord({
@@ -4453,6 +2769,7 @@ export function createJinheUniverseAPI({
       },
 
       async inspectScene({ cardId = null, chatKey = null, branchKey = null, presentIds = [] } = {}, { requestId = null } = {}) {
+        const { buildOnionBondSlice, detectShurabaSparks } = await loadDomain('bond_network');
         const ctx = getSessionContext();
         const list = await store.listBonds({
           cardId: cardId ?? ctx.cardId ?? 'none',
@@ -4466,6 +2783,7 @@ export function createJinheUniverseAPI({
       },
 
       async upsertDirected(rawRel = {}, { requestId = null } = {}) {
+        const { normalizeDirectedRelation } = await loadDomain('bond_network');
         const ctx = getSessionContext();
         const cid = rawRel.cardId || ctx.cardId || 'none';
         const ckey = resolveScopedChatKey(rawRel.chatKey, ctx) || 'standalone';
@@ -4485,6 +2803,7 @@ export function createJinheUniverseAPI({
         { cardId = null, chatKey = null, branchKey = null, fromId = null, toId = null, includeHidden = false } = {},
         { requestId = null } = {},
       ) {
+        const { queryDirectedRelations } = await loadDomain('bond_network');
         const ctx = getSessionContext();
         const cid = cardId ?? ctx.cardId ?? 'none';
         const ckey = resolveScopedChatKey(chatKey, ctx) ?? 'standalone';
@@ -4498,6 +2817,7 @@ export function createJinheUniverseAPI({
         { cardId = null, chatKey = null, branchKey = null, query = '', includeHidden = false } = {},
         { requestId = null } = {},
       ) {
+        const { queryDirectedRelations } = await loadDomain('bond_network');
         const ctx = getSessionContext();
         const cid = cardId ?? ctx.cardId ?? 'none';
         const ckey = resolveScopedChatKey(chatKey, ctx) ?? 'standalone';
@@ -5115,27 +3435,7 @@ export function createJinheUniverseAPI({
       confirmPayment:id=>api.countyControl.freshPhone.confirmPayment(id),
       lookupAction:id=>api.countyControl.freshPhone.lookupAction(id),
       tickConfirmed:()=>api.countyControl.freshPhone.tickConfirmed(),
-      async polishLine({threadId,id,stamp}={}) {
-        const scope=api.phone.countyScope();
-        const snapshot=await api.countyControl.freshPhone.snapshot();
-        const ph=snapshot.data;
-        const m=ph?.threads?.[threadId]?.find(row=>row.id===id && row.sender===threadId && !row.source && !row.recalled);
-        if(!m || !ph.social || stamp!==scope?.stamp || stamp!==api.phone.countyScope()?.stamp)
-          return errResp(null,'STALE_TARGET','这条消息无法润色');
-        // 只选口语停顿，不允许模型自行添加人物、金额、承诺或其他事实。
-        const choices=[m.text,m.text.replaceAll('。','～'),m.text.replaceAll('。','').replaceAll('，',' ')];
-        const cfg=(await store.getSettings()).scribeAssistants||{};
-        if(stamp!==api.phone.countyScope()?.stamp) return errResp(null,'STALE_TARGET','已切换聊天');
-        const result=await runRoutedCompletion('tingfeng','diaryClerk',[
-          {role:'system',content:'选择读起来最自然的一条短信。只输出序号 0、1 或 2。'},
-          {role:'user',content:JSON.stringify(choices)}
-        ],cfg,{timeoutMs:6000,maxTokens:8,temperature:0.2});
-        const n=String(result?.text||'').trim();
-        const latest=await api.countyControl.freshPhone.snapshot();
-        if(stamp!==api.phone.countyScope()?.stamp||!latest.data?.threads?.[threadId]?.some(x=>x.id===id))
-          return errResp(null,'STALE_TARGET','联系人已改变');
-        return okResp(null,{text:result?.ok&&/^[012]$/.test(n)?choices[Number(n)]:m.text});
-      },
+      async polishLine(...args) { return loadPhone(this, 'polishLine', args); },
       getTurnDigest:(ref,actors,budget)=>api.countyControl.freshPhone.getTurnDigest(ref,actors,budget),
       onConfirmedSnapshot:ref=>ref?.stamp===api.phone.countyScope()?.stamp?api.countyControl.freshPhone.tickConfirmed():null,
       countyScope() {
@@ -5433,552 +3733,27 @@ export function createJinheUniverseAPI({
         return okResp(requestId, { mergedDraft: parts.join('\n'), count: parts.length });
       },
 
-      async sendInstantReply({ recipient = '', content = '', threadId = '' } = {}, { requestId = null } = {}) {
-        if(api.phone.countyScope()?.stage>=2) return errResp(requestId,'LOCAL_ONLY','请从本局微聊会话发送。');
-        const ctx = getSessionContext();
-        const cleanRecipient = String(recipient || '').trim().slice(0, 32) || '对方';
-        if (api.countyControl.getPresetFilter().hit(cleanRecipient))
-          return errResp(requestId, 'HIDDEN_PRESET', '这位联系人已隐藏。');
-        const resolvedThreadId = String(threadId || '').trim() || `direct:${cleanRecipient}`;
-        const scopeGuard = captureChatScope(ctx);
-        const scopeKey = `${ctx?.cardId || 'none'}::${resolveScopedChatKey(null, ctx) || 'standalone'}::${ctx?.branchKey || DEFAULT_BRANCH_KEY}`;
-        const settings = await store.getSettings();
-        if (!scopeGuard.isCurrent(getSessionContext())) return errResp(requestId,'STALE','会话已切换');
-        const lim = inputLimits(settings.promptBudgetCenter);
-        const cleanContent = String(content || '').trim().slice(0,lim.instant||Infinity);
-        if (!cleanContent) return errResp(requestId, 'EMPTY_CONTENT', '消息内容不能为空');
-        const maxTokens = resolveFeatureMaxTokens(settings.promptBudgetCenter,'instant');
-        const scribeCfg = settings.scribeAssistants || {};
-        const contractRes = api.phone.getContract();
-        const deviceTitle = contractRes?.ok ? contractRes.data?.deviceTitle || '随身机' : '随身机';
-        const visibility = evaluateLuanhongVisibility({
-          cardId: ctx?.cardId || null,
-          campusStage: ctx?.campusStage ?? 0,
-          explicitlyUnlocked: Boolean(ctx?.luanhongUnlocked),
-        });
-
-        const existingList = phoneInstantMessagesByScope.get(scopeKey) || [];
-        const recentHistory = existingList
-          .filter((m) => m.threadId === resolvedThreadId)
-          .slice(-lim.instantRows)
-          .map((m) => `${m.sender}：${m.text}`)
-          .join('\n');
-
-        const castFilter = api.countyControl.getPresetFilter(ctx);
-        const promptMessages = [
-          {
-            role: 'system',
-            content: `你正在扮演角色「${cleanRecipient}」，在「${deviceTitle}」里给玩家回一条自然口语化的即时消息。保持角色性格与当前世界氛围，不要输出旁白、标题或思考过程，直接输出消息正文。`,
-          },
-          {
-            role: 'user',
-            content: [
-              ctx?.placeName ? `当前主剧情地点：${ctx.placeName}` : '',
-              recentHistory ? `刚才手机里的聊天：\n${recentHistory}` : '',
-              `玩家刚刚发来消息：「${cleanContent}」`,
-              `请以「${cleanRecipient}」的身份直接回复：`,
-            ]
-              .filter(Boolean)
-              .join('\n\n'),
-          },
-        ];
-
-        for (const row of promptMessages) row.content = castFilter.mask(row.content);
-        let subRes = await runRoutedCompletion('tingfeng', 'diaryClerk', promptMessages, scribeCfg, {
-          timeoutMs: 14000,
-          maxTokens,
-          temperature: 0.78,
-        });
-        if (!subRes?.ok && subRes?.reason === 'UNCONFIGURED') {
-          subRes = await scribeAssistants.runCompletion('chiefEditor', promptMessages, scribeCfg, {
-            timeoutMs: 14000,
-            maxTokens,
-            temperature: 0.78,
-          });
-        }
-        if (!scopeGuard.isCurrent(getSessionContext())) {
-          return errResp(requestId, 'SESSION_CHANGED', '聊天会话已切换，已丢弃过期即时回复');
-        }
-        if (!subRes?.ok || !String(subRes.text || '').trim()) {
-          const reasonCode = subRes?.reason === 'UNCONFIGURED' ? 'UNCONFIGURED' : 'INSTANT_REPLY_FAILED';
-          const msg =
-            reasonCode === 'UNCONFIGURED'
-              ? '尚未配置副手模型：请在「中枢 → 通用设置」配置轻量副模型，或切回 0 消耗的「轻量模式」'
-              : subRes?.error || '副手模型暂时未能回复，可改用轻量模式写入主剧情';
-          return errResp(requestId, reasonCode, msg);
-        }
-
-        const cleanedReply = scrubLuanhongLeak(stripReasoningTags(String(subRes.text || '')).trim(), visibility).slice(0, lim.instantReply||Infinity);
-        const liveFilter = api.countyControl.getPresetFilter();
-        if (liveFilter.hit(cleanRecipient) || liveFilter.hit(cleanedReply))
-          return errResp(requestId, 'HIDDEN_PRESET', '回复涉及本局已隐藏人物，已取消发送。');
-        if (!cleanedReply) {
-          return errResp(requestId, 'EMPTY_REPLY', '模型仅返回空内容，请重试或改用轻量模式');
-        }
-
-        const now = Date.now();
-        const floorRef = Math.max(0, Number(ctx?.currentFloor) || 0);
-        const userEntry = {
-          id: `pi_u_${now}`,
-          floorId: floorRef,
-          kind: resolvedThreadId.startsWith('group:') ? 'group' : 'direct',
-          tag: '即时微聊',
-          threadId: resolvedThreadId,
-          threadTitle: cleanRecipient,
-          sender: '我',
-          isSelf: true,
-          isInstant: true,
-          text: scrubLuanhongLeak(cleanContent, visibility),
-          createdAt: now,
-        };
-        const replyEntry = {
-          id: `pi_r_${now + 1}`,
-          floorId: floorRef,
-          kind: resolvedThreadId.startsWith('group:') ? 'group' : 'direct',
-          tag: '即时微聊',
-          threadId: resolvedThreadId,
-          threadTitle: cleanRecipient,
-          sender: cleanRecipient,
-          isSelf: false,
-          isInstant: true,
-          text: cleanedReply,
-          createdAt: now + 1,
-        };
-        const updatedList = [...existingList, userEntry, replyEntry].slice(-40);
-        phoneInstantMessagesByScope.set(scopeKey, updatedList);
-        persistScope('phoneInstantMessages', scopeKey, updatedList.slice(-40));
-
-        return okResp(requestId, {
-          reply: cleanedReply,
-          userEntry,
-          replyEntry,
-          syncDraft: `（刚才我在${deviceTitle}里给${cleanRecipient}发了「${cleanContent}」，对方回我说：「${cleanedReply}」）`,
-        });
-      },
-
-      async generateNpcCommentReply(
-        {
-          actorId = '',
-          actorName = '',
-          postAuthor = '',
-          postText = '',
-          userComment = '',
-          existingComments = [],
-          platformName = '微信朋友圈',
-          isPublicPlatform = false,
-        } = {},
-        { requestId = null } = {},
-      ) {
-        const ctx = getSessionContext();
-        const castFilter = api.countyControl.getPresetFilter(ctx);
-        const targetName = String(actorName || postAuthor || '').trim();
-        if (targetName && castFilter.hit(targetName)) {
-          return errResp(requestId, 'HIDDEN_PRESET', '这位人物已隐藏。');
-        }
-        const stamp = api.phone.countyScope()?.stamp;
-        const host = getSTContext();
-        const npcCtx = await loadDomain('npc_dialogue_context');
-        const stillHere = () => stamp === api.phone.countyScope()?.stamp &&
-          ctx.chatKey === getSessionContext()?.chatKey && ctx.cardId === getSessionContext()?.cardId;
-        if (!stillHere() || castFilter.hit(JSON.stringify([actorId,postAuthor,postText,userComment,existingComments]))) {
-          return errResp(requestId, 'STALE', '本局或可见范围已变化');
-        }
-        const snapRes = api.countyControl.getMvuSnapshot?.();
-        const stat = snapRes?.ok ? snapRes.data?.rawStatData : null;
-        const dMode = api.countyControl.getDialogueLanguage()?.data?.mode || 'bilingual';
-        const persona = npcCtx.buildNpcPersonaProfile(stat, actorId || targetName, dMode, {name:targetName});
-        const prompts = npcCtx.buildMomentCommentReplyPrompts({
-          persona,
-          postAuthor: postAuthor || persona.name,
-          postText,
-          userComment,
-          existingComments: Array.isArray(existingComments) ? existingComments : [],
-          isPublicPlatform: Boolean(isPublicPlatform),
-          platformName,
-          dialogueLanguage: dMode,
-        });
-        const aiRes = await runPhoneAiCompletion({
-          systemPrompt: prompts.systemPrompt,
-          prompt: prompts.prompt,
-          feature: 'comment',
-          timeoutMs: 45000,
-          preferAssistant: false,
-          allowQuietFallback: false,
-        });
-        if (!aiRes.ok) {
-          return errResp(requestId, aiRes.code || 'MODEL_UNAVAILABLE', aiRes.error || '当前酒馆模型暂不可用');
-        }
-        const commentLimit = inputLimits((await store.getSettings()).promptBudgetCenter).commentReply;
-        const cleaned = String(aiRes.text || '').replace(/^[「“"']|[」”"']$/g, '').trim().slice(0, commentLimit||Infinity);
-        if (!stillHere() || !cleaned || castFilter.hit(cleaned) || /[<>]/.test(cleaned)) {
-          return errResp(requestId, 'MODEL_UNAVAILABLE', '当前酒馆模型暂不可用');
-        }
-        return okResp(requestId, { user: persona.name, reply: cleaned, stageLabel: persona.stageLabel, source: aiRes.source });
-      },
-
-      async getWorldbookSyncState({ requestId = null } = {}) {
-        const m = await import('../core/phone_worldbook_context.js');
-        return okResp(requestId, await m.getWorldbookSyncStateForHost(getSTContext(), getSessionContext()));
-      },
-
-      async saveWorldbookSyncConfig(patch = {}, { requestId = null } = {}) {
-        const m = await import('../core/phone_worldbook_context.js');
-        return okResp(requestId, await m.saveWorldbookSyncConfigForHost(getSTContext(), getSessionContext(), patch));
-      },
-
-      async generateSocialAppFeed(
-        { appId = 'moments', targetActor = '', topic = '', userAction = '', count = 4, customPrompt = '', stylePreset = '', recentAuthors = [], recentTopics = [] } = {},
-        { requestId = null } = {},
-      ) {
-        const ctx = getSessionContext();
-        const castFilter = api.countyControl.getPresetFilter(ctx);
-        if (castFilter.hit(targetActor)) return errResp(requestId, 'HIDDEN_PRESET', '这位人物已隐藏。');
-        const stCtx = getSTContext();
-        const scopeGuard = captureChatScope(ctx);
-        const requestKey=JSON.stringify([ctx.cardId,ctx.chatKey,ctx.branchKey,appId,targetActor,topic,userAction]);
-        if(feedPending.has(requestKey))return errResp(requestId,'IN_PROGRESS','这条内容正在生成');
-        feedPending.add(requestKey);
-        try{
-        const settings = await store.getSettings();
-        const scribeCfg = settings.scribeAssistants || {};
-        const visibility = evaluateLuanhongVisibility({
-          cardId: ctx?.cardId || null,
-          campusStage: ctx?.campusStage ?? 0,
-          explicitlyUnlocked: Boolean(ctx?.luanhongUnlocked),
-        });
-        const scrub = (s) => scrubLuanhongLeak(String(s || ''), visibility);
-
-        const {
-          PUBLIC_FEED_APP_IDS,
-          composeSocialFeedPrompts,
-          diversifyPublicFeedPayload,
-          parseRobustAiJson,
-        } = await import('../core/phone_feed_diversity.js');
-        const isPublicFeed = PUBLIC_FEED_APP_IDS.has(appId);
-
-        let worldbookBlock = '';
-        if (isPublicFeed) {
-          try {
-            const m = await import('../core/phone_worldbook_context.js');
-            const rawWb = await m.resolveWorldbookPromptBlockForHost(stCtx, ctx);
-            if (rawWb) worldbookBlock = castFilter.mask(scrub(rawWb));
-          } catch {}
-        }
-
-        const reaction=/reply|comments|live|bounty/.test(appId);
-        const snapRes = api.wanxiang?.buildSnapshot?.();
-        const actors = Array.isArray(snapRes?.data?.actors) ? snapRes.data.actors : [];
-        const castLine = (reaction || isPublicFeed)
-          ? ''
-          : actors
-              .slice(0, 8)
-              .map((a) => `${scrub(a.name)}${a.present ? '(在场)' : ''}${a.identity ? `-${scrub(a.identity)}` : ''}`)
-              .join('、');
-        const optionalPublicCameo = isPublicFeed && !reaction && actors.length > 0
-          ? actors.slice(0, 4).map((a) => scrub(a.name)).filter(Boolean).join('、')
-          : '';
-        const placeName = scrub(ctx?.placeName || snapRes?.data?.placeName || '本地');
-        const timeText = scrub(ctx?.timeText || snapRes?.data?.timeText || '今晚');
-
-        const {feedFormats}=await import('./services/county_feed_formats.js');
-        const schemaByApp=feedFormats(scrub,targetActor);
-        const spec = schemaByApp[appId] || {
-          role: `${appId} 平台真实网友与同城内容流`,
-          guide:
-            '生成多条符合该平台原生语境、作者互不相同的新鲜帖子或动态与评论。严格输出纯 JSON 对象：{"posts":[{"author":"发布者","title":"标题","timeLabel":"刚刚","content":"正文","stats":"赞 128 · 评 32","comments":[{"user":"网友","text":"评论"}]}]}',
-        };
-
-        const isBatchTown = appId === 'town_batch';
-        const wantCount = Math.max(1, Math.min(10, Number(count) || (isBatchTown ? 2 : 4)));
-
-        const hubMod = await import('../core/phone_ai_hub.js');
-        const dMode = api.countyControl.getDialogueLanguage()?.data?.mode || 'bilingual';
-        const townBrief = hubMod.buildPublicTownBrief({
-          timeText,
-          placeName,
-          actors,
-          echoRumors: [],
-          dialogueLanguage: dMode,
-          visibilityFilter: castFilter,
-        });
-
-        const gpSnap = ctx?.cardId==='jinhe.modern.county' && ctx.chatKey ? (await api.countyControl?.getGameplayStateAsync?.({
-          scopeKey: exploredScopeKey(ctx.cardId, ctx.chatKey, ctx.branchKey),
-        }))?.data : null;
-        const echoLines = !reaction&&Array.isArray(gpSnap?.echoRumors) && gpSnap.echoRumors.length > 0
-          ? gpSnap.echoRumors.slice(0, 3).map((r, i) => `${i + 1}. ${scrub(r.text)}`).join('\n')
-          : '';
-
-        const built = composeSocialFeedPrompts({
-          appId,
-          cardId: ctx?.cardId || '',
-          spec,
-          isBatchTown,
-          isPublicFeed,
-          reaction,
-          wantCount,
-          langRule: townBrief.langRule,
-          worldbookBlock,
-          stylePreset,
-          customPrompt,
-          recentAuthors,
-          recentTopics,
-          timeText,
-          placeName,
-          castLine,
-          optionalPublicCameo,
-          targetActor,
-          topic,
-          userAction,
-          echoLines,
-          scrub,
-        });
-        const systemContent = built.systemContent;
-        const userContent = castFilter.mask(built.userContent);
-
-        if(!scopeGuard.isCurrent(getSessionContext()))return errResp(requestId,'STALE','已切档');
-        const aiRes = await runPhoneAiCompletion({
-          systemPrompt: systemContent,
-          prompt: userContent,
-          feature: 'townFeed',
-          timeoutMs: isBatchTown ? 55000 : 36000,
-          preferAssistant: true,
-          allowQuietFallback: true,
-        });
-
-        if (!scopeGuard.isCurrent(getSessionContext())) {
-          return errResp(requestId, 'SESSION_CHANGED', '聊天会话已切换，已丢弃过期动态');
-        }
-        if (!aiRes.ok || !String(aiRes.text || '').trim()) {
-          return errResp(
-            requestId,
-            aiRes.code || 'AI_UNAVAILABLE',
-            aiRes.error || '未检测到可用 AI 模型：请确认酒馆主模型已连接，或在「金河中枢 → 文房副手」配置轻量副模型后再刷新真实动态。',
-          );
-        }
-        const aiSource = aiRes.source || 'assistant';
-        const rawOut = String(aiRes.text);
-
-        const cleaned = scrub(stripReasoningTags(rawOut)).trim();
-        const parsedRes = parseRobustAiJson(cleaned, appId);
-        if (!parsedRes.ok) {
-          console.warn('[JinheOS][SocialFeed] JSON解析失败:', appId, parsedRes.reason, 'rawLen=', rawOut.length, 'head=', cleaned.slice(0, 220), 'tail=', cleaned.slice(-180));
-          return errResp(requestId, 'BAD_AI_JSON', parsedRes.error || '模型返回的 JSON 解析失败，请重试');
-        }
-        let payload = parsedRes.data;
-
-        if (isPublicFeed) {
-          payload = diversifyPublicFeedPayload(appId, payload, {
-            cardId: ctx?.cardId || '',
-            recentAuthors,
-            recentTopics,
-          });
-        }
-
-        return okResp(requestId, {
-          appId,
-          source: aiSource,
-          generatedAt: Date.now(),
-          payload: api.countyControl.getPresetFilter().view(payload),
-        });
-        }finally{feedPending.delete(requestKey);}
-      },
-
-      async buildReplyDraft({ recipient = '', content = '' } = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const contractRes = api.phone.getContract();
-        const deviceType = contractRes?.ok ? contractRes.data?.deviceType : 'phone';
-        let ledger = null;
-        try {
-          const cid = ctx?.cardId || 'none';
-          const ckey = resolveScopedChatKey(null, ctx) || 'standalone';
-          const bkey = ctx?.branchKey || DEFAULT_BRANCH_KEY;
-          ledger = (await store.getLedger?.(cid, ckey, bkey)) || null;
-        } catch {
-          ledger = null;
-        }
-        const draft = buildPhoneReplyDraft({ recipient, content, deviceType, ledger });
-        if (!draft.ok) return errResp(requestId, 'EMPTY_CONTENT', '消息内容不能为空');
-        return okResp(requestId, draft);
-      },
-
-      async getRecentLedgerSummary({ limit = 6, sinceTs = 0 } = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        let ledger = null;
-        try {
-          const cid = ctx?.cardId || 'none';
-          const ckey = resolveScopedChatKey(null, ctx) || 'standalone';
-          const bkey = ctx?.branchKey || DEFAULT_BRANCH_KEY;
-          ledger = (await store.getLedger?.(cid, ckey, bkey)) || null;
-        } catch {
-          ledger = null;
-        }
-        return okResp(requestId, getRecentLedgerSummary(ledger, { limit, sinceTs }));
-      },
-
-      async parseFloorUnified(rawText, opts = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const mod = await loadDomain('phone_pipeline');
-        return okResp(requestId, mod.parseFloorCommunicationUnified(rawText, {
-          floorId: opts.floorId ?? 0,
-          cardId: opts.cardId ?? ctx?.cardId ?? '',
-          campusStage: opts.campusStage ?? ctx?.campusStage ?? 0,
-          explicitlyUnlocked: Boolean(opts.explicitlyUnlocked ?? ctx?.luanhongUnlocked),
-          luanhongVisibility: opts.luanhongVisibility,
-        }));
-      },
-
-      async getDesktopApps(opts = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const contractRes = api.phone.getContract();
-        const meta = getCardMeta(opts.cardId || ctx?.cardId || '');
-        const mod = await loadDomain('phone_pipeline');
-        const bucketStore = (api._phoneBucketStore ||= mod.createPhoneSessionBucketStore());
-        const scopeKey = `${ctx?.cardId || 'none'}::${resolveScopedChatKey(null, ctx) || 'standalone'}::${ctx?.branchKey || DEFAULT_BRANCH_KEY}`;
-        const bucket = bucketStore.getBucket(scopeKey);
-        return okResp(requestId, mod.buildSocialPhoneDesktopApps({
-          phoneContract: opts.phoneContract || (contractRes?.ok ? contractRes.data : null),
-          desktopLayout: opts.desktopLayout ?? bucket.desktopLayout,
-          era: opts.era ?? meta?.era ?? '',
-          cardId: opts.cardId ?? ctx?.cardId ?? '',
-          socialDeclared: opts.socialDeclared ?? null,
-          socialUserOverride: opts.socialUserOverride ?? null,
-          unreadTotal: opts.unreadTotal ?? 0,
-          momentsCount: opts.momentsCount ?? 0,
-          platformCounts: opts.platformCounts || {},
-        }));
-      },
-
-      async setDesktopLayout(mode, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const mod = await loadDomain('phone_pipeline');
-        const bucketStore = (api._phoneBucketStore ||= mod.createPhoneSessionBucketStore());
-        const scopeKey = `${ctx?.cardId || 'none'}::${resolveScopedChatKey(null, ctx) || 'standalone'}::${ctx?.branchKey || DEFAULT_BRANCH_KEY}`;
-        const next = bucketStore.setDesktopLayout(scopeKey, mode);
-        return okResp(requestId, { desktopLayout: next });
-      },
-
-      async markThreadRead({ threadId, lastReadFloorId = 0, lastReadSeq = 0 } = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const mod = await loadDomain('phone_pipeline');
-        const bucketStore = (api._phoneBucketStore ||= mod.createPhoneSessionBucketStore());
-        const scopeKey = `${ctx?.cardId || 'none'}::${resolveScopedChatKey(null, ctx) || 'standalone'}::${ctx?.branchKey || DEFAULT_BRANCH_KEY}`;
-        const cursor = bucketStore.markThreadRead(scopeKey, threadId, { lastReadFloorId, lastReadSeq });
-        return okResp(requestId, { threadId, cursor });
-      },
-
-      async saveDraft({ threadId, text = '' } = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const mod = await loadDomain('phone_pipeline');
-        const bucketStore = (api._phoneBucketStore ||= mod.createPhoneSessionBucketStore());
-        const scopeKey = `${ctx?.cardId || 'none'}::${resolveScopedChatKey(null, ctx) || 'standalone'}::${ctx?.branchKey || DEFAULT_BRANCH_KEY}`;
-        return okResp(requestId, { threadId, draft: bucketStore.saveDraft(scopeKey, threadId, text) });
-      },
-
-      async restoreDraft({ threadId } = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const mod = await loadDomain('phone_pipeline');
-        const bucketStore = (api._phoneBucketStore ||= mod.createPhoneSessionBucketStore());
-        const scopeKey = `${ctx?.cardId || 'none'}::${resolveScopedChatKey(null, ctx) || 'standalone'}::${ctx?.branchKey || DEFAULT_BRANCH_KEY}`;
-        return okResp(requestId, { threadId, text: bucketStore.restoreDraft(scopeKey, threadId) });
-      },
-
-      async setPaused(paused, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const mod = await loadDomain('phone_pipeline');
-        const bucketStore = (api._phoneBucketStore ||= mod.createPhoneSessionBucketStore());
-        const scopeKey = `${ctx?.cardId || 'none'}::${resolveScopedChatKey(null, ctx) || 'standalone'}::${ctx?.branchKey || DEFAULT_BRANCH_KEY}`;
-        return okResp(requestId, { paused: bucketStore.setPaused(scopeKey, paused) });
-      },
-
-      async getAvailableDevices(opts = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const meta = getCardMeta(opts.cardId || ctx?.cardId || '');
-        const mod = await loadDomain('social_identity');
-        return okResp(requestId, mod.listAvailablePhoneDevices({
-          era: opts.era ?? meta?.era ?? '',
-          cardId: opts.cardId ?? ctx?.cardId ?? '',
-        }));
-      },
-
-      async evaluateUnifiedActivation(opts = {}, { requestId = null } = {}) {
-        const mod = await loadDomain('social_identity');
-        return okResp(requestId, mod.evaluateUnifiedPhoneActivation(opts));
-      },
-
-      async listSocialIdentities(opts = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const mod = await loadDomain('social_identity');
-        const reg = (api._socialIdentityRegistry ||= mod.createSocialIdentityRegistry({
-          cardId: opts.cardId ?? ctx?.cardId ?? '',
-          campusStage: opts.campusStage ?? ctx?.campusStage ?? 0,
-          explicitlyUnlocked: Boolean(opts.explicitlyUnlocked ?? ctx?.luanhongUnlocked),
-        }));
-        if (opts.legacyVars) reg.importLegacyNetIdentityReadOnly(opts.legacyVars);
-        return okResp(requestId, {
-          identities: reg.listIdentities(),
-          standaloneFabEnabled: mod.STANDALONE_IDENTITY_FAB_ENABLED,
-        });
-      },
-
-      async suggestReadPage(prompt){
-        const ctx=getSessionContext(),guard=captureChatScope(ctx);
-        if(!ctx.instanceId||ctx.cardId||!ctx.universalFeatures?.includes('apps')||
-           typeof prompt!=='string'||!prompt.trim()||prompt.length>300)return null;
-        const result=await runPhoneAiCompletion({
-          systemPrompt:'只用一个 JSON 对象设计只读页面。title 为短标题，source 选 inventory/equipment/quests/place/skills/actors/notes/places 之一，view 选 list/cards/shelf 之一，action 选 search/note/draft 之一，filter 为文字筛选词，默认空字符串。禁止其他键、脚本或网址。',
-          prompt,feature:'readPage'});
-        if(!result?.ok||!guard.isCurrent(getSessionContext()))return null;
-        const {validatePage}=await import('../core/universal_pack.js');
-        try{return validatePage(JSON.parse(result.text.trim().replace(/^```(?:json)?|```$/gi,'').trim()));}
-        catch{return null;}
-      },
-      async reviewFields(prompt) {
-        const guard=captureChatScope(getSessionContext());
-        if(typeof prompt!=='string'||prompt.length>3600)return {ok:false};
-        const result=await runPhoneAiCompletion({systemPrompt:'仅检查以下字段的类别是否合适。简短说明，不写代码。',prompt,feature:'review'});
-        return guard.isCurrent(getSessionContext())?result:{ok:false};
-      },
-      async generateAdapterRules(prompt) {
-        const guard = captureChatScope(getSessionContext());
-        if (!guard.instanceId || !guard.rawChatId || guard.cardId || typeof prompt !== 'string' || prompt.length > 3600) return { ok: false };
-        try { if (!Array.isArray(JSON.parse(prompt).variableSchema)) return {ok:false}; } catch { return {ok:false}; }
-        const systemPrompt = [
-          '你是角色卡只读适配规则生成器。根据给出的公开世界书摘要与变量路径骨架，只输出一个严格 JSON 对象，不要输出任何额外解释或代码块以外的文字。',
-          'JSON 格式：{"genre":"modern|ancient|wuxia|xianxia|fantasy|scifi|waste|neutral","deviceLabel":"不超过10字的题材设备名","bindings":[{"domain":"availableDomains中的键","path":["严格来自variableSchema的路径段"],"type":"number|string|object"}],"places":[{"name":"真实地标名(2-8字)","kind":"town|home|shop|sect|wild|water","desc":"一句话简介"}],"contacts":[{"name":"公开主要人物名","role":"身份"}]}。',
-          '铁律：bindings 只能选择 variableSchema 中真实存在的公开路径，禁止编造路径；places 必须是真实地名，禁止把人名或句子当地名；contacts 仅列公开主要人物，禁止泄露反派阴谋或隐藏剧透。',
-        ].join('\n');
-        const result = await runPhoneAiCompletion({
-          systemPrompt,
-          prompt,
-          feature: 'adapter',
-          temperature: 0.2,
-          allowQuietFallback: false,
-        });
-        return guard.isCurrent(getSessionContext()) ? result : { ok: false, code: 'STALE', error: '会话已切换，已取消本次规则生成' };
-      },
-      async requestPublicPost({ channel, topic = '', cardName = '', genre = 'modern', place = '' } = {}) {
-        const ctx = getSessionContext(), guard = captureChatScope(ctx);
-        if (!ctx.instanceId || !ctx.rawChatId || ctx.cardId || ctx.isGroup || !ctx.universalFeatures?.includes('device') ||
-            !['朋友圈','坊间邸报','江湖百晓','宗门玉璧','公会布告','星网动态','短波频道','见闻动态'].includes(channel)) return {ok:false};
-        const lim = inputLimits((await store.getSettings()).promptBudgetCenter);
-        if (!guard.isCurrent(getSessionContext())) return {ok:false,code:'STALE'};
-        const { buildUniversalPublicPostPrompt } = await import('../core/phone_genre_prompts.js');
-        const { sanitizePublicPlotText } = await import('../core/universal_links.js');
-        const result = await runPhoneAiCompletion({
-          systemPrompt: buildUniversalPublicPostPrompt({
-            channel,
-            genre: genre || 'modern',
-            world: String(cardName || ctx.cardName || '').slice(0, 60),
-            place: sanitizePublicPlotText(place, 60),
-          }),
-          prompt: JSON.stringify({ channel, topic: sanitizePublicPlotText(topic,lim.topic||Infinity) }),
-          feature: 'publicPost',
-        });
-        if (!guard.isCurrent(getSessionContext())) return { ok: false, code: 'STALE' };
-        if (result?.ok && result.text) return { ...result, text: stripReasoningTags(String(result.text)).trim() };
-        return result;
-      },
+      async sendInstantReply(...args) { return loadPhone(this, 'sendInstantReply', args); },
+      async generateNpcCommentReply(...args) { return loadPhone(this, 'generateNpcCommentReply', args); },
+      async getWorldbookSyncState(...args) { return loadPhone(this, 'getWorldbookSyncState', args); },
+      async saveWorldbookSyncConfig(...args) { return loadPhone(this, 'saveWorldbookSyncConfig', args); },
+      async generateSocialAppFeed(...args) { return loadPhone(this, 'generateSocialAppFeed', args); },
+      async buildReplyDraft(...args) { return loadPhone(this, 'buildReplyDraft', args); },
+      async getRecentLedgerSummary(...args) { return loadPhone(this, 'getRecentLedgerSummary', args); },
+      async parseFloorUnified(...args) { return loadPhone(this, 'parseFloorUnified', args); },
+      async getDesktopApps(...args) { return loadPhone(this, 'getDesktopApps', args); },
+      async setDesktopLayout(...args) { return loadPhone(this, 'setDesktopLayout', args); },
+      async markThreadRead(...args) { return loadPhone(this, 'markThreadRead', args); },
+      async saveDraft(...args) { return loadPhone(this, 'saveDraft', args); },
+      async restoreDraft(...args) { return loadPhone(this, 'restoreDraft', args); },
+      async setPaused(...args) { return loadPhone(this, 'setPaused', args); },
+      async getAvailableDevices(...args) { return loadPhone(this, 'getAvailableDevices', args); },
+      async evaluateUnifiedActivation(...args) { return loadPhone(this, 'evaluateUnifiedActivation', args); },
+      async listSocialIdentities(...args) { return loadPhone(this, 'listSocialIdentities', args); },
+      async suggestReadPage(...args) { return loadPhone(this, 'suggestReadPage', args); },
+      async reviewFields(...args) { return loadPhone(this, 'reviewFields', args); },
+      async generateAdapterRules(...args) { return loadPhone(this, 'generateAdapterRules', args); },
+      async requestPublicPost(...args) { return loadPhone(this, 'requestPublicPost', args); },
       async requestUniversalFeedBatch({ platform, kind, cardName = '', world = '', genre = 'modern', place = '', actors = [], snippet = '', topic = '', searchQuery = '', recentAuthors = [], recentTopics = [] } = {}) {
         const ctx = getSessionContext(), guard = captureChatScope(ctx);
         const plat = platform || kind;
@@ -6127,71 +3902,11 @@ export function createJinheUniverseAPI({
         }
         return { ok: true, text: cleanedText };
       },
-      async collectDueLetters({sent = []} = {}) {
-        const ctx = getSessionContext(), guard = captureChatScope(ctx);
-        if (!ctx?.cardId || !ctx.chatKey) return { dispatched: [] };
-        const snap = buildWanxiangSnapshot({cardId:ctx.cardId,messages:ctx.messages});
-        const stat=ctx.mvuStatData || {};
-        const todos=stat.commitments || stat.scene?.commitments || stat['约定'];
-        const day=Number(stat.scene?.day ?? stat.day ?? stat['天数']);
-        if (!Number.isSafeInteger(day) || !Array.isArray(todos)) return { dispatched: [] };
-        const actors=[...(snap.cast||[]),...(snap.offStageCast||[])].filter(a=>a.name && !a.hidden && !a.locked)
-          .map(a=>({...a,actorName:a.name}));
-        const outreach = await loadDomain('proactive_outreach');
-        return outreach.evaluateAndDispatchProactiveMessages({
-          ...ctx, currentDay:day, actors, maxPerTurn:1, dispatchedTriggerIds:new Set(sent),
-          todoQueue:todos.filter(x=>x?.id && (x.title || x.summary) && x.dueDay != null && Number.isFinite(Number(x.dueDay)) && !x.private && !x.hidden && !x.done && !x.cancelled && (!x.status || x.status==='open')),
-          stillCurrent:()=>guard.isCurrent(getSessionContext()),
-          assistantEnabled:true, assistantClient:async req=>{
-            const r=await runPhoneAiCompletion({systemPrompt:'仅以当事人的口吻写一句约定提醒。只使用给出的事实，不代玩家决定。',prompt:JSON.stringify(req),feature:'reminder'});
-            return r?.ok ? r.text : '';
-          }
-        });
-      },
-      async evaluateProactiveOutreach(opts = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const [outreachMod, pipeMod] = await Promise.all([
-          loadDomain('proactive_outreach'),
-          loadDomain('phone_pipeline'),
-        ]);
-        const bucketStore = (api._phoneBucketStore ||= pipeMod.createPhoneSessionBucketStore());
-        const scopeKey = `${ctx?.cardId || 'none'}::${resolveScopedChatKey(null, ctx) || 'standalone'}::${ctx?.branchKey || DEFAULT_BRANCH_KEY}`;
-        const res = await outreachMod.evaluateAndDispatchProactiveMessages({
-          ...opts,
-          scopeKey: opts.scopeKey || scopeKey,
-          cardId: opts.cardId ?? ctx?.cardId ?? '',
-          campusStage: opts.campusStage ?? ctx?.campusStage ?? 0,
-          luanhongUnlocked: Boolean(opts.luanhongUnlocked ?? ctx?.luanhongUnlocked),
-          bucketStore: opts.bucketStore || bucketStore,
-        });
-        return okResp(requestId, res);
-      },
-
-      async buildSocialCardFeed(opts = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const mod = await loadDomain('phone_media_suite');
-        return okResp(requestId, mod.buildPhoneSocialCardFeed(opts.rawText || '', {
-          cardId: opts.cardId ?? ctx?.cardId ?? 'jinhe.modern.county',
-          campusStage: opts.campusStage ?? ctx?.campusStage ?? 0,
-          luanhongUnlocked: Boolean(opts.luanhongUnlocked ?? ctx?.luanhongUnlocked),
-        }));
-      },
-
-      async searchOffline(opts = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const mod = await loadDomain('phone_media_suite');
-        return okResp(requestId, mod.searchUnifiedSuiteOffline({
-          ...opts,
-          cardId: opts.cardId ?? ctx?.cardId ?? null,
-          campusStage: opts.campusStage ?? ctx?.campusStage ?? 0,
-          luanhongUnlocked: Boolean(opts.luanhongUnlocked ?? ctx?.luanhongUnlocked),
-        }));
-      },
-
-      async getMediaSuiteModules({ requestId = null } = {}) {
-        const mod = await loadDomain('phone_media_suite');
-        return okResp(requestId, mod.PHONE_MEDIA_SUITE_MODULES);
-      },
+      async collectDueLetters(...args) { return loadPhone(this, 'collectDueLetters', args); },
+      async evaluateProactiveOutreach(...args) { return loadPhone(this, 'evaluateProactiveOutreach', args); },
+      async buildSocialCardFeed(...args) { return loadPhone(this, 'buildSocialCardFeed', args); },
+      async searchOffline(...args) { return loadPhone(this, 'searchOffline', args); },
+      async getMediaSuiteModules(...args) { return loadPhone(this, 'getMediaSuiteModules', args); },
     },
 
     livingWorld: {
@@ -6999,373 +4714,17 @@ export function createJinheUniverseAPI({
     },
 
     multiverse: {
-      async touchNode(
-        { cardId = null, chatKey = null, branchKey = null, rawChatId = null, lineage = null } = {},
-        { requestId = null } = {},
-      ) {
-        const ctx = getSessionContext();
-        const cid = cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(chatKey, ctx);
-        const bkey = branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        if (!cid || !ckey) {
-          return errResp(requestId, 'WRONG_SESSION', '缺少卡片或聊天标识，无法登记时空节点');
-        }
-        const scopeKey = makeTimelineNodeKey(cid, ckey, bkey);
-        const now = Date.now();
-        let savedNode = null;
-        await store.updateSettings((s) => {
-          const map = { ...(s.timelineNodes || {}) };
-          const prev = map[scopeKey] ? normalizeTimelineNode(map[scopeKey]) : null;
-          const lin = lineage || ctx.lineage || null;
-          const next = normalizeTimelineNode({
-            ...(prev || {}),
-            cardId: cid,
-            chatKey: ckey,
-            branchKey: bkey,
-            rawChatId: rawChatId ?? ctx.rawChatId ?? prev?.rawChatId ?? '',
-            rootChatUid: lin?.rootChatUid || prev?.rootChatUid || ckey,
-            parentBranchKey: lin?.parentBranchKey ?? prev?.parentBranchKey ?? null,
-            forkedAt: lin?.forkedAt ?? prev?.forkedAt ?? null,
-            firstSeenAt: prev?.firstSeenAt || now,
-            lastSeenAt: now,
-          });
-          if (next) {
-            map[scopeKey] = next;
-            savedNode = next;
-          }
-          s.timelineNodes = map;
-          return s;
-        });
-        return okResp(requestId, savedNode);
-      },
-
-      async updateNode(
-        { cardId = null, chatKey = null, branchKey = null, label, note, archived } = {},
-        { requestId = null } = {},
-      ) {
-        const ctx = getSessionContext();
-        const cid = cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(chatKey, ctx);
-        const bkey = branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        if (!cid || !ckey) {
-          return errResp(requestId, 'WRONG_SESSION', '缺少卡片或聊天标识，无法更新时空节点');
-        }
-        const scopeKey = makeTimelineNodeKey(cid, ckey, bkey);
-        const now = Date.now();
-        let savedNode = null;
-        await store.updateSettings((s) => {
-          const map = { ...(s.timelineNodes || {}) };
-          const prev = map[scopeKey] ? normalizeTimelineNode(map[scopeKey]) : null;
-          const lin = ctx.cardId === cid && ctx.chatKey === ckey && (ctx.branchKey || DEFAULT_BRANCH_KEY) === bkey ? ctx.lineage : null;
-          const next = normalizeTimelineNode({
-            ...(prev || {}),
-            cardId: cid,
-            chatKey: ckey,
-            branchKey: bkey,
-            rawChatId: prev?.rawChatId || (ctx.chatKey === ckey ? ctx.rawChatId || '' : ''),
-            rootChatUid: prev?.rootChatUid || lin?.rootChatUid || ckey,
-            parentBranchKey: prev?.parentBranchKey ?? lin?.parentBranchKey ?? null,
-            forkedAt: prev?.forkedAt ?? lin?.forkedAt ?? null,
-            label: label !== undefined ? label : prev?.label || '',
-            note: note !== undefined ? note : prev?.note || '',
-            archived: typeof archived === 'boolean' ? archived : Boolean(prev?.archived),
-            firstSeenAt: prev?.firstSeenAt || now,
-            lastSeenAt: now,
-          });
-          if (next) {
-            map[scopeKey] = next;
-            savedNode = next;
-          }
-          s.timelineNodes = map;
-          return s;
-        });
-        return okResp(requestId, savedNode);
-      },
-
-      async getTree({ cardId = null, includeArchived = true } = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const [settings, bindings, stones] = await Promise.all([
-          store.getSettings(),
-          store.listBindings(),
-          store.listStones(),
-        ]);
-        const currentScopeKey =
-          ctx.cardId && ctx.chatKey
-            ? makeTimelineNodeKey(ctx.cardId, ctx.chatKey, ctx.branchKey || DEFAULT_BRANCH_KEY)
-            : null;
-        const tree = buildTimelineTree(settings.timelineNodes || {}, {
-          cardId: cardId || null,
-          includeArchived,
-          bindings,
-          stones,
-          exploredNodesByChat: settings.exploredNodesByChat || {},
-          currentScopeKey,
-        });
-        return okResp(requestId, tree);
-      },
-
-      async listUniverses({ includeArchived = true } = {}, { requestId = null } = {}) {
-        const ctx = getSessionContext();
-        const [settings, bindings, stones, chronicles] = await Promise.all([
-          store.getSettings(),
-          store.listBindings(),
-          store.listStones(),
-          store.listChronicles({ includeVoided: false }),
-        ]);
-        const currentScopeKey =
-          ctx.cardId && ctx.chatKey
-            ? makeTimelineNodeKey(ctx.cardId, ctx.chatKey, ctx.branchKey || DEFAULT_BRANCH_KEY)
-            : null;
-        const list = Object.values(settings.universes || {})
-          .map((u) =>
-            buildUniverseSummary(u, {
-              nodesMap: settings.timelineNodes || {},
-              bindings,
-              stones,
-              exploredNodesByChat: settings.exploredNodesByChat || {},
-              chronicles,
-              currentScopeKey,
-            }),
-          )
-          .filter((u) => u && (includeArchived || !u.archived))
-          .sort((a, b) => {
-            if (a.archived !== b.archived) return a.archived ? 1 : -1;
-            return (b.updatedAt || 0) - (a.updatedAt || 0);
-          });
-        return okResp(requestId, list);
-      },
-
-      async createUniverse({ name, note = '', primaryStoneSha256 = null } = {}, { requestId = null } = {}) {
-        const id = `univ_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-        const norm = normalizeUniverse({
-          id,
-          name,
-          note,
-          primaryStoneSha256: primaryStoneSha256 || null,
-          archived: false,
-          members: {},
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        });
-        if (!norm) {
-          return errResp(requestId, 'BAD_CODE', '宇宙名称不能为空');
-        }
-        await store.updateSettings((s) => {
-          s.universes = { ...(s.universes || {}), [norm.id]: norm };
-          return s;
-        });
-        return okResp(requestId, norm);
-      },
-
-      async updateUniverse(
-        { universeId, name, note, primaryStoneSha256, archived } = {},
-        { requestId = null } = {},
-      ) {
-        const settings = await store.getSettings();
-        const existing = settings.universes?.[universeId];
-        if (!existing) {
-          return errResp(requestId, 'NOT_FOUND', `未找到指定宇宙：${universeId || '(空)'}`);
-        }
-        const norm = normalizeUniverse({
-          ...existing,
-          name: name !== undefined ? name : existing.name,
-          note: note !== undefined ? note : existing.note,
-          primaryStoneSha256: primaryStoneSha256 !== undefined ? primaryStoneSha256 : existing.primaryStoneSha256,
-          archived: typeof archived === 'boolean' ? archived : existing.archived,
-          updatedAt: Date.now(),
-        });
-        if (!norm) {
-          return errResp(requestId, 'BAD_CODE', '宇宙名称不能为空');
-        }
-        await store.updateSettings((s) => {
-          s.universes = { ...(s.universes || {}), [norm.id]: norm };
-          return s;
-        });
-        return okResp(requestId, norm);
-      },
-
-      async deleteUniverse({ universeId } = {}, { requestId = null } = {}) {
-        const settings = await store.getSettings();
-        if (!settings.universes?.[universeId]) {
-          return errResp(requestId, 'NOT_FOUND', `未找到指定宇宙：${universeId || '(空)'}`);
-        }
-        await store.updateSettings((s) => {
-          const next = { ...(s.universes || {}) };
-          delete next[universeId];
-          s.universes = next;
-          return s;
-        });
-        return okResp(requestId, { deleted: true, universeId });
-      },
-
-      async bindMember(
-        { universeId, cardId = null, chatKey = null, branchKey = null, rawChatId = null } = {},
-        { requestId = null } = {},
-      ) {
-        const ctx = getSessionContext();
-        const cid = cardId || ctx.cardId;
-        const ckey = resolveScopedChatKey(chatKey, ctx);
-        const bkey = branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        if (!cid || !ckey || !getCardMeta(cid)) {
-          return errResp(requestId, 'WRONG_SESSION', '仅支持将已识别的金河角色卡存档编入宇宙');
-        }
-        const settings = await store.getSettings();
-        const existing = settings.universes?.[universeId];
-        if (!existing) {
-          return errResp(requestId, 'NOT_FOUND', `未找到指定宇宙：${universeId || '(空)'}`);
-        }
-        const norm = normalizeUniverse({
-          ...existing,
-          members: {
-            ...(existing.members || {}),
-            [cid]: {
-              cardId: cid,
-              chatKey: ckey,
-              branchKey: bkey,
-              rawChatId: rawChatId ?? (ctx.chatKey === ckey ? ctx.rawChatId || '' : ''),
-              addedAt: Date.now(),
-            },
-          },
-          updatedAt: Date.now(),
-        });
-        await store.updateSettings((s) => {
-          s.universes = { ...(s.universes || {}), [norm.id]: norm };
-          return s;
-        });
-        return okResp(requestId, norm);
-      },
-
-      async removeMember({ universeId, cardId } = {}, { requestId = null } = {}) {
-        const settings = await store.getSettings();
-        const existing = settings.universes?.[universeId];
-        if (!existing) {
-          return errResp(requestId, 'NOT_FOUND', `未找到指定宇宙：${universeId || '(空)'}`);
-        }
-        const nextMembers = { ...(existing.members || {}) };
-        delete nextMembers[cardId];
-        const norm = normalizeUniverse({
-          ...existing,
-          members: nextMembers,
-          updatedAt: Date.now(),
-        });
-        await store.updateSettings((s) => {
-          s.universes = { ...(s.universes || {}), [norm.id]: norm };
-          return s;
-        });
-        return okResp(requestId, norm);
-      },
-
-      /**
-       * 按宇宙锚定石碑为成员存档认碑：
-       * 严格红线——仅对「尚未绑定历史」且允许认碑的成员生效，绝不强行覆盖任何已锁定旧局。
-       */
-      async syncUniverseBindings({ universeId, injectEnabled = false } = {}, { requestId = null } = {}) {
-        const settings = await store.getSettings();
-        const rawUniv = settings.universes?.[universeId];
-        const univ = normalizeUniverse(rawUniv);
-        if (!univ) {
-          return errResp(requestId, 'NOT_FOUND', `未找到指定宇宙：${universeId || '(空)'}`);
-        }
-        if (!univ.primaryStoneSha256) {
-          return errResp(requestId, 'NO_PRIMARY_STONE', '该宇宙尚未指定锚定石碑，请先选择一枚主线石碑');
-        }
-        const stone = await store.getStone(univ.primaryStoneSha256);
-        if (!stone) {
-          return errResp(requestId, 'STONE_NOT_FOUND', '该宇宙指向的锚定石碑不在本机石碑库中');
-        }
-
-        const bound = [];
-        const skippedLocked = [];
-        const skippedIneligible = [];
-
-        for (const m of Object.values(univ.members)) {
-          const meta = getCardMeta(m.cardId);
-          if (!meta?.canBindHistory) {
-            skippedIneligible.push({ cardId: m.cardId, reason: 'CARD_NO_BIND_HISTORY' });
-            continue;
-          }
-          const curBinding = await store.getBinding(m.cardId, m.chatKey, m.branchKey);
-          if (curBinding) {
-            // 铁律：单个聊天锁定所选版本，续刻或宇宙同步绝不强行覆盖旧局
-            skippedLocked.push({
-              cardId: m.cardId,
-              chatKey: m.chatKey,
-              branchKey: m.branchKey,
-              lockedStoneSha256: curBinding.stoneSha256 || null,
-              originalWorld: Boolean(curBinding.originalWorld),
-            });
-            continue;
-          }
-          const r = await api.bind({
-            cardId: m.cardId,
-            chatKey: m.chatKey,
-            branchKey: m.branchKey,
-            stoneSha256: univ.primaryStoneSha256,
-            injectEnabled: Boolean(injectEnabled),
-          });
-          if (r.ok) {
-            bound.push({ cardId: m.cardId, chatKey: m.chatKey, branchKey: m.branchKey });
-          } else {
-            skippedIneligible.push({ cardId: m.cardId, reason: r.error?.code || 'BIND_REJECTED' });
-          }
-        }
-
-        return okResp(requestId, {
-          universeId: univ.id,
-          stoneSha256: univ.primaryStoneSha256,
-          bound,
-          skippedLocked,
-          skippedIneligible,
-        });
-      },
-
-      async getAtlasExploredIds(
-        { universeId = null, cardId = null, chatKey = null, branchKey = null } = {},
-        { requestId = null } = {},
-      ) {
-        const ctx = getSessionContext();
-        const cid = cardId || ctx.cardId || 'none';
-        const ckey = resolveScopedChatKey(chatKey, ctx) || 'standalone';
-        const bkey = branchKey || ctx.branchKey || DEFAULT_BRANCH_KEY;
-        const settings = await store.getSettings();
-        const ownKey = exploredScopeKey(cid, ckey, bkey);
-        const ownIds = Array.isArray(settings.exploredNodesByChat?.[ownKey])
-          ? [...settings.exploredNodesByChat[ownKey]]
-          : [];
-        if (!universeId) {
-          return okResp(requestId, {
-            mode: 'session',
-            universeId: null,
-            universeName: null,
-            ownCount: ownIds.length,
-            universeOnlyCount: 0,
-            exploredNodeIds: [...new Set(ownIds)],
-            readOnly: true,
-          });
-        }
-        const univ = settings.universes?.[universeId];
-        if (!univ) {
-          return errResp(requestId, 'UNIVERSE_NOT_FOUND', '指定的跨卡宇宙不存在');
-        }
-        const [bindings, stones] = await Promise.all([store.listBindings(), store.listStones()]);
-        const summary = buildUniverseSummary(univ, {
-          nodesMap: settings.timelineNodes || {},
-          bindings,
-          stones,
-          exploredNodesByChat: settings.exploredNodesByChat || {},
-          chronicles: [],
-        });
-        const merged = [...new Set([...ownIds, ...(summary?.exploredNodeIds || [])])];
-        return okResp(requestId, {
-          mode: 'universe_overlay',
-          universeId: univ.id,
-          universeName: univ.name,
-          ownCount: ownIds.length,
-          universeOnlyCount: Math.max(0, merged.length - new Set(ownIds).size),
-          exploredNodeIds: merged,
-          readOnly: true,
-        });
-      },
+      async touchNode(...args) { return loadMultiverse(this, 'touchNode', args); },
+      async updateNode(...args) { return loadMultiverse(this, 'updateNode', args); },
+      async getTree(...args) { return loadMultiverse(this, 'getTree', args); },
+      async listUniverses(...args) { return loadMultiverse(this, 'listUniverses', args); },
+      async createUniverse(...args) { return loadMultiverse(this, 'createUniverse', args); },
+      async updateUniverse(...args) { return loadMultiverse(this, 'updateUniverse', args); },
+      async deleteUniverse(...args) { return loadMultiverse(this, 'deleteUniverse', args); },
+      async bindMember(...args) { return loadMultiverse(this, 'bindMember', args); },
+      async removeMember(...args) { return loadMultiverse(this, 'removeMember', args); },
+      async syncUniverseBindings(...args) { return loadMultiverse(this, 'syncUniverseBindings', args); },
+      async getAtlasExploredIds(...args) { return loadMultiverse(this, 'getAtlasExploredIds', args); },
     },
 
     archive: backupDoctorService.archive,
@@ -8067,6 +5426,7 @@ export function createJinheUniverseAPI({
 
     presetBundle: {
       async exportBundle({ title = '金河宇宙预设分享包', author = '', cardId = null, actorKey = '' } = {}, { requestId = null } = {}) {
+        const { exportPresetBundle } = await loadDomain('preset_bundle');
         const settings = await store.getSettings();
         const ctx = getSessionContext();
         const cid = cardId || ctx.cardId || 'global';
@@ -8104,6 +5464,7 @@ export function createJinheUniverseAPI({
         return okResp(requestId, { bundle, json: JSON.stringify(bundle, null, 2) });
       },
       async importBundle({ json = null, applyChannelTemplates = false, cardId = null, actorKey = '' } = {}, { requestId = null } = {}) {
+        const { parsePresetBundle } = await loadDomain('preset_bundle');
         const parsed = parsePresetBundle(json);
         if (!parsed.ok) return errResp(requestId, parsed.error, parsed.message);
         const b = parsed.bundle;
@@ -8217,6 +5578,7 @@ export function createJinheUniverseAPI({
       },
 
       async listDirections(_params = {}, { requestId = null } = {}) {
+        const { DIRECTION_PRESETS } = await loadDomain('annals_schema');
         const custom = await store.listCustomAnnalsDirections();
         return okResp(requestId, {
           builtIn: Object.values(DIRECTION_PRESETS),
@@ -8225,6 +5587,7 @@ export function createJinheUniverseAPI({
       },
 
       async saveDirection(params = {}, { requestId = null } = {}) {
+        const { normalizeCustomDirection } = await loadDomain('annals_schema');
         const normalized = normalizeCustomDirection(params.direction || params);
         if (!normalized) return errResp(requestId, 'INVALID_DIRECTION', '方向名称不能为空');
         const saved = await store.saveCustomAnnalsDirection(normalized);
@@ -8242,6 +5605,7 @@ export function createJinheUniverseAPI({
       async getPromptConfig(...args) { return loadAnnals(this, 'getPromptConfig', args); },
 
       async savePromptConfig(params = {}, { requestId = null } = {}) {
+        const { normalizeAnnalsPromptConfig } = await loadDomain('annals_schema');
         const prev = await store.getAnnalsPromptConfig();
         const merged = normalizeAnnalsPromptConfig({ ...(prev || {}), ...(params.config || params) });
         const saved = await store.saveAnnalsPromptConfig(merged);
@@ -8249,6 +5613,7 @@ export function createJinheUniverseAPI({
       },
 
       async resetPromptConfig(_params = {}, { requestId = null } = {}) {
+        const { normalizeAnnalsPromptConfig } = await loadDomain('annals_schema');
         await store.resetAnnalsPromptConfig();
         const config = normalizeAnnalsPromptConfig(null);
         return okResp(requestId, { config });

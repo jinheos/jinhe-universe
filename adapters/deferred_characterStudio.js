@@ -1,9 +1,51 @@
 import { buildStudioRoster, normalizeActorKey, createBlankCharacterRecord, normalizeCharacterRecord, extractLocalDnaSuggestion, withFixedDna, PROTAGONIST_ACTOR_KEY, buildCharacterPortraitPrompt, applyPromptPresetToPrompt, addCharacterPortrait, setCurrentPortrait, toggleRandomPoolPortrait, removeCharacterPortrait, resolveDisplayedPortrait, normalizePromptPreset, BUILT_IN_PROMPT_PRESETS, mergePromptPresets, buildVisualDiffExtractionMessages, parseVisualDiffCandidates, extractLocalVisualDiffCandidates, applyVisualDiffChanges, listCharacterOutfits, saveCharacterOutfit, deleteCharacterOutfit, applyCharacterOutfit, toggleCharacterOutfitFavorite, bindOutfitPreviewImage } from '../core/character_studio.js';
-import { resolveCountyBuiltinPortrait, COUNTY_DEFAULT_PORTRAITS } from '../core/county_portrait_pool.js';
+import { resolveCountyBuiltinPortrait, COUNTY_DEFAULT_PORTRAITS, resolveCountyPresetDna } from '../core/county_portrait_pool.js';
 import { captureChatScope } from '../core/chat_scope.js';
 import { deletePromptPreset, applyFeaturePromptPreset, resolveFeatureMaxTokens } from '../core/prompt_budget_center.js';
 
 export function createService({ getSessionContext, api, okResp, errResp, store, getSTContext, runRoutedCompletion, scribeAssistants, loadDomain }) {
+  function applyPresetDnaFallback(rec, cid) {
+    if (!rec || rec.role === 'protagonist') return rec;
+    const hasDna = Boolean(rec.charTags?.appearance || rec.charTags?.body);
+    if (hasDna) return rec;
+    const preset = cid === 'jinhe.modern.county' ? resolveCountyPresetDna(rec.name || rec.actorKey) : null;
+    if (preset) {
+      return {
+        ...rec,
+        summary: rec.summary || preset.summary || '',
+        useCharTags: true,
+        charTags: {
+          appearance: preset.appearance,
+          body: preset.body,
+          updatedAt: rec.charTags?.updatedAt || 0,
+        },
+        dnaPresetSource: 'county_worldbook',
+      };
+    }
+    const wbSnippet = api.characterStudio._readWorldbookCharacterSnippet(rec.name, { includeNsfw: false, maxChars: 650 });
+    if (wbSnippet || rec.summary) {
+      const suggested = extractLocalDnaSuggestion({
+        name: rec.name,
+        summary: `${rec.summary || ''} ${wbSnippet}`.trim(),
+        visualFields: rec.visualFields,
+      });
+      if (suggested?.appearance || suggested?.body) {
+        return {
+          ...rec,
+          summary: rec.summary || wbSnippet.slice(0, 140),
+          useCharTags: true,
+          charTags: {
+            appearance: suggested.appearance || '',
+            body: suggested.body || '',
+            updatedAt: rec.charTags?.updatedAt || 0,
+          },
+          dnaPresetSource: 'worldbook_auto',
+        };
+      }
+    }
+    return rec;
+  }
+
   return {
     async list({ cardId = null } = {}, { requestId = null } = {}) {
         const ctx = getSessionContext();
@@ -15,7 +57,7 @@ export function createService({ getSessionContext, api, okResp, errResp, store, 
         if (Array.isArray(roster.characters)) {
           roster.characters = roster.characters.map((row) => {
             if (!row) return row;
-            let nextRow = api.characterStudio._applyPresetDnaFallback(row, cid);
+            let nextRow = applyPresetDnaFallback(row, cid);
             if (cid === 'jinhe.modern.county' && !nextRow.packAvatarUrl && (!Array.isArray(nextRow.portraits) || nextRow.portraits.length === 0)) {
               const builtinUrl = resolveCountyBuiltinPortrait(nextRow.name || nextRow.actorKey);
               if (builtinUrl) nextRow = { ...nextRow, packAvatarUrl: builtinUrl };
@@ -87,7 +129,7 @@ export function createService({ getSessionContext, api, okResp, errResp, store, 
         const key = normalizeActorKey(actorKey, name);
         if (!key) return errResp(requestId, 'BAD_ACTOR_KEY', '缺少人物标识');
         const { data } = await api.characterStudio._loadStore(cid);
-        const rec = api.characterStudio._applyPresetDnaFallback(
+        const rec = applyPresetDnaFallback(
           data.records[key] || createBlankCharacterRecord(key, name),
           cid,
         );
